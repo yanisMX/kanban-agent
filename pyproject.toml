@@ -5,6 +5,8 @@ requires-python = ">=3.11"
 dependencies = [
     "claude-agent-sdk",
     "fastapi",
+    "mcp>=2.3,<3",
+    "pydantic>=2",
     "uvicorn[standard]",
 ]
 
@@ -42,3 +44,39 @@ name = "Le code applicatif n importe aucun outil de test"
 type = "forbidden"
 source_modules = ["app"]
 forbidden_modules = ["pytest"]
+
+[[tool.importlinter.contracts]]
+name = "Le coeur du Kanban est pur"
+type = "forbidden"
+source_modules = ["app.kanban.model", "app.kanban.errors", "app.kanban.board"]
+forbidden_modules = [
+    "sqlite3",
+    "os",
+    "subprocess",
+    "socket",
+    "mcp",
+    "fastapi",
+    "starlette",
+    "claude_agent_sdk",
+    "app.kanban.sqlite_store",
+    "app.kanban.mcp_server",
+    "app.main",
+]
+
+[[tool.importlinter.contracts]]
+name = "L API existante ignore le Kanban"
+type = "forbidden"
+source_modules = ["app.main"]
+forbidden_modules = ["app.kanban"]
+
+[[tool.importlinter.contracts]]
+name = "Le Kanban ignore l API existante"
+type = "forbidden"
+source_modules = ["app.kanban"]
+forbidden_modules = ["app.main"]
+
+[[tool.importlinter.contracts]]
+name = "L adaptateur SQLite n importe pas MCP"
+type = "forbidden"
+source_modules = ["app.kanban.sqlite_store"]
+forbidden_modules = ["mcp"]

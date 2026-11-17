@@ -7,3 +7,9 @@ CLAUDE.md
 .mypy_cache/
 .ruff_cache/
 .pytest_cache/
+
+# Bases SQLite du Kanban et fichiers WAL
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
