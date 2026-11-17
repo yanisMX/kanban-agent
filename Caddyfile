@@ -1,0 +1,9 @@
+# Caddy obtient et renouvelle tout seul le certificat HTTPS pour {$DOMAIN}
+{$DOMAIN} {
+	reverse_proxy agent:8000 {
+		# Les tâches d'agent peuvent durer plusieurs minutes
+		transport http {
+			read_timeout 15m
+		}
+	}
+}
