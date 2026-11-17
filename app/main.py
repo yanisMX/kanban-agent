@@ -4,18 +4,21 @@ Routes :
   GET  /                              -> l'interface web (fichier statique, sans secret)
   GET  /health                        -> vérification que le service tourne
   POST /run                           -> lance un agent, renvoie le résultat à la fin (JSON)
-  POST /run/stream                    -> lance un agent, renvoie les événements AU FIL DE L'EAU (SSE)
+  POST /run/stream                    -> lance un agent, renvoie les événements AU FIL DE L'EAU
   GET  /jobs/{job_id}/files/{path}    -> lit un fichier produit par l'agent
 
 Toutes les routes sauf / et /health exigent : Authorization: Bearer <AGENT_TOKEN>
 """
+
 import asyncio
 import json
 import os
 import re
 import secrets
 import uuid
+from collections.abc import AsyncIterator
 from pathlib import Path
+from typing import Any
 
 from claude_agent_sdk import (
     AssistantMessage,
@@ -32,22 +35,23 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-AGENT_TOKEN = os.environ["AGENT_TOKEN"]            # obligatoire : le service refuse de démarrer sans
+AGENT_TOKEN = os.environ["AGENT_TOKEN"]  # obligatoire : le service refuse de démarrer sans
 WORK_ROOT = Path(os.environ.get("WORK_ROOT", "/work"))
 MAX_TURNS = int(os.environ.get("MAX_TURNS", "20"))
 MAX_BUDGET_USD = float(os.environ.get("MAX_BUDGET_USD", "0.50"))  # plafond de dépense par tâche
-MODEL = os.environ.get("MODEL") or None             # vide = modèle par défaut du SDK
+MODEL = os.environ.get("MODEL") or None  # vide = modèle par défaut du SDK
 
 STATIC_DIR = Path(__file__).parent / "static"
 JOB_ID_RE = re.compile(r"^[0-9a-f]{12}$")
-MAX_TOOL_OUTPUT = 2000      # on tronque les sorties d'outils envoyées au navigateur
-MAX_FILE_BYTES = 200_000    # taille max d'un fichier lisible via l'API
-HEARTBEAT_SECONDS = 15      # au-delà de ce silence, on envoie ": ping" pour garder la connexion vivante
+MAX_TOOL_OUTPUT = 2000  # on tronque les sorties d'outils envoyées au navigateur
+MAX_FILE_BYTES = 200_000  # taille max d'un fichier lisible via l'API
+HEARTBEAT_SECONDS = 15  # au-delà de ce silence, on envoie ": ping" pour garder la connexion vivante
 
 app = FastAPI(title="Mon agent Claude")
 
 
 # ---------------------------------------------------------------- sécurité ---
+
 
 def require_token(authorization: str = Header(default="")) -> None:
     # compare_digest : comparaison en temps constant, pour ne pas laisser deviner
@@ -64,6 +68,7 @@ class Task(BaseModel):
 
 
 # ------------------------------------------------------------ agent commun ---
+
 
 def new_job() -> tuple[str, Path]:
     """Un dossier par tâche : les tâches ne se marchent pas dessus."""
@@ -107,18 +112,19 @@ def list_files(workdir: Path) -> list[str]:
 
 # ------------------------------------------------------------------ routes ---
 
+
 @app.get("/")
-def index():
+def index() -> FileResponse:
     return FileResponse(STATIC_DIR / "index.html")
 
 
 @app.get("/health")
-def health():
+def health() -> dict[str, bool]:
     return {"ok": True}
 
 
 @app.post("/run", dependencies=[Depends(require_token)])
-async def run(task: Task):
+async def run(task: Task) -> dict[str, Any]:
     """Version « tout à la fin » : pratique avec curl ou depuis un script."""
     job_id, workdir = new_job()
     result: ResultMessage | None = None
@@ -128,11 +134,11 @@ async def run(task: Task):
                 result = msg
     except Exception as e:  # limite de tours/budget atteinte, CLI qui plante...
         if result is None:
-            raise HTTPException(status_code=500, detail=f"Échec de l'agent : {e}")
+            raise HTTPException(status_code=500, detail=f"Échec de l'agent : {e}") from e
 
     return {
         "job_id": job_id,
-        "status": result.subtype if result else "unknown",   # success, error_max_turns...
+        "status": result.subtype if result else "unknown",  # success, error_max_turns...
         "result": result.result if result else None,
         "cost_usd": result.total_cost_usd if result else None,
         "turns": result.num_turns if result else None,
@@ -152,12 +158,13 @@ async def run(task: Task):
 #
 # Chaque événement part dès qu'il est prêt : le navigateur voit l'agent travailler.
 
-def sse(event: str, data: dict) -> str:
+
+def sse(event: str, data: dict[str, Any]) -> str:
     """Formate un événement SSE. ensure_ascii=False garde les accents lisibles."""
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
-def tool_result_text(content) -> str:
+def tool_result_text(content: Any) -> str:
     """Le contenu d'un résultat d'outil peut être une chaîne ou une liste de blocs."""
     if content is None:
         return ""
@@ -171,9 +178,9 @@ def tool_result_text(content) -> str:
     return text
 
 
-def to_events(msg) -> list[tuple[str, dict]]:
+def to_events(msg: Any) -> list[tuple[str, dict[str, Any]]]:
     """Traduit UN message du SDK en zéro, un ou plusieurs événements pour le navigateur."""
-    events: list[tuple[str, dict]] = []
+    events: list[tuple[str, dict[str, Any]]] = []
 
     if isinstance(msg, SystemMessage) and msg.subtype == "init":
         events.append(("init", {"model": msg.data.get("model")}))
@@ -190,26 +197,36 @@ def to_events(msg) -> list[tuple[str, dict]]:
         # Côté « user » arrivent les RÉSULTATS des outils exécutés par le CLI
         for block in msg.content:
             if isinstance(block, ToolResultBlock):
-                events.append(("tool_result", {
-                    "tool_use_id": block.tool_use_id,
-                    "content": tool_result_text(block.content),
-                    "is_error": bool(block.is_error),
-                }))
+                events.append(
+                    (
+                        "tool_result",
+                        {
+                            "tool_use_id": block.tool_use_id,
+                            "content": tool_result_text(block.content),
+                            "is_error": bool(block.is_error),
+                        },
+                    )
+                )
 
     elif isinstance(msg, ResultMessage):
-        events.append(("result", {
-            "status": msg.subtype,
-            "result": msg.result,
-            "cost_usd": msg.total_cost_usd,
-            "turns": msg.num_turns,
-            "duration_ms": msg.duration_ms,
-        }))
+        events.append(
+            (
+                "result",
+                {
+                    "status": msg.subtype,
+                    "result": msg.result,
+                    "cost_usd": msg.total_cost_usd,
+                    "turns": msg.num_turns,
+                    "duration_ms": msg.duration_ms,
+                },
+            )
+        )
 
     return events
 
 
 @app.post("/run/stream", dependencies=[Depends(require_token)])
-async def run_stream(task: Task):
+async def run_stream(task: Task) -> StreamingResponse:
     job_id, workdir = new_job()
 
     # Deux tâches qui communiquent par une file (Queue) :
@@ -218,19 +235,21 @@ async def run_stream(task: Task):
     # Pourquoi ? Pour pouvoir attendre « un message OU 15 s » sans jamais interrompre l'agent :
     # si le délai expire, on annule seulement l'attente sur la file (queue.get), ce qui ne perd
     # rien. L'agent, lui, continue tranquillement dans sa propre tâche.
-    queue: asyncio.Queue = asyncio.Queue()
+    queue: asyncio.Queue[Any] = asyncio.Queue()
     DONE = object()  # « sentinelle » : un objet unique qui signifie « l'agent a fini »
 
-    async def pump_agent():
+    async def pump_agent() -> None:
         try:
-            async for msg in query(prompt=task.prompt, options=agent_options(workdir, task.max_budget_usd)):
+            async for msg in query(
+                prompt=task.prompt, options=agent_options(workdir, task.max_budget_usd)
+            ):
                 queue.put_nowait(msg)
         except Exception as e:
-            queue.put_nowait(e)        # on transmet l'erreur au consommateur au lieu de la perdre
+            queue.put_nowait(e)  # on transmet l'erreur au consommateur au lieu de la perdre
         finally:
             queue.put_nowait(DONE)
 
-    async def event_stream():
+    async def event_stream() -> AsyncIterator[str]:
         # Un générateur asynchrone : chaque `yield` envoie un morceau au navigateur
         yield sse("job", {"job_id": job_id})
         got_result = False
@@ -249,7 +268,7 @@ async def run_stream(task: Task):
                 if isinstance(item, Exception):
                     if not got_result:
                         yield sse("error", {"message": str(item)})
-                    continue           # le DONE suit toujours, c'est lui qui termine la boucle
+                    continue  # le DONE suit toujours, c'est lui qui termine la boucle
                 for event, data in to_events(item):
                     got_result = got_result or event == "result"
                     yield sse(event, data)
@@ -270,8 +289,9 @@ async def run_stream(task: Task):
 
 # ------------------------------------------------------- lecture fichiers ---
 
+
 @app.get("/jobs/{job_id}/files/{file_path:path}", dependencies=[Depends(require_token)])
-def read_job_file(job_id: str, file_path: str):
+def read_job_file(job_id: str, file_path: str) -> FileResponse | PlainTextResponse:
     if not JOB_ID_RE.match(job_id):
         raise HTTPException(status_code=400, detail="job_id invalide")
     workdir = (WORK_ROOT / job_id).resolve()

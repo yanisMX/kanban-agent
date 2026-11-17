@@ -1,10 +1,21 @@
-# Amorce créée par factory init : le ticket 00 la remplace par les 5 portes.
-.PHONY: lint test check
-
-lint:
-	@echo "lint : pas encore configuré (ticket 00)"
-
-test:
-	python3 -m pytest
+# Une seule source de vérité : les mêmes commandes en local, dans les hooks et en CI.
+.PHONY: check lint test secrets format
 
 check: lint test
+
+lint:
+	uv run ruff format --check .
+	uv run ruff check .
+	uv run mypy
+	uv run lint-imports
+	$(MAKE) --no-print-directory secrets
+
+secrets:
+	gitleaks dir . --no-banner --redact --config .gitleaks.toml
+
+test:
+	uv run pytest
+
+format:
+	uv run ruff format .
+	uv run ruff check --fix .
