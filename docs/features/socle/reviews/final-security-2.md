@@ -1,0 +1,12 @@
+Status: clean
+
+## Sécurité
+- [minor] [missing-mitigation] /Users/macdeisra/dev/kanban-agent/docs/features/socle/architecture.md:21-22: the "Menaces" section is still the template text, so the feature has no threat model of its own to review against. It does not block, because no ticket crosses a boundary and the project model in `docs/architecture.md` applies. Fix: add one line saying no trust boundary is crossed, or write a short model of the CI and supply chain.
+- [minor] [hardening] /Users/macdeisra/dev/kanban-agent/.github/workflows/ci.yml:3-22: still open from cycle 1. There is no `permissions: contents: read` block, the gitleaks tarball is downloaded without a checksum check, and actions are pinned by tag rather than by commit SHA. Entry point: CI supply chain. Asset: the repository token.
+- [minor] [hardening] /Users/macdeisra/dev/kanban-agent/Makefile:14: `gitleaks dir .` scans only the working tree. A secret that is committed and then deleted would stay in Git history unseen. History is clean today (I ran `gitleaks git .`). Fix: add `gitleaks git` to CI, with `fetch-depth: 0`.
+- [minor] [missing-mitigation] /Users/macdeisra/dev/kanban-agent/docs/architecture.md (Invariants): this existed before the feature. `tests/test_startup.py` now covers one control: `POST /run` without a token returns 401. The rest have no test yet: a wrong token, the token on `/run/stream` and `/jobs/...`, the `MAX_BUDGET_USD` cap, the traversal and symlink guard, and the 2,000-character truncation. This becomes blocking as soon as a feature touches these paths. Fix: a characterisation ticket using `TestClient` and a fake `query`.
+- [minor] [secrets] /Users/macdeisra/dev/kanban-agent/app/main.py:137 and the `error` event of `/run/stream`: this existed before the feature. The raw SDK exception text is sent back to the client, which can expose internal paths or stderr, though only to callers who hold the token. Fix: send a generic message and log the details on the server.
+
+## Open questions
+1. Should the threat-model rule be applied to features that cross no boundary? Recommended answer: yes. Require at least one line in "Menaces", and raise it at the retrospective.
+2. When should the security invariants marked "Non vérifié" get tests? Recommended answer: in the first ticket of the next feature that touches `app/main.py`, as tests marked `factory_green_ok`, before any refactor of authentication, budget or file reading.

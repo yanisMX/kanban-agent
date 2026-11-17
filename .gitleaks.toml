@@ -1,0 +1,16 @@
+title = "kanban-agent"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Dossiers générés et exemples de documentation"
+paths = [
+    '''\.venv/''',
+    '''__pycache__/''',
+    '''\.pytest_cache/''',
+    '''\.mypy_cache/''',
+    '''\.ruff_cache/''',
+    '''(^|/)\.env$''',
+]
+regexes = ['''^TON_AGENT_TOKEN$''']
