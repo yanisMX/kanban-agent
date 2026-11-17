@@ -30,6 +30,7 @@ Modèle de menaces selon le skill security-threat-model : actifs, points d'entr�
 - Contrat import-linter : `app` n'importe aucun outil de test (`pytest`), avec `include_external_packages = true`.
 - `app/main.py` : annotations de types et `raise ... from e` ajoutées pour passer mypy strict et ruff, sans changement de comportement.
 - `.gitleaks.toml` : ignore les dossiers générés et le jeton factice `TON_AGENT_TOKEN` du README.
+- Ticket 02 : `read_job_file` déclare `response_model=None` (l'annotation de retour union faisait échouer l'import de `app.main`) ; l'exception `.env` de `.gitleaks.toml` est ancrée (`(^|/)\.env$`) ; ajout de `tests/test_startup.py` ; `pythonpath = ["."]` dans la config pytest pour que les tests importent `app`.
 
 ## Questions ouvertes
 Décisions en attente, chacune avec une recommandation.

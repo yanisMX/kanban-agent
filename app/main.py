@@ -290,7 +290,11 @@ async def run_stream(task: Task) -> StreamingResponse:
 # ------------------------------------------------------- lecture fichiers ---
 
 
-@app.get("/jobs/{job_id}/files/{file_path:path}", dependencies=[Depends(require_token)])
+@app.get(
+    "/jobs/{job_id}/files/{file_path:path}",
+    dependencies=[Depends(require_token)],
+    response_model=None,
+)
 def read_job_file(job_id: str, file_path: str) -> FileResponse | PlainTextResponse:
     if not JOB_ID_RE.match(job_id):
         raise HTTPException(status_code=400, detail="job_id invalide")

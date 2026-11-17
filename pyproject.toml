@@ -30,6 +30,7 @@ files = ["app", "tests"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]
 markers = ["factory_green_ok(reason): test vert d'avance, justifié"]
 
 [tool.importlinter]
