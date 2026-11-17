@@ -1,6 +1,6 @@
 # 02: Créer, lister et consulter une carte, persistées en base
 
-Status: ready
+Status: in-progress
 Blocked by: 01
 Spec stories: 1, 2, 3, 4, 5, 6, 7, 21, 22, 23, 24, 33
 Security boundary: yes
