@@ -1,6 +1,6 @@
 # 01: Contrats d'architecture du Kanban et dépendances explicites
 
-Status: in-progress
+Status: done
 Blocked by: 00
 Spec stories: 22, 25
 Security boundary: no
