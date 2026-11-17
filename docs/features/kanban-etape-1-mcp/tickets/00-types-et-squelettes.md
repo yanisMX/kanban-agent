@@ -1,6 +1,6 @@
 # 00: Types du tableau et squelettes des modules
 
-Status: ready
+Status: done
 Blocked by: None
 Spec stories: 22, 23
 Security boundary: no

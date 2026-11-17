@@ -113,11 +113,12 @@ Champs `params` du rôle Rapport — forme issue de la discussion, à affiner au
 # prototype : forme de la validation, pas le code final
 class ReportParams(BaseModel):
     task_type: Literal["create_report", "benchmark", "market_study", "case_study"]
-    subject: str            # sujet précis
-    goal: str               # à quoi servira le rapport
-    audience: str           # pour qui
+    subject: str  # sujet précis
+    goal: str  # à quoi servira le rapport
+    audience: str  # pour qui
     depth: Literal["summary", "in_depth"]
     output_format: Literal["md", "pdf", "docx"]
+
 
 # union discriminée sur `role` : un modèle de paramètres par rôle
 CardParams = Annotated[Union[ReportParams, ...], Field(discriminator="role")]
