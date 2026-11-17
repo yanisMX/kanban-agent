@@ -1,7 +1,7 @@
 {
   "feature": "socle",
-  "feature_phase": "needs-ticket",
-  "final_cycles": 1,
+  "feature_phase": "acceptance",
+  "final_cycles": 2,
   "qa_cycles": 1,
   "integration_cycles": 1,
   "tickets_at_block": 2,
