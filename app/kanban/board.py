@@ -14,7 +14,14 @@ from typing import Any, Protocol, get_args
 
 from pydantic import ValidationError
 
-from app.kanban.errors import CardNotFound, InvalidInput, TransitionRefused, UnknownActor
+from app.kanban.errors import (
+    CardLocked,
+    CardNotFound,
+    EditRefused,
+    InvalidInput,
+    TransitionRefused,
+    UnknownActor,
+)
 from app.kanban.model import (
     Actor,
     Card,
@@ -41,6 +48,13 @@ _TRANSITIONS: dict[str, tuple[str, ...]] = {
 }
 _ACKNOWLEDGE: tuple[str, ...] = ("todo", "in_progress")
 _MAX_REJECTIONS = 3
+_EDITABLE: tuple[str, ...] = (
+    "title",
+    "description",
+    "params",
+    "workflow_override",
+    "max_budget_usd",
+)
 
 
 def _describe(error: ValidationError) -> str:
@@ -160,7 +174,56 @@ class Board:
 
         Permis hors verrou, et en `todo`, en `needs_info` ou avec le badge Échec.
         """
-        raise NotImplementedError
+        parse_actor(actor)
+        unknown = [name for name in changes if name not in _EDITABLE]
+        if unknown:
+            raise InvalidInput(
+                f"Champ non modifiable ou inconnu : {', '.join(map(str, unknown))}. "
+                f"Champs modifiables : {', '.join(_EDITABLE)}."
+            )
+        if not changes:
+            raise InvalidInput(f"Modification vide. Champs modifiables : {', '.join(_EDITABLE)}.")
+        with self._store.transaction(write=True) as tx:
+            card = tx.get_card(card_id)
+            if card is None:
+                raise CardNotFound(f"Carte inconnue : {card_id}.")
+            run = tx.running_run(card_id)
+            if run is not None:
+                raise CardLocked(f"Carte verrouillée par l'exécution n° {run.id}.")
+            if not card.failed and card.status not in ("todo", "needs_info"):
+                raise EditRefused(
+                    f"Modification refusée : la carte est en {card.status}. "
+                    "Elle est permise en todo, en needs_info ou avec le badge Échec."
+                )
+            merged: dict[str, Any] = {
+                "role": card.role,
+                "title": card.title,
+                "description": card.description,
+                "params": card.params.model_dump(),
+                "workflow_override": card.workflow_override,
+                "max_budget_usd": card.max_budget_usd,
+            }
+            for name, value in changes.items():
+                if name == "params" and isinstance(value, Mapping):
+                    merged["params"] = {**merged["params"], **value}
+                else:
+                    merged[name] = value
+            try:
+                new = NewCard.model_validate(merged)
+            except ValidationError as error:
+                raise InvalidInput(_describe(error)) from None
+            updated = card.model_copy(
+                update={
+                    "title": new.title,
+                    "description": new.description,
+                    "params": new.params,
+                    "workflow_override": new.workflow_override,
+                    "max_budget_usd": new.max_budget_usd,
+                    "updated_at": datetime.now(UTC),
+                }
+            )
+            tx.save_card(updated)
+            return updated
 
     def move_card(self, actor: str, card_id: int, status: str) -> Card:
         """Déplace selon la machine à états ; le 3e rejet pose l'Échec `too_many_rejections`."""
