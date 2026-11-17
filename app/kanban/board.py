@@ -48,6 +48,7 @@ _TRANSITIONS: dict[str, tuple[str, ...]] = {
 }
 _ACKNOWLEDGE: tuple[str, ...] = ("todo", "in_progress")
 _MAX_REJECTIONS = 3
+_MAX_COMMENT = 10_000
 _EDITABLE: tuple[str, ...] = (
     "title",
     "description",
@@ -254,7 +255,17 @@ class Board:
 
     def add_comment(self, actor: str, card_id: int, body: str) -> Comment:
         """Ajoute un commentaire dont l'auteur est `actor` ; permis même sur une carte verrouillée."""
-        raise NotImplementedError
+        author = parse_actor(actor)
+        text = body.strip()
+        if not text or len(text) > _MAX_COMMENT:
+            raise InvalidInput(
+                f"Commentaire invalide : de 1 à {_MAX_COMMENT} caractères "
+                f"après retrait des espaces ({len(text)} reçus)."
+            )
+        with self._store.transaction(write=True) as tx:
+            if tx.get_card(card_id) is None:
+                raise CardNotFound(f"Carte inconnue : {card_id}.")
+            return tx.insert_comment(card_id, author, text, datetime.now(UTC))
 
     def start_run(self, actor: str, card_id: int, kind: str) -> Run:
         """Ouvre une exécution `running` ; `CardLocked` si une autre tourne, `CardFailed` si Échec."""
