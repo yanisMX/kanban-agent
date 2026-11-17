@@ -1,6 +1,6 @@
 # 04: Déplacer une carte selon le cycle de vie
 
-Status: in-progress
+Status: done
 Blocked by: 02
 Spec stories: 11, 12, 13, 14, 27, 28
 Security boundary: no
