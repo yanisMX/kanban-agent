@@ -1,6 +1,6 @@
 # 00: Socle — outillage de contrôle du projet
 
-Status: ready
+Status: in-progress
 Blocked by: None
 Spec stories: —
 Security boundary: no
