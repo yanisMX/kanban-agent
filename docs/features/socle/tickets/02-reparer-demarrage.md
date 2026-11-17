@@ -4,7 +4,7 @@ Status: in-progress
 Blocked by: None
 Spec stories: —
 Security boundary: no
-Kind: code
+Kind: tooling
 
 ## What to build
 L'API démarre de nouveau, et un test de démarrage le garantit : `make check` échoue désormais si `app.main` ne s'importe plus. Dans le même ticket, l'exception `.env` de gitleaks ne vise plus que les fichiers nommés exactement `.env`.
