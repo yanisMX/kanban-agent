@@ -9,20 +9,43 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from contextlib import AbstractContextManager
-from datetime import datetime
-from typing import Any, Protocol
+from datetime import UTC, datetime
+from typing import Any, Protocol, get_args
 
+from pydantic import ValidationError
+
+from app.kanban.errors import CardNotFound, InvalidInput, UnknownActor
 from app.kanban.model import (
     Actor,
     Card,
     CardDetail,
     CardDraft,
     Comment,
+    NewCard,
     Role,
     Run,
     RunKind,
     Status,
 )
+
+_ACTORS: tuple[str, ...] = get_args(Actor)
+_STATUSES: tuple[str, ...] = get_args(Status)
+_ROLES: tuple[str, ...] = get_args(Role)
+
+
+def _describe(error: ValidationError) -> str:
+    parts = []
+    for item in error.errors():
+        field = ".".join(str(p) for p in item["loc"]) or "(donnée)"
+        parts.append(f"{field} : {item['msg']}")
+    return "Donnée invalide, " + " ; ".join(parts)
+
+
+def _check_filter(name: str, value: str | None, allowed: tuple[str, ...]) -> None:
+    if value is not None and value not in allowed:
+        raise InvalidInput(
+            f"Filtre « {name} » invalide : {value!r}. Valeurs permises : {', '.join(allowed)}."
+        )
 
 
 class Transaction(Protocol):
@@ -61,7 +84,9 @@ class Store(Protocol):
 
 def parse_actor(value: str | None) -> Actor:
     """Renvoie l'acteur connu ; `UnknownActor` si `value` est absent ou inconnu."""
-    raise NotImplementedError
+    if value not in _ACTORS:
+        raise UnknownActor(f"Acteur inconnu : {value!r}. Acteurs connus : {', '.join(_ACTORS)}.")
+    return value  # type: ignore[return-value]
 
 
 class Board:
@@ -73,21 +98,52 @@ class Board:
     """
 
     def __init__(self, store: Store) -> None:
-        raise NotImplementedError
+        self._store = store
 
     def create_card(self, actor: str, data: Mapping[str, Any]) -> Card:
         """Valide `data` contre `NewCard` ; carte en `todo`, sans Échec, `revision_count = 0`."""
-        raise NotImplementedError
+        parse_actor(actor)
+        try:
+            new = NewCard.model_validate(dict(data))
+        except ValidationError as error:
+            raise InvalidInput(_describe(error)) from None
+        now = datetime.now(UTC)
+        draft = CardDraft(
+            role=new.role,
+            title=new.title,
+            description=new.description,
+            status="todo",
+            failed=False,
+            failure_reason=None,
+            revision_count=0,
+            workflow_override=new.workflow_override,
+            max_budget_usd=new.max_budget_usd,
+            params=new.params,
+            created_at=now,
+            updated_at=now,
+        )
+        with self._store.transaction(write=True) as tx:
+            return tx.insert_card(draft)
 
     def list_cards(
         self, actor: str, *, status: str | None = None, role: str | None = None
     ) -> list[Card]:
         """Cartes par `id` croissant ; filtres combinables ; filtre hors liste → `InvalidInput`."""
-        raise NotImplementedError
+        parse_actor(actor)
+        _check_filter("status", status, _STATUSES)
+        _check_filter("role", role, _ROLES)
+        with self._store.transaction(write=False) as tx:
+            return tx.find_cards(status, role)  # type: ignore[arg-type]
 
     def get_card(self, actor: str, card_id: int) -> CardDetail:
         """La carte et ses commentaires dans l'ordre chronologique."""
-        raise NotImplementedError
+        parse_actor(actor)
+        with self._store.transaction(write=False) as tx:
+            card = tx.get_card(card_id)
+            if card is None:
+                raise CardNotFound(f"Carte inconnue : {card_id}.")
+            comments = tx.comments_of(card_id)
+        return CardDetail(**card.model_dump(), comments=comments)
 
     def update_card(self, actor: str, card_id: int, changes: Mapping[str, Any]) -> Card:
         """Modifie les champs éditables ; `params` fusionné champ à champ puis revalidé.
@@ -127,4 +183,4 @@ class Board:
 
     def close(self) -> None:
         """Ferme le stockage."""
-        raise NotImplementedError
+        self._store.close()
