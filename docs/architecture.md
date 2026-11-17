@@ -22,10 +22,11 @@ Aucun Kanban n'existe encore : le dépôt est l'amorce sur laquelle les fonction
 
 | Module | Responsabilité | Interface publique |
 |--------|----------------|--------------------|
-| `app/main.py` | Tout le service : configuration lue dans l'environnement à l'import, authentification, création des tâches, options de l'agent, traduction des messages du SDK en événements SSE, routes HTTP, lecture des fichiers produits. | Les routes HTTP ci-dessous ; l'objet `app` (FastAPI) lancé par uvicorn. |
+| `app/main.py` | Tout le service : configuration lue dans l'environnement à l'import, authentification, création des tâches, options de l'agent, traduction des messages du SDK en événements SSE, routes HTTP, lecture des fichiers produits. | Les routes HTTP ci-dessous (`read_job_file` déclare `response_model=None`, son retour étant une union de réponses Starlette) ; l'objet `app` (FastAPI) lancé par uvicorn. |
 | `app/static/index.html` | Client web en une page (HTML + JS sans dépendance) : saisie du jeton et de la consigne, lecture du flux SSE par `fetch`, affichage des événements en cartes, aperçu des fichiers. | Servi par `GET /` ; consomme `POST /run/stream` et `GET /jobs/{id}/files/{path}`. |
 | `app/__init__.py` | Paquet vide. | — |
 | `tests/test_socle.py` | Tests de l'outillage de contrôle (ticket 00 du socle). | — |
+| `tests/test_startup.py` | Tests de démarrage : `app.main` s'importe, `/health`, `/`, 401 sans jeton sur `/run` (ticket 02 du socle). | — |
 | Outillage | `Makefile` (`check` = `lint` puis `test`), `pyproject.toml` (ruff, mypy strict, pytest, import-linter), `uv.lock`, `.gitleaks.toml`, `.github/workflows/ci.yml`. | `make lint`, `make test`, `make check`, `make format`. |
 | Déploiement | `Dockerfile` (python 3.12-slim, utilisateur `app` non-root, healthcheck sur `/health`), `docker-compose.yml` (limites 2 Go / 1,5 CPU, volumes `agent-work` et `claude-state`), `Caddyfile` (reverse proxy, `read_timeout 15m`), `.env.example`. | `docker compose up -d --build`. |
 
@@ -49,8 +50,8 @@ Fonctions internes notables (non exposées, mais seams naturels pour de futurs t
 | Types stricts sur `app` et `tests`. | mypy `strict = true`, `make lint`. |
 | Aucun secret dans le dépôt (`.env` ignoré par Git). | gitleaks, `make lint` ; `.gitignore`. |
 | `make check` s'arrête à la première porte rouge, sans seuil de couverture. | `tests/test_socle.py`. |
-| Le service refuse de démarrer sans `AGENT_TOKEN`. | Non vérifié (lecture `os.environ["AGENT_TOKEN"]` à l'import). |
-| Toute route sauf `/` et `/health` exige `Authorization: Bearer <AGENT_TOKEN>`, comparé en temps constant. | Non vérifié. |
+| Le service refuse de démarrer sans `AGENT_TOKEN`. | `tests/test_startup.py` ; lecture (lecture `os.environ["AGENT_TOKEN"]` à l'import). |
+| Toute route sauf `/` et `/health` exige `Authorization: Bearer <AGENT_TOKEN>`, comparé en temps constant. | Partiel : `tests/test_startup.py` vérifie le 401 de `POST /run` sans jeton ; le reste non vérifié. |
 | Le budget d'une tâche ne dépasse jamais `MAX_BUDGET_USD`, quelle que soit la demande du client. | Non vérifié (`effective_budget`). |
 | Chaque tâche a son propre dossier `WORK_ROOT/<job_id>` (`job_id` = 12 caractères hexadécimaux). | Non vérifié. |
 | La lecture de fichier ne sort jamais du dossier de la tâche (chemin résolu, liens symboliques compris). | Non vérifié. |
@@ -93,8 +94,8 @@ Fonctions internes notables (non exposées, mais seams naturels pour de futurs t
 
 ## Tests
 
-- Niveau unique aujourd'hui : `tests/test_socle.py`, qui teste l'outillage (`make -n`, gitleaks sur dossiers temporaires, contenu de `pyproject.toml`, `Makefile`, CI).
-- Aucun test de `app/main.py` ni du client web.
+- `tests/test_startup.py` (import de `app.main`, `/health`, `/`, 401 sur `/run`) et `tests/test_socle.py`, qui teste l'outillage (`make -n`, gitleaks sur dossiers temporaires, contenu de `pyproject.toml`, `Makefile`, CI).
+- Presque aucun test de `app/main.py` (démarrage seulement) ni du client web.
 - Seams disponibles pour les tests futurs : l'application FastAPI via `fastapi.testclient.TestClient` (`httpx` est en dépendance de dev) ; `query` du SDK, importé dans `app.main`, est le point à remplacer par un faux pour ne pas appeler l'API Anthropic. Contrainte : `app.main` lit `AGENT_TOKEN` à l'import, donc les tests doivent le définir avant l'import.
 - Commande : `make check` (ruff format, ruff check, mypy, lint-imports, gitleaks, puis pytest), identique en local et en CI (GitHub Actions, à chaque push et pull request).
 
@@ -105,6 +106,7 @@ Fonctions internes notables (non exposées, mais seams naturels pour de futurs t
 - SSE via `fetch` plutôt qu'`EventSource`, pour pouvoir envoyer l'en-tête `Authorization`.
 - File asyncio entre producteur et consommateur, pour émettre des pings sans interrompre l'agent.
 - Outillage de l'usine (ticket 00 du socle) : `uv` pour le développement, `make check` à 5 portes, mypy strict, import-linter, gitleaks.
+- Configuration de l'outillage : `pythonpath = ["."]` dans pytest ; exception gitleaks `.env` ancrée (`(^|/)\.env$`).
 - Aucun ADR à ce jour.
 
 ## Limites
@@ -121,4 +123,4 @@ Fonctions internes notables (non exposées, mais seams naturels pour de futurs t
 
 ## Journal
 
-Aucune fonctionnalité intégrée à ce jour. État initial documenté le 2026-11-17 (socle, ticket 01), outillage du ticket 00 compris ; l'intégrateur ajoutera la ligne du socle au merge.
+- 2026-11-17 : socle intégré (outillage `make check`, documentation de l'existant, correction du démarrage). Voir `docs/CHANGELOG.md`.

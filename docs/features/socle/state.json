@@ -1,9 +1,9 @@
 {
   "feature": "socle",
-  "feature_phase": "integration",
+  "feature_phase": "done",
   "final_cycles": 2,
   "qa_cycles": 2,
-  "integration_cycles": 1,
+  "integration_cycles": 2,
   "tickets_at_block": 2,
   "tickets": {
     "00": {
