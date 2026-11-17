@@ -14,7 +14,7 @@ from typing import Any, Protocol, get_args
 
 from pydantic import ValidationError
 
-from app.kanban.errors import CardNotFound, InvalidInput, UnknownActor
+from app.kanban.errors import CardNotFound, InvalidInput, TransitionRefused, UnknownActor
 from app.kanban.model import (
     Actor,
     Card,
@@ -31,6 +31,16 @@ from app.kanban.model import (
 _ACTORS: tuple[str, ...] = get_args(Actor)
 _STATUSES: tuple[str, ...] = get_args(Status)
 _ROLES: tuple[str, ...] = get_args(Role)
+
+_TRANSITIONS: dict[str, tuple[str, ...]] = {
+    "todo": ("in_progress",),
+    "in_progress": ("needs_info", "in_review"),
+    "needs_info": ("todo", "in_progress"),
+    "in_review": ("done", "in_progress"),
+    "done": (),
+}
+_ACKNOWLEDGE: tuple[str, ...] = ("todo", "in_progress")
+_MAX_REJECTIONS = 3
 
 
 def _describe(error: ValidationError) -> str:
@@ -154,7 +164,30 @@ class Board:
 
     def move_card(self, actor: str, card_id: int, status: str) -> Card:
         """Déplace selon la machine à états ; le 3e rejet pose l'Échec `too_many_rejections`."""
-        raise NotImplementedError
+        parse_actor(actor)
+        _check_filter("status", status, _STATUSES)
+        with self._store.transaction(write=True) as tx:
+            card = tx.get_card(card_id)
+            if card is None:
+                raise CardNotFound(f"Carte inconnue : {card_id}.")
+            allowed = _ACKNOWLEDGE if card.failed else _TRANSITIONS[card.status]
+            if status not in allowed:
+                possible = ", ".join(allowed) if allowed else "aucune (statut final)"
+                raise TransitionRefused(
+                    f"Déplacement refusé : de {card.status} vers {status}. "
+                    f"Transitions possibles : {possible}."
+                )
+            changes: dict[str, Any] = {"status": status, "updated_at": datetime.now(UTC)}
+            if card.failed:
+                changes.update(failed=False, failure_reason=None, revision_count=0)
+            elif card.status == "in_review" and status == "in_progress":
+                count = card.revision_count + 1
+                changes["revision_count"] = count
+                if count >= _MAX_REJECTIONS:
+                    changes.update(failed=True, failure_reason="too_many_rejections")
+            moved = card.model_copy(update=changes)
+            tx.save_card(moved)
+            return moved
 
     def add_comment(self, actor: str, card_id: int, body: str) -> Comment:
         """Ajoute un commentaire dont l'auteur est `actor` ; permis même sur une carte verrouillée."""
