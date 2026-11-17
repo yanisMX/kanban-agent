@@ -1,6 +1,6 @@
 # 01: Documenter l'existant
 
-Status: ready
+Status: done
 Blocked by: 00
 Spec stories: —
 Security boundary: no
