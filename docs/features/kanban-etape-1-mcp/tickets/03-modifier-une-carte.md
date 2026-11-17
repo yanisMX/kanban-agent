@@ -1,6 +1,6 @@
 # 03: Modifier une carte, revalidée comme à la création
 
-Status: ready
+Status: in-progress
 Blocked by: 04
 Spec stories: 8, 9, 10, 17, 29
 Security boundary: yes
