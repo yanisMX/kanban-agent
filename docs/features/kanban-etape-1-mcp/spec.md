@@ -56,7 +56,7 @@ Un serveur MCP local, lancé en stdio par Claude Code sur mon Mac, qui expose un
 4. `get_card` renvoie la carte et ses commentaires dans l'ordre chronologique ; un identifiant inconnu donne une erreur claire (story 7).
 5. `update_card` modifie les champs éditables et ne permet pas de changer le statut, le compteur de corrections ni le badge Échec (stories 8, 10).
 6. `move_card` accepte exactement les transitions de la machine à états et refuse toutes les autres avec un message indiquant les transitions possibles (stories 11, 12, 27).
-7. Deux renvois « En revue » → « En cours » sont acceptés et incrémentent le compteur ; le troisième marque la carte en Échec avec la raison `too_many_rejections` (stories 13, 14).
+7. Deux renvois « En revue » → « En cours » sont acceptés et incrémentent le compteur ; le troisième est accepté lui aussi (la carte passe « En cours », `revision_count` = 3) et marque la carte en Échec avec la raison `too_many_rejections` (stories 13, 14).
 8. Un commentaire ajouté porte comme auteur l'acteur de la connexion ; aucun outil n'accepte d'argument d'auteur (stories 15, 16).
 9. Le serveur refuse de démarrer si l'identité de la connexion n'est pas fournie ou n'est pas reconnue (story 16).
 10. MCP Inspector liste exactement les 6 outils `list_cards`, `get_card`, `create_card`, `update_card`, `move_card`, `add_comment`, chacun avec une description ; aucun outil de suppression ni de gestion des exécutions (stories 18, 19, 32).
@@ -78,7 +78,7 @@ Un serveur MCP local, lancé en stdio par Claude Code sur mon Mac, qui expose un
   - les opérations du tableau : créer, lister, lire, modifier, déplacer, commenter ;
   - les opérations d'exécution : **ouvrir** une exécution (crée un `run` `running`, refusé si la carte en a déjà une ou est en Échec), **clôturer** une exécution (statut final, coût, durée), et **nettoyer** les exécutions interrompues ;
   - chacune reçoit l'**acteur** en paramètre et signale les refus par des erreurs métier explicites (validation, transition interdite, carte introuvable, carte verrouillée, carte en Échec).
-- **Dépôt SQLite** : module `sqlite3` de la bibliothèque standard, sans ORM, SQL écrit à la main. Chemin de la base configurable (variable d'environnement), base en mémoire pour les tests. À l'ouverture d'une base fichier : `PRAGMA journal_mode=WAL` et clés étrangères activées.
+- **Dépôt SQLite** : module `sqlite3` de la bibliothèque standard, sans ORM, SQL écrit à la main. Chemin de la base configurable par `KANBAN_DB` (facultatif), par défaut `~/.kanban-agent/kanban.db` : absolu, hors du dépôt, dossier créé s'il manque. Base en mémoire pour les tests. À l'ouverture d'une base fichier : `PRAGMA journal_mode=WAL` et clés étrangères activées.
 - **Atomicité** : toute règle qui *vérifie puis écrit* (verrou d'exécution, transition, compteur de corrections) s'exécute dans **une seule transaction** d'écriture, ouverte d'emblée en écriture (`BEGIN IMMEDIATE`), pour qu'aucun autre appel ne s'intercale entre la vérification et l'écriture.
 - **Adaptateur MCP** : SDK `mcp` officiel (API `FastMCP`), transport stdio. Au démarrage, il lit l'identité de la connexion puis appelle le nettoyage des exécutions interrompues. Il traduit chaque appel d'outil en appel au cœur et convertit les erreurs métier en erreurs d'outil lisibles par le modèle. Il ne contient **aucune règle métier** et n'expose **pas** les opérations d'exécution.
 - Le cœur et l'adaptateur vivent dans le dépôt existant, à côté de l'API `agent-hetzner`, sans la modifier à cette étape.
@@ -141,7 +141,7 @@ needs_info   -> in_progress    # relance directe
 in_progress  -> in_review
 in_review    -> done           # approbation
 in_review    -> in_progress    # rejet : revision_count += 1
-                               # au 3e rejet : failed = true, raison too_many_rejections
+                               # au 3e rejet : déplacement accepté (revision_count = 3), failed = true, raison too_many_rejections
 
 # carte avec badge Échec : seules transitions possibles
 <tout statut> -> todo          # acquittement : failed = false, revision_count = 0
@@ -152,7 +152,7 @@ Toute autre transition est refusée. `done` est terminal. Une carte ayant une ex
 
 ### Règles de modification
 
-`update_card` est accepté si la carte n'a pas d'exécution `running` **et** si elle est en « À faire », en « Besoin de précisions » ou en Échec. Il ne touche jamais `status`, `revision_count`, `failed` ni `failure_reason`.
+`update_card` est accepté si la carte n'a pas d'exécution `running` **et** si elle est en « À faire », en « Besoin de précisions » ou en Échec. Il ne touche jamais `status`, `revision_count`, `failed` ni `failure_reason`. Les `params` envoyés sont fusionnés champ par champ avec les `params` existants, puis l'ensemble est revalidé par Pydantic ; si le résultat est invalide, rien n'est modifié.
 
 ### Outils MCP
 
@@ -181,7 +181,7 @@ Pas d'outil de suppression, ni d'ouverture ou de clôture d'exécution. Pas de r
   - nettoyage : une exécution `running` passe `failed` et la carte prend le badge `interrupted` ;
   - un commentaire porte l'acteur fourni au cœur.
 - **Tests sur base fichier** (dossier temporaire de `pytest`) pour ce que la base en mémoire ne peut pas montrer : persistance après réouverture, mode WAL (une base en mémoire ne passe pas en WAL), et ouverture concurrente d'exécution depuis deux connexions.
-- **Adaptateur MCP** : pas de logique métier, donc pas de tests unitaires dédiés ; vérifié par MCP Inspector et par le scénario de bout en bout dans Claude Code (critères 10 et 11).
+- **Adaptateur MCP** : pas de logique métier, donc pas de tests des règles du tableau à ce niveau. En revanche, ses protections de sécurité sont testées automatiquement via `create_server(env)` puis `list_tools` / `call_tool` en mémoire : refus de démarrer sans `KANBAN_ACTOR`, liste d'outils fermée, traduction des erreurs métier en erreurs MCP. Le reste est vérifié par MCP Inspector et par le scénario de bout en bout dans Claude Code (critères 10 et 11). *(Décision du 2026-11-18, revue d'architecture.)*
 - **CI** : GitHub Actions exécute `pytest` à chaque push.
 - **Prior art** : aucun test dans le dépôt actuellement ; cette étape pose la convention.
 
@@ -191,6 +191,7 @@ Pas d'outil de suppression, ni d'ouverture ou de clôture d'exécution. Pas de r
 - Déploiement sur Hetzner (étape 2).
 - Orchestrateurs et agents : tri, réalisation, relecture (étapes 3 et 4) ; aucune exécution réelle n'est lancée.
 - Permissions par acteur appliquées (étape 3).
+- Ouverture d'une exécution sur une carte « Terminé » : aucune règle à l'étape 1, question reportée à l'étape 3 avec les permissions par acteur (décision du 2026-11-18).
 - Annulation d'une exécution en cours et durée maximale par exécution (étape 3).
 - Interface web et suppression de carte (étape 5).
 - Génération des livrables et conversion pandoc (étape 3).
