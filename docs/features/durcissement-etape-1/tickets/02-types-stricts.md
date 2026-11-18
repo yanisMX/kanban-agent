@@ -1,6 +1,6 @@
 # 02: Budgets et clôture d'exécution typés strictement
 
-Status: ready
+Status: in-progress
 Blocked by: None
 Spec stories: 2, 3
 Security boundary: yes
