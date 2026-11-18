@@ -1,6 +1,6 @@
 # 03: Les dates sont lues d'une seule façon, et le démarrage résiste à une date illisible
 
-Status: ready
+Status: in-progress
 Blocked by: None
 Spec stories: 4
 Security boundary: no
