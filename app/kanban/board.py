@@ -73,11 +73,16 @@ _EDITABLE: tuple[str, ...] = (
 
 _MAX_SHOWN = 50
 _MAX_ERRORS = 10
+_MAX_COST_USD = 1_000
+_MAX_DURATION_MS = 604_800_000
 
 
 def _clip(value: object) -> str:
     """Valeur reçue bornée à 50 caractères, suivie de « … » si elle est coupée."""
-    text = str(value)
+    try:
+        text = str(value)
+    except ValueError:  # entier de plus de 4 300 chiffres
+        return "(nombre trop long)"
     return text if len(text) <= _MAX_SHOWN else text[:_MAX_SHOWN] + "…"
 
 
@@ -302,7 +307,7 @@ class Board:
         parse_actor(actor)
         if kind not in _RUN_KINDS:
             raise InvalidInput(
-                f"Type d'exécution (kind) invalide : {kind!r}. Valeurs permises : "
+                f"Type d'exécution (kind) invalide : {_clip(kind)!r}. Valeurs permises : "
                 f"{', '.join(_RUN_KINDS)}."
             )
         with self._store.transaction(write=True) as tx:
@@ -333,16 +338,30 @@ class Board:
         parse_actor(actor)
         if status not in _FINAL_RUN_STATUSES:
             raise InvalidInput(
-                f"Statut de clôture invalide : {status!r}. "
+                f"Statut de clôture invalide : {_clip(status)!r}. "
                 f"Valeurs permises : {', '.join(_FINAL_RUN_STATUSES)}."
             )
+        cost_error = (
+            f"Coût invalide : {_clip(cost_usd)!r}. Un nombre de 0 à {_MAX_COST_USD} est attendu."
+        )
         if isinstance(cost_usd, bool) or not isinstance(cost_usd, int | float):
-            raise InvalidInput(f"Coût invalide : {cost_usd!r}. Un nombre positif ou nul est attendu.")
-        if isinstance(cost_usd, float) and not math.isfinite(cost_usd) or cost_usd < 0:
-            raise InvalidInput(f"Coût invalide : {cost_usd!r}. Un nombre positif ou nul est attendu.")
+            raise InvalidInput(
+                f"Coût invalide : {_clip(cost_usd)!r}. Un nombre positif ou nul est attendu."
+            )
+        if (isinstance(cost_usd, float) and not math.isfinite(cost_usd)) or cost_usd < 0:
+            raise InvalidInput(
+                f"Coût invalide : {_clip(cost_usd)!r}. Un nombre positif ou nul est attendu."
+            )
+        if cost_usd > _MAX_COST_USD:
+            raise InvalidInput(cost_error)
         if isinstance(duration_ms, bool) or not isinstance(duration_ms, int) or duration_ms < 0:
             raise InvalidInput(
-                f"Durée invalide : {duration_ms!r}. Un entier positif ou nul est attendu."
+                f"Durée invalide : {_clip(duration_ms)!r}. Un entier positif ou nul est attendu."
+            )
+        if duration_ms > _MAX_DURATION_MS:
+            raise InvalidInput(
+                f"Durée invalide : {_clip(duration_ms)!r}. Un entier de 0 à {_MAX_DURATION_MS} ms "
+                "(7 jours) est attendu."
             )
         if session_id is not None and (
             not isinstance(session_id, str) or len(session_id) > _MAX_SESSION_ID_LENGTH
