@@ -1,6 +1,6 @@
 # 01: Les messages d'erreur bornent les valeurs reçues
 
-Status: ready
+Status: in-progress
 Blocked by: None
 Spec stories: 1
 Security boundary: yes
