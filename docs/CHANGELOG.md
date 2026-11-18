@@ -14,3 +14,10 @@
 - Machine à états, badge `too_many_rejections` au 3e rejet, verrou pendant une exécution, nettoyage des exécutions interrompues au démarrage.
 - Contrats import-linter (cœur pur, API et Kanban indépendants), dépendances `mcp` et `pydantic` explicites, 211 tests.
 - Reste ouvert : passage du dépôt en public (après `gitleaks git` sur l'historique), permissions par acteur (étape 3), serveur HTTP unique (étape 2).
+
+## 2026-11-18 : durcissement de l'étape 1
+
+- Messages d'erreur bornés : valeurs citées tronquées à 50 caractères, 10 erreurs de validation au plus.
+- Types stricts : `max_budget_usd` refuse booléens et chaînes (`create_card`, `update_card`, schéma MCP `anyOf`) ; `finish_run` valide `cost_usd`, `duration_ms` et `session_id` (200 caractères max) sans écrire en cas de refus.
+- Nettoyage au démarrage : une `started_at` sans fuseau est lue comme UTC, le serveur ne plante plus.
+- 249 tests. Reste ouvert (mineur, un ticket de backlog recommandé) : plafond de la liste des champs inconnus de `update_card`, bornes hautes de `finish_run`, `_clip` dans `start_run`/`finish_run`, `started_at` non ISO.
