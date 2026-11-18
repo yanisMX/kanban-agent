@@ -1,6 +1,6 @@
 # 04: Les contrats d'import gardent le gardien sans MCP et la racine au sommet
 
-Status: in-progress
+Status: done
 Blocked by: 03
 Kind: tooling
 Spec stories: 24, 31, 33
