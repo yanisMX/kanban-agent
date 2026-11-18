@@ -28,5 +28,7 @@ Frontière franchie : arguments des outils MCP (E1) et, à l'étape 3, données 
 ## Changements d'architecture
 Écarts entre ce plan et le code, notés par le software engineer à chaque ticket.
 
+- Ticket 02 : `app/kanban/mcp_server.py`, outil `create_card`, le paramètre `max_budget_usd` passe de `float | None` à `StrictFloat | StrictInt | None`, pour que le SDK MCP ne convertisse plus `True` ou `"2"` avant `Board.create_card`. Le schéma d'entrée publié change : `number` devient `anyOf: [number, integer, null]`.
+
 ## Questions ouvertes
 Aucune.
