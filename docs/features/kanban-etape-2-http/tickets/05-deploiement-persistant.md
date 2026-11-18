@@ -1,6 +1,6 @@
 # 05: L'image lance la racine, et la base survit aux reconstructions dans un volume dédié
 
-Status: ready
+Status: in-progress
 Blocked by: 03
 Spec stories: 15, 25, 26, 27, 28
 Security boundary: yes
