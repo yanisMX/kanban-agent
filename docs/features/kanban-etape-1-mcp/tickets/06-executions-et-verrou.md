@@ -1,6 +1,6 @@
 # 06: Exécutions d'une carte et verrou d'exécution
 
-Status: ready
+Status: in-progress
 Blocked by: 03
 Spec stories: 30, 31, 32
 Security boundary: yes
