@@ -1,6 +1,6 @@
 # 01: Le coût et la durée d'une exécution sont bornés, et leurs messages tronqués
 
-Status: ready
+Status: in-progress
 Blocked by: None
 Spec stories: 1, 2
 Security boundary: yes
