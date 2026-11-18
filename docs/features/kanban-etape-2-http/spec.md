@@ -131,7 +131,7 @@ Le transport HTTP tourne en mode sans état (`stateless_http=True`). Les descrip
 - La configuration de Caddy ne change pas : elle transmet déjà tous les chemins.
 - Sauvegarde : `sqlite3 /data/kanban.db ".backup <copie>"`, cohérente même en WAL, documentée et non automatisée.
 
-**Branchement de Claude Code (Q8).** Documenté dans le README : `claude mcp add --transport http --scope user kanban https://2-29-182-174.sslip.io/mcp --header "Authorization: Bearer <jeton user>"`. Le jeton est rangé dans la configuration utilisateur de Claude Code, hors de tout dépôt. Variante : un fichier d'exemple `.mcp.json` avec `"Authorization": "Bearer ${KANBAN_TOKEN_USER}"`.
+**Branchement de Claude Code (Q8).** Documenté dans le README : `claude mcp add --transport http --scope user kanban https://2-29-182-174.sslip.io/mcp --header "Authorization: Bearer <jeton user>"`. Le jeton est rangé dans la configuration utilisateur de Claude Code, hors de tout dépôt. Variante : un bloc `.mcp.json` à copier, dans le README, avec `"Authorization": "Bearer ${KANBAN_TOKEN_USER}"` (pas de fichier dans le dépôt : décision de l'élève, 2026-11-18).
 
 **Agents de l'étape 3 (Q6).** Principe figé, rien à coder maintenant : ils passeront par `http://127.0.0.1:8000/mcp`, chacun avec son propre jeton.
 
