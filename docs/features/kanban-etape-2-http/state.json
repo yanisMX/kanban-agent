@@ -1,8 +1,9 @@
 {
   "feature": "kanban-etape-2-http",
-  "feature_phase": "integration",
+  "feature_phase": "done",
   "final_cycles": 1,
   "qa_cycles": 1,
+  "integration_cycles": 1,
   "tickets": {
     "01": {
       "phase": "done",
