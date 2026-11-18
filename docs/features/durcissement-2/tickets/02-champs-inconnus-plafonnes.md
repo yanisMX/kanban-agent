@@ -1,6 +1,6 @@
 # 02: La liste des champs inconnus est plafonnée, le budget MCP reste accepté
 
-Status: in-progress
+Status: done
 Blocked by: None
 Spec stories: 3, 5
 Security boundary: yes
