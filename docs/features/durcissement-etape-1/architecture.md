@@ -29,6 +29,7 @@ Frontière franchie : arguments des outils MCP (E1) et, à l'étape 3, données 
 Écarts entre ce plan et le code, notés par le software engineer à chaque ticket.
 
 - Ticket 02 : `app/kanban/mcp_server.py`, outil `create_card`, le paramètre `max_budget_usd` passe de `float | None` à `StrictFloat | StrictInt | None`, pour que le SDK MCP ne convertisse plus `True` ou `"2"` avant `Board.create_card`. Le schéma d'entrée publié change : `number` devient `anyOf: [number, integer, null]`.
+- Ticket 03 : `app/kanban/sqlite_store.py`, nouvelle fonction privée `_parse_datetime` ; les dates `runs` lues sans fuseau sont interprétées comme UTC. Aucune signature publique ne change.
 
 ## Questions ouvertes
 Aucune.
