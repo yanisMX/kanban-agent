@@ -1,3 +1,5 @@
 claude-agent-sdk
 fastapi
 uvicorn[standard]
+mcp>=2.3,<3
+pydantic>=2

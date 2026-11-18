@@ -6,8 +6,12 @@
 
 Un **Kanban agentique** : un tableau dont les cartes décrivent des demandes de travail, réalisées plus tard par des agents spécialisés. Le dépôt contient deux choses :
 
-1. **Le serveur MCP Kanban** (`app/kanban/`, étape 1) : le tableau, ses règles et sa porte d'entrée MCP, utilisables aujourd'hui depuis Claude Code.
-2. **L'API agent sur Hetzner** (`app/main.py`) : le socle d'origine, une API HTTP qui fait tourner un agent Claude dans un conteneur. Le serveur MCP n'en dépend pas et ne la modifie pas.
+1. **Le tableau Kanban** (`app/kanban/`) : le tableau, ses règles et deux portes d'entrée MCP, avec les mêmes six outils.
+   - En **stdio**, sur le poste (étape 1) : Claude Code lance le serveur, l'identité est fixée par `KANBAN_ACTOR`.
+   - En **HTTP**, en ligne sous `/mcp` (étape 2) : chaque requête est authentifiée par un jeton, et l'identité se déduit du jeton.
+2. **L'API agent sur Hetzner** (`app/main.py`) : le socle d'origine, une API HTTP qui fait tourner un agent Claude dans un conteneur.
+
+En production, un seul processus sert les deux : `app/server.py` monte le tableau sous `/mcp` et l'API sur toutes les autres routes. L'API et le tableau ne s'importent pas l'un l'autre. Seule cette racine les assemble.
 
 La langue du domaine (carte, statut, déplacement, rejet, Échec, acquittement, verrou, acteur…) est fixée par [`GLOSSARY.md`](GLOSSARY.md).
 
@@ -158,6 +162,173 @@ Chaque session Claude Code lance son propre processus serveur ; tous partagent l
 
 ---
 
+## Le tableau en ligne : MCP HTTP et authentification (étape 2)
+
+Le même tableau, avec le même cœur et les mêmes six outils, est joignable en HTTPS à `https://2-29-182-174.sslip.io/mcp`. Il tourne sur le serveur Hetzner, dans le conteneur de l'API, derrière Caddy. Les agents de l'étape 3 tourneront sur ce serveur : il leur faut un tableau partagé, à une adresse réseau, et une identité **prouvée** plutôt que **déclarée**.
+
+```
+Claude Code (Mac) ──HTTPS──▶ Caddy :443 ──▶ agent :8000  app/server.py (un seul processus uvicorn)
+                                              ├─ /mcp  ─▶ gardien (jeton → acteur, sinon 401)
+                                              │            └─▶ SDK MCP (Host, Origin) ─▶ 6 outils ─▶ cœur ─▶ /data/kanban.db
+                                              └─ le reste ─▶ API agent (app/main.py), inchangée
+futurs agents (étape 3) ──http://127.0.0.1:8000/mcp──▶ même gardien, même règle
+```
+
+### Le modèle d'authentification
+
+- **Un jeton par acteur.** Quatre jetons, rangés dans `.env` : `KANBAN_TOKEN_USER`, `KANBAN_TOKEN_TRIAGE`, `KANBAN_TOKEN_WORKER`, `KANBAN_TOKEN_REVIEWER`. Chaque requête envoie `Authorization: Bearer <jeton>`.
+- **L'acteur est déduit du jeton, et de rien d'autre.** Aucun outil n'a de paramètre d'auteur. Le serveur ne lit aucun en-tête maison ni aucun champ du corps pour savoir qui agit. Un commentaire ajouté avec le jeton `worker` est signé `worker`, et un client ne peut pas se faire passer pour un autre en le déclarant.
+- **Un gardien unique, avant le protocole.** Un middleware ASGI (`app/kanban/guard.py`) se place devant `/mcp`. Sans jeton, avec un jeton inconnu ou avec un autre schéma que `Bearer`, il répond lui-même `401 {"detail": "Jeton manquant ou invalide."}`. Il le fait sans lire le corps ni appeler le SDK MCP : un anonyme n'atteint jamais le code du protocole. Le jeton reçu est comparé en temps constant (`hmac.compare_digest`) à chacun des quatre, et chaque cause de refus reçoit la même réponse.
+- **Aucune exception pour localhost.** Une requête venue de `127.0.0.1` sans jeton valide reçoit 401, comme une autre. Le gardien ignore l'adresse d'origine et `X-Forwarded-For`. Ainsi, un processus du conteneur ou une requête piégée (SSRF) n'obtient aucun privilège : le serveur ne joue pas le « député confus ». Les agents de l'étape 3 passeront par `http://127.0.0.1:8000/mcp`, chacun avec son propre jeton.
+- **Protection du `Host` (DNS rebinding).** Pour une requête authentifiée, le SDK MCP n'accepte que deux en-têtes `Host` : la valeur de `DOMAIN` (ici `2-29-182-174.sslip.io`, transmise telle quelle par Caddy) et `127.0.0.1:8000`. Tout autre `Host` reçoit 421, y compris `localhost:8000`. Une `Origin` de navigateur autre que `https://<DOMAIN>` ou `http://127.0.0.1:8000` reçoit 403. Un site malveillant ne peut donc pas viser le serveur sous un autre nom.
+- **Sans état.** Le transport tourne en `stateless_http=True` : chaque requête est authentifiée seule, et aucune session n'est gardée côté serveur. Une identité ne peut pas déborder d'une requête sur la suivante.
+- **Refus de démarrer.** Le serveur refuse de démarrer si une configuration de jetons est dangereuse : un jeton manque ou est vide, fait moins de 32 caractères, ou est partagé par deux acteurs (un jeton désignerait alors deux identités). Le message nomme les variables en cause, jamais leur valeur :
+
+  ```
+  app.kanban.guard.TokenConfigError: Configuration des jetons refusée : KANBAN_TOKEN_WORKER fait moins de 32 caractères ; KANBAN_TOKEN_TRIAGE et KANBAN_TOKEN_REVIEWER ont la même valeur.
+  ```
+
+Au démarrage, le serveur nettoie aussi les exécutions restées en cours, au nom de `user`. Les règles du tableau (machine à états, verrou, validation, messages) sont exactement celles du stdio : les deux modes partagent les mêmes outils, écrits une seule fois.
+
+**Choix écartés, et pourquoi.**
+
+| Option | Pourquoi non |
+|---|---|
+| OAuth 2.1 (prévu par la spécification MCP) | Il faudrait un serveur d'autorisation pour un seul utilisateur et quatre acteurs connus d'avance. Le `TokenVerifier` du SDK suppose OAuth, et son API n'est pas stable. |
+| Une identité déclarée (`KANBAN_ACTOR`, un en-tête `X-Actor`) | Sur un réseau, une identité déclarée peut être usurpée. Le stdio la garde parce que le processus appartient à l'utilisateur. |
+| Un jeton unique pour tous les acteurs | Le fil d'une carte ne dirait plus qui a écrit quoi. À l'étape 3, l'identité décidera de ce que font des agents payants. |
+| Une confiance accordée à localhost | Tout processus du conteneur, y compris l'agent `Bash` de `/run`, deviendrait `user` sans rien prouver. |
+| Des jetons en base, émis et révoqués en ligne | Cela ajoute une surface d'attaque, alors que quatre jetons fixes suffisent. La rotation passe par `.env` et un redémarrage. |
+
+### Générer les jetons (sur le serveur)
+
+Chaque jeton est une valeur aléatoire de 64 caractères hexadécimaux, générée par `openssl rand -hex 32`. Dans le dossier du projet, sur le serveur, après `cp .env.example .env` (les quatre lignes `KANBAN_TOKEN_*=` y sont vides) :
+
+```bash
+# Serveur, dans ~/agent-hetzner : remplit les quatre jetons sans les afficher
+for v in USER TRIAGE WORKER REVIEWER; do
+  sed -i "s/^KANBAN_TOKEN_$v=.*/KANBAN_TOKEN_$v=$(openssl rand -hex 32)/" .env
+done
+chmod 600 .env
+docker compose up -d --build
+```
+
+Un `.env` aux jetons vides, trop courts ou en double fait refuser le démarrage. Avec `restart: unless-stopped`, le conteneur redémarre alors en boucle. La raison se lit dans `docker compose logs agent`.
+
+Ne commite jamais `.env` : il est ignoré par Git, et gitleaks fait partie de `make check`. Le dépôt ne contient que des marqueurs (`<jeton user>`, `${KANBAN_TOKEN_USER}`), jamais un jeton réel.
+
+### Changer un jeton (rotation)
+
+Si un jeton a fuité, régénère-le dans `.env`, puis recrée le conteneur. Les jetons ne sont lus qu'au démarrage :
+
+```bash
+# Serveur, dans ~/agent-hetzner : exemple pour le jeton user
+sed -i "s/^KANBAN_TOKEN_USER=.*/KANBAN_TOKEN_USER=$(openssl rand -hex 32)/" .env
+docker compose up -d       # recrée le conteneur avec le nouveau .env
+```
+
+`docker compose restart` **ne relit pas** `.env`. Il faut `docker compose up -d`, qui voit le changement et recrée le conteneur. Après le redémarrage, l'ancien jeton reçoit 401 et le nouveau est accepté. Mets ensuite à jour les clients qui utilisaient ce jeton : pour le jeton `user`, refais le branchement de Claude Code ci-dessous.
+
+### Brancher Claude Code sur le tableau de production (sur le Mac)
+
+Récupère le jeton `user` dans une variable du shell, sans l'afficher ni le laisser dans l'historique :
+
+```bash
+# Mac : copie le jeton user du serveur dans la variable KANBAN_TOKEN_USER
+export KANBAN_TOKEN_USER="$(ssh agent "grep '^KANBAN_TOKEN_USER=' ~/agent-hetzner/.env | cut -d= -f2-")"
+```
+
+Puis enregistre le serveur, une seule fois :
+
+```bash
+# Mac
+claude mcp add --transport http --scope user kanban https://2-29-182-174.sslip.io/mcp \
+  --header "Authorization: Bearer $KANBAN_TOKEN_USER"
+```
+
+Le shell remplace `$KANBAN_TOKEN_USER` par le jeton à l'enregistrement. On peut aussi taper le jeton à la place de `<jeton user>` dans `--header "Authorization: Bearer <jeton user>"`, mais il resterait dans l'historique du shell. `--scope user` range la configuration dans `~/.claude.json`, hors de tout dépôt, pour toutes les sessions Claude Code. Vérifier : `claude mcp list` doit indiquer `kanban` connecté, et `/mcp` dans une session montre les six outils. Les commentaires écrits par Claude Code sont signés `user`.
+
+Ce serveur porte le même nom (`kanban`) que le serveur stdio de l'étape 1. Pour passer de l'un à l'autre, retire d'abord l'ancien avec `claude mcp remove kanban --scope user`. Fais de même après une rotation du jeton `user`.
+
+**Variante sans secret dans un fichier.** Le bloc ci-dessous décrit le même serveur pour un fichier `.mcp.json`, mais lit le jeton dans la variable d'environnement `KANBAN_TOKEN_USER` au lancement de Claude Code :
+
+```json
+{
+  "mcpServers": {
+    "kanban": {
+      "type": "http",
+      "url": "https://2-29-182-174.sslip.io/mcp",
+      "headers": { "Authorization": "Bearer ${KANBAN_TOKEN_USER}" }
+    }
+  }
+}
+```
+
+Copie ce bloc dans un fichier `.mcp.json` à la racine du projet où tu veux le tableau, et lance `claude` depuis un shell où `KANBAN_TOKEN_USER` est définie. Le fichier ne contient aucun secret : il peut être partagé ou commité, pas le jeton. Ce dépôt ne fournit ni `.mcp.json` ni fichier d'exemple, seulement ce bloc : un `.mcp.json` ici serait chargé d'office par Claude Code dans chaque session ouverte dans le dépôt.
+
+**Vérifier à la main** (Mac) : sans jeton, le serveur répond 401. Avec le jeton, il liste les six outils :
+
+```bash
+curl -i https://2-29-182-174.sslip.io/mcp -X POST -H "Content-Type: application/json" -d '{}'
+curl https://2-29-182-174.sslip.io/mcp \
+  -H "Authorization: Bearer $KANBAN_TOKEN_USER" \
+  -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" \
+  -d '{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}'
+```
+
+### La base : un volume à part, et sa sauvegarde
+
+En production, la base vit dans `/data/kanban.db` (`KANBAN_DB`). `/data` est le volume Docker nommé `kanban-data`, qui appartient à l'utilisateur non-root `app` du conteneur. Elle survit à `docker compose up -d --build` et à `docker compose down`, mais pas à `docker compose down -v`. Elle est rangée hors de `/work`, le dossier où travaillent les agents.
+
+La sauvegarde est manuelle. `.backup` de `sqlite3` (installé dans l'image) produit une copie cohérente, même en mode WAL et même serveur démarré, ce que ne garantit pas la copie brute du fichier :
+
+```bash
+# Serveur, dans ~/agent-hetzner : copie cohérente dans le volume, puis hors du conteneur
+F="kanban-$(date +%F-%H%M).db"
+docker compose exec agent sqlite3 /data/kanban.db ".backup /data/$F"
+docker compose cp "agent:/data/$F" "./$F"
+docker compose exec agent rm "/data/$F"
+```
+
+```bash
+# Mac : rapatrier la copie hors du serveur
+scp "agent:~/agent-hetzner/kanban-*.db" ~/sauvegardes/
+```
+
+Les fichiers `*.db` sont ignorés par Git. Une sauvegarde contient tout le tableau, mais aucun jeton.
+
+Pour restaurer une copie (sur le serveur), arrête le service, écrase la base par la copie avec `.restore`, puis relance. Au redémarrage, le serveur nettoie les exécutions restées en cours :
+
+```bash
+# Serveur, dans ~/agent-hetzner
+docker compose stop agent
+docker compose run --rm --no-deps -v "$PWD/kanban-AAAA-MM-JJ-HHMM.db:/restore.db:ro" \
+  agent sqlite3 /data/kanban.db ".restore /restore.db"
+docker compose up -d
+```
+
+### Lancer le serveur HTTP en local (sans Docker)
+
+```bash
+export AGENT_TOKEN=... KANBAN_DB=/tmp/kanban-essai.db
+export KANBAN_TOKEN_USER=$(openssl rand -hex 32) KANBAN_TOKEN_TRIAGE=$(openssl rand -hex 32) \
+       KANBAN_TOKEN_WORKER=$(openssl rand -hex 32) KANBAN_TOKEN_REVIEWER=$(openssl rand -hex 32)
+uv run uvicorn app.server:create_app --factory --host 127.0.0.1 --port 8000
+```
+
+Vise `http://127.0.0.1:8000/mcp`, et non `localhost:8000` : ce `Host` n'est pas autorisé. Les tests (`make check`, et la CI) couvrent le gardien seul, l'application composée (refus de démarrer, `Host`, rotation, nettoyage, routes de l'API inchangées) et un test de bout en bout. Ce dernier démarre un vrai uvicorn et s'y connecte avec le client MCP officiel et le jeton `worker`.
+
+### Risques acceptés à cette étape
+
+Le projet n'a qu'un utilisateur. Ces risques sont connus et assumés :
+
+- **L'agent `Bash` de `POST /run` voit les jetons.** Il tourne dans le même conteneur et sous le même utilisateur que le tableau. Il peut donc lire les quatre `KANBAN_TOKEN_*` dans son environnement, et lire ou écrire `/data/kanban.db` directement. Le volume séparé écarte la base du dossier de travail, sans l'interdire à un agent détourné. Le risque est de même nature que celui, déjà accepté, sur `ANTHROPIC_API_KEY` et `AGENT_TOKEN`. **Un ticket de durcissement est prévu avant l'étape 3** : il retirera `KANBAN_TOKEN_*` et `AGENT_TOKEN` de l'environnement de l'agent.
+- Le jeton `user` est rangé en clair dans `~/.claude.json` sur le Mac.
+- Rien ne limite le débit sur `/mcp` : un attaquant peut essayer des jetons sans frein. Avec 256 bits d'aléa par jeton, l'essai est vain.
+- Une `Origin` de navigateur non autorisée (MCP Inspector sur `http://localhost:6274`, par exemple) est refusée en 403. Claude Code n'envoie pas d'`Origin`.
+
+---
+
 ## Agent Claude sur Hetzner (Docker + SSH)
 
 Une petite API qui fait tourner un agent **Claude Agent SDK** dans un conteneur Docker, derrière
@@ -175,10 +346,11 @@ Internet ──HTTPS──▶ Caddy :443 ──réseau Docker interne──▶ a
 | Fichier | Rôle |
 |---|---|
 | `app/main.py` | L'API : `POST /run` lance un agent dans un dossier isolé, `GET /health` |
+| `app/server.py` | La racine : l'API et le tableau (`/mcp`) dans un seul processus, lancé par `uvicorn app.server:create_app --factory` |
 | `Dockerfile` | Image Python, utilisateur non-root, healthcheck |
-| `docker-compose.yml` | L'agent (non exposé) + Caddy (seul à écouter sur 80/443) |
+| `docker-compose.yml` | L'agent (non exposé) + Caddy (seul à écouter sur 80/443) ; volume `kanban-data` pour la base du tableau |
 | `Caddyfile` | Reverse proxy + certificat HTTPS automatique |
-| `.env.example` | Les variables à remplir (clé API, token, domaine, plafonds) |
+| `.env.example` | Les variables à remplir (clé API, token, domaine, plafonds, jetons du tableau) |
 
 Garde-fous déjà en place : token obligatoire sur `/run`, `max_turns` et `max_budget_usd` par tâche,
 un dossier de travail par tâche, conteneur non-root, limite de RAM/CPU, agent jamais exposé en direct.
@@ -191,7 +363,8 @@ Prérequis : Docker Desktop (ou Docker Engine) installé.
 
 ```bash
 cp .env.example .env
-# Édite .env : ANTHROPIC_API_KEY, AGENT_TOKEN (openssl rand -hex 32), DOMAIN=localhost
+# Édite .env : ANTHROPIC_API_KEY, AGENT_TOKEN (openssl rand -hex 32), DOMAIN=localhost,
+# et les quatre KANBAN_TOKEN_* (openssl rand -hex 32 chacun, sinon le serveur refuse de démarrer)
 docker compose up --build
 ```
 
@@ -336,6 +509,9 @@ Dans `.env` :
 - `DOMAIN` : ton domaine si tu en as un (avec un enregistrement DNS `A` vers l'IP du serveur),
   **sinon** l'IP avec des tirets + `.sslip.io`, ex. `203-0-113-42.sslip.io`.
   sslip.io résout ce nom vers ton IP, ce qui permet à Caddy d'obtenir un vrai certificat HTTPS.
+  C'est aussi le seul `Host` public accepté par le tableau sous `/mcp`.
+- `KANBAN_TOKEN_USER`, `KANBAN_TOKEN_TRIAGE`, `KANBAN_TOKEN_WORKER`, `KANBAN_TOKEN_REVIEWER` : un jeton
+  par acteur du tableau, voir [Générer les jetons](#générer-les-jetons-sur-le-serveur).
 
 ```bash
 chmod 600 .env                 # seul toi peux lire le fichier
@@ -367,11 +543,13 @@ curl https://203-0-113-42.sslip.io/run \
 | Redéployer après une modif | `docker compose up -d --build` |
 | Arrêter | `docker compose down` |
 | Voir les fichiers d'une tâche | `docker compose exec agent ls /work/<job_id>` |
+| Sauvegarder le tableau | voir [La base : un volume à part, et sa sauvegarde](#la-base--un-volume-à-part-et-sa-sauvegarde) |
+| Changer un jeton du tableau | modifier `.env`, puis `docker compose up -d` (pas `restart`) |
 | Ressources utilisées | `docker stats` |
 | Nettoyer les vieilles images | `docker image prune -f` |
 
-Les volumes (`/work`, sessions, certificats) survivent à `down` / `up`.
-`docker compose down -v` les **supprime** : à éviter sauf pour repartir de zéro.
+Les volumes (`/work`, sessions, base du tableau, certificats) survivent à `down` / `up`.
+`docker compose down -v` les **supprime**, tableau compris : à éviter sauf pour repartir de zéro.
 
 ---
 
@@ -381,7 +559,7 @@ Les volumes (`/work`, sessions, certificats) survivent à `down` / `up`.
   plafonne chaque tâche, mais pas le nombre de tâches.
 - **Le token est ta seule protection** sur `/run` : long, aléatoire, jamais dans le code ni sur GitHub.
 - **L'agent a l'outil `Bash`** dans le conteneur. Il peut donc lire ses propres variables
-  d'environnement, y compris `ANTHROPIC_API_KEY`. Acceptable pour un projet perso avec toi comme
+  d'environnement, y compris `ANTHROPIC_API_KEY` et les jetons `KANBAN_TOKEN_*` du tableau. Acceptable pour un projet perso avec toi comme
   seul utilisateur ; pour ouvrir le service à d'autres, retire `Bash` de `allowed_tools` dans
   `app/main.py`, ou passe au modèle « proxy qui injecte la clé » de la doc *Secure deployment*.
 - Le dossier `/work` grossit à chaque tâche : purge-le de temps en temps

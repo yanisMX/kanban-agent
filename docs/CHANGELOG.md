@@ -29,3 +29,11 @@
 - Toutes les dates sont lues par `_parse_datetime` (sans fuseau = UTC) ; une `runs.started_at` illisible est lue comme `None` et le démarrage nettoie l'exécution (`interrupted`, durée 0).
 - Test de caractérisation : `create_card` accepte un budget entier ou décimal par MCP. 283 tests.
 - Reste ouvert (mineur) : `ended_at` lu strictement, `_clip` n'attrape que `ValueError`, pas de log de la date illisible, pas de test de `finish_run` sur `started_at` illisible ; F-014 à appliquer à l'étape 3.
+
+## 2026-11-18 : Kanban étape 2 (MCP en HTTP)
+
+- Le tableau est servi sur `/mcp` en MCP HTTP, dans le même processus que l'API (`app/server.py`, `create_app`) ; l'API garde ses routes.
+- Quatre jetons (`KANBAN_TOKEN_USER/_TRIAGE/_WORKER/_REVIEWER`, 32 caractères au moins, distincts) fixent l'acteur ; sans jeton valide, 401, y compris depuis localhost ; configuration invalide : refus de démarrer sans citer de valeur. Hosts autorisés depuis `DOMAIN`.
+- Les six outils sont écrits une fois (`build_server`) pour stdio et HTTP. Nettoyage des exécutions interrompues au démarrage.
+- Déploiement : volume `kanban-data`, `sqlite3` dans l'image, `mcp`/`pydantic` dans `requirements.txt`, README (jetons, rotation, sauvegarde, `claude mcp add`, bloc `.mcp.json`).
+- 365 tests. Reste ouvert : critères 15 et 20 (après déploiement), retirer les jetons de l'environnement de l'agent avant l'étape 3, test du 403 sur Origin, `GET /mcp`, erreurs inattendues hors métier.

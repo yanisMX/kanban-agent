@@ -7,16 +7,16 @@ from __future__ import annotations
 
 import os
 import sys
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, get_args
 
-from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import StrictFloat, StrictInt
 
-from app.kanban.board import parse_actor
+from app.kanban.board import Board, parse_actor
 from app.kanban.errors import KanbanError
 from app.kanban.model import (
     Actor,
@@ -36,7 +36,7 @@ def _values(literal: Any) -> str:
 
 
 def create_server(env: Mapping[str, str]) -> MCPServer:
-    """Construit le serveur sans le lancer.
+    """Construit le serveur stdio sans le lancer.
 
     Lit `KANBAN_ACTOR` (absent ou inconnu → `UnknownActor`) et `KANBAN_DB`, ouvre le tableau,
     nettoie les exécutions interrompues, enregistre les six outils.
@@ -44,6 +44,11 @@ def create_server(env: Mapping[str, str]) -> MCPServer:
     actor: Actor = parse_actor(env.get("KANBAN_ACTOR"))
     board = open_board(env.get("KANBAN_DB") or _DEFAULT_DB)
     board.recover_interrupted_runs(actor)
+    return build_server(board, lambda _ctx: actor)
+
+
+def build_server(board: Board, actor_of: Callable[[Context], str]) -> MCPServer:
+    """Enregistre les six outils ; l'acteur vient de `actor_of`, appelé à chaque requête."""
     server = MCPServer("kanban")
     read_only = ToolAnnotations(read_only_hint=True)
     statuses, roles = _values(Status), _values(Role)
@@ -57,9 +62,9 @@ def create_server(env: Mapping[str, str]) -> MCPServer:
         ),
         annotations=read_only,
     )
-    def list_cards(status: str | None = None, role: str | None = None) -> dict[str, Any]:
+    def list_cards(ctx: Context, status: str | None = None, role: str | None = None) -> dict[str, Any]:
         try:
-            cards = board.list_cards(actor, status=status, role=role)
+            cards = board.list_cards(actor_of(ctx), status=status, role=role)
         except KanbanError as exc:
             raise ToolError(str(exc)) from exc
         return {"cards": [card.model_dump(mode="json") for card in cards]}
@@ -72,9 +77,9 @@ def create_server(env: Mapping[str, str]) -> MCPServer:
         ),
         annotations=read_only,
     )
-    def get_card(id: int) -> dict[str, Any]:
+    def get_card(ctx: Context, id: int) -> dict[str, Any]:
         try:
-            return board.get_card(actor, id).model_dump(mode="json")
+            return board.get_card(actor_of(ctx), id).model_dump(mode="json")
         except KanbanError as exc:
             raise ToolError(str(exc)) from exc
 
@@ -88,6 +93,7 @@ def create_server(env: Mapping[str, str]) -> MCPServer:
         )
     )
     def create_card(
+        ctx: Context,
         role: str,
         title: str,
         description: str,
@@ -104,7 +110,7 @@ def create_server(env: Mapping[str, str]) -> MCPServer:
             "max_budget_usd": max_budget_usd,
         }
         try:
-            return board.create_card(actor, data).model_dump(mode="json")
+            return board.create_card(actor_of(ctx), data).model_dump(mode="json")
         except KanbanError as exc:
             raise ToolError(str(exc)) from exc
 
@@ -116,9 +122,9 @@ def create_server(env: Mapping[str, str]) -> MCPServer:
             "`max_budget_usd`. Le statut ne se change qu'avec `move_card`."
         )
     )
-    def update_card(id: int, changes: dict[str, Any]) -> dict[str, Any]:
+    def update_card(ctx: Context, id: int, changes: dict[str, Any]) -> dict[str, Any]:
         try:
-            return board.update_card(actor, id, changes).model_dump(mode="json")
+            return board.update_card(actor_of(ctx), id, changes).model_dump(mode="json")
         except KanbanError as exc:
             raise ToolError(str(exc)) from exc
 
@@ -129,22 +135,22 @@ def create_server(env: Mapping[str, str]) -> MCPServer:
             f"les statuts possibles."
         )
     )
-    def move_card(id: int, status: str) -> dict[str, Any]:
+    def move_card(ctx: Context, id: int, status: str) -> dict[str, Any]:
         try:
-            return board.move_card(actor, id, status).model_dump(mode="json")
+            return board.move_card(actor_of(ctx), id, status).model_dump(mode="json")
         except KanbanError as exc:
             raise ToolError(str(exc)) from exc
 
     @server.tool(
         description=(
-            "Ajoute un commentaire à une carte, signé de l'identité du serveur. À "
+            "Ajoute un commentaire à une carte, signé de l'identité de l'appelant. À "
             "utiliser pour poser une question, répondre ou laisser une note sur la "
             "carte."
         )
     )
-    def add_comment(id: int, body: str) -> dict[str, Any]:
+    def add_comment(ctx: Context, id: int, body: str) -> dict[str, Any]:
         try:
-            return board.add_comment(actor, id, body).model_dump(mode="json")
+            return board.add_comment(actor_of(ctx), id, body).model_dump(mode="json")
         except KanbanError as exc:
             raise ToolError(str(exc)) from exc
 

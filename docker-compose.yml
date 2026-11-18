@@ -7,6 +7,9 @@ services:
     volumes:
       - agent-work:/work
       - claude-state:/home/app/.claude
+      - kanban-data:/data       # base du tableau, hors de /work
+    environment:
+      KANBAN_DB: /data/kanban.db
     mem_limit: 2g
     cpus: 1.5
     restart: unless-stopped
@@ -29,5 +32,6 @@ services:
 volumes:
   agent-work:
   claude-state:
+  kanban-data:
   caddy-data:
   caddy-config:

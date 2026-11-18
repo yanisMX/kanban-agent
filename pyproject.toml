@@ -7,6 +7,7 @@ dependencies = [
     "fastapi",
     "mcp>=2.3,<3",
     "pydantic>=2",
+    "starlette",
     "uvicorn[standard]",
 ]
 
@@ -80,3 +81,22 @@ name = "L adaptateur SQLite n importe pas MCP"
 type = "forbidden"
 source_modules = ["app.kanban.sqlite_store"]
 forbidden_modules = ["mcp"]
+
+[[tool.importlinter.contracts]]
+name = "Le gardien est un module ASGI pur"
+type = "forbidden"
+source_modules = ["app.kanban.guard"]
+forbidden_modules = [
+    "mcp",
+    "fastapi",
+    "app.kanban.mcp_server",
+    "app.kanban.http_app",
+    "app.kanban.sqlite_store",
+    "app.main",
+]
+
+[[tool.importlinter.contracts]]
+name = "La racine de composition est au sommet"
+type = "forbidden"
+source_modules = ["app.main", "app.kanban"]
+forbidden_modules = ["app.server"]

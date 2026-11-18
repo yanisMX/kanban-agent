@@ -102,6 +102,45 @@ def test_the_sqlite_adapter_cannot_import_mcp(tmp_path: Path) -> None:
     assert result.returncode != 0
 
 
+GUARD_FORBIDDEN = [
+    "mcp",
+    "fastapi",
+    "app.kanban.mcp_server",
+    "app.kanban.http_app",
+    "app.kanban.sqlite_store",
+]
+
+
+@pytest.mark.parametrize("forbidden", GUARD_FORBIDDEN)
+def test_the_guard_cannot_import(tmp_path: Path, forbidden: str) -> None:
+    result = _lint_with_import(tmp_path, "app/kanban/guard.py", forbidden)
+    assert result.returncode != 0, f"import de {forbidden} accepté depuis le gardien"
+
+
+@pytest.mark.factory_green_ok(reason="le contrat « le Kanban ignore l'API » couvre déjà le gardien")
+def test_the_guard_cannot_import_the_existing_api(tmp_path: Path) -> None:
+    result = _lint_with_import(tmp_path, "app/kanban/guard.py", "app.main")
+    assert result.returncode != 0
+
+
+@pytest.mark.factory_green_ok(
+    reason="les contrats existants refusent déjà la chaîne indirecte vers app.main"
+)
+@pytest.mark.parametrize(
+    "relative",
+    [
+        "app/main.py",
+        "app/kanban/board.py",
+        "app/kanban/http_app.py",
+        "app/kanban/guard.py",
+        "app/kanban/mcp_server.py",
+    ],
+)
+def test_nobody_imports_the_composition_root(tmp_path: Path, relative: str) -> None:
+    result = _lint_with_import(tmp_path, relative, "app.server")
+    assert result.returncode != 0, f"import de la racine accepté depuis {relative}"
+
+
 def _dependencies() -> list[str]:
     data = tomllib.loads((ROOT / "pyproject.toml").read_text())
     return [str(dependency) for dependency in data["project"]["dependencies"]]
@@ -122,6 +161,10 @@ def test_the_mcp_sdk_is_a_direct_dependency_from_2_3_to_3() -> None:
 
 def test_pydantic_2_is_a_direct_dependency() -> None:
     assert ">=2" in _requirement("pydantic")
+
+
+def test_starlette_is_a_direct_dependency() -> None:
+    assert _requirement("starlette")
 
 
 @pytest.mark.factory_green_ok(reason="le verrou est cohérent avec les dépendances actuelles")
