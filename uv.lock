@@ -685,6 +685,7 @@ dependencies = [
     { name = "fastapi" },
     { name = "mcp" },
     { name = "pydantic" },
+    { name = "starlette" },
     { name = "uvicorn", extra = ["standard"] },
 ]
 
@@ -703,6 +704,7 @@ requires-dist = [
     { name = "fastapi" },
     { name = "mcp", specifier = ">=2.3,<3" },
     { name = "pydantic", specifier = ">=2" },
+    { name = "starlette" },
     { name = "uvicorn", extras = ["standard"] },
 ]
 
