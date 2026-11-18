@@ -83,8 +83,8 @@ def _card(row: sqlite3.Row) -> Card:
         workflow_override=row["workflow_override"],
         max_budget_usd=row["max_budget_usd"],
         params=ReportParams.model_validate_json(row["params"]),
-        created_at=datetime.fromisoformat(row["created_at"]),
-        updated_at=datetime.fromisoformat(row["updated_at"]),
+        created_at=_parse_datetime(row["created_at"]),
+        updated_at=_parse_datetime(row["updated_at"]),
     )
 
 
@@ -94,7 +94,7 @@ def _comment(row: sqlite3.Row) -> Comment:
         card_id=row["card_id"],
         author=row["author"],
         body=row["body"],
-        created_at=datetime.fromisoformat(row["created_at"]),
+        created_at=_parse_datetime(row["created_at"]),
     )
 
 
@@ -107,7 +107,7 @@ def _run(row: sqlite3.Row) -> Run:
         cost_usd=row["cost_usd"],
         duration_ms=row["duration_ms"],
         session_id=row["session_id"],
-        started_at=_parse_datetime(row["started_at"]),
+        started_at=_lenient_datetime(row["started_at"]),
         ended_at=_parse_datetime(row["ended_at"]) if row["ended_at"] else None,
     )
 
@@ -116,6 +116,14 @@ def _parse_datetime(value: str) -> datetime:
     """Lit une date ISO ; une date sans fuseau est lue comme UTC."""
     parsed = datetime.fromisoformat(value)
     return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=UTC)
+
+
+def _lenient_datetime(value: str | bytes) -> datetime | None:
+    """Lit `started_at` ; une valeur illisible donne `None` (le nettoyage du démarrage doit tenir)."""
+    try:
+        return _parse_datetime(value)  # type: ignore[arg-type]
+    except (ValueError, TypeError):
+        return None
 
 
 def _iso(value: datetime | None) -> str | None:

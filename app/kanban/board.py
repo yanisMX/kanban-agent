@@ -401,7 +401,10 @@ class Board:
         with self._store.transaction(write=True) as tx:
             now = datetime.now(UTC)
             for run in tx.running_runs():
-                elapsed = int((now - run.started_at).total_seconds() * 1000)
+                if run.started_at is None:
+                    elapsed = 0
+                else:
+                    elapsed = int((now - run.started_at).total_seconds() * 1000)
                 done = run.model_copy(
                     update={
                         "status": "failed",
