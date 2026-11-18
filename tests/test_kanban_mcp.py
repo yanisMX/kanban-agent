@@ -119,3 +119,30 @@ def test_nothing_is_written_to_stdout(tmp_path: Path, capsys: pytest.CaptureFixt
     for name, args in calls:
         asyncio.run(server.call_tool(name, args))
     assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize(
+    "budget",
+    [
+        True,
+        pytest.param(
+            False,
+            marks=pytest.mark.factory_green_ok(
+                reason="the SDK converts False to 0.0, already refused as not positive"
+            ),
+        ),
+        "2",
+    ],
+)
+def test_create_card_tool_refuses_a_non_numeric_budget(tmp_path: Path, budget: object) -> None:
+    server = create_server(env_for(tmp_path))
+    args = {"role": "report", "title": "Carte", "description": "D", "params": PARAMS}
+    try:
+        asyncio.run(server.call_tool("create_card", {**args, "max_budget_usd": budget}))
+    except ToolError:
+        pass
+    else:
+        raise AssertionError(f"create_card accepted max_budget_usd={budget!r}")
+    board = open_board(tmp_path / "kanban.db")
+    assert board.list_cards("user") == []
+    board.close()

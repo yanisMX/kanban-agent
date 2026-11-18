@@ -9,7 +9,7 @@ import sqlite3
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -107,9 +107,15 @@ def _run(row: sqlite3.Row) -> Run:
         cost_usd=row["cost_usd"],
         duration_ms=row["duration_ms"],
         session_id=row["session_id"],
-        started_at=datetime.fromisoformat(row["started_at"]),
-        ended_at=datetime.fromisoformat(row["ended_at"]) if row["ended_at"] else None,
+        started_at=_parse_datetime(row["started_at"]),
+        ended_at=_parse_datetime(row["ended_at"]) if row["ended_at"] else None,
     )
+
+
+def _parse_datetime(value: str) -> datetime:
+    """Lit une date ISO ; une date sans fuseau est lue comme UTC."""
+    parsed = datetime.fromisoformat(value)
+    return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=UTC)
 
 
 def _iso(value: datetime | None) -> str | None:

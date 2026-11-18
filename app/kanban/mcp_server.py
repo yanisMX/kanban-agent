@@ -14,6 +14,7 @@ from typing import Any, get_args
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
+from pydantic import StrictFloat, StrictInt
 
 from app.kanban.board import parse_actor
 from app.kanban.errors import KanbanError
@@ -92,7 +93,7 @@ def create_server(env: Mapping[str, str]) -> MCPServer:
         description: str,
         params: dict[str, Any],
         workflow_override: str | None = None,
-        max_budget_usd: float | None = None,
+        max_budget_usd: StrictFloat | StrictInt | None = None,
     ) -> dict[str, Any]:
         data = {
             "role": role,

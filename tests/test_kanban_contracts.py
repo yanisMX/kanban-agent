@@ -37,7 +37,13 @@ def _copy_of_the_code(destination: Path) -> Path:
         ROOT,
         copy,
         ignore=shutil.ignore_patterns(
-            ".git", ".venv", "__pycache__", ".mypy_cache", ".ruff_cache", ".pytest_cache"
+            ".git",
+            ".venv",
+            "__pycache__",
+            ".mypy_cache",
+            ".ruff_cache",
+            ".pytest_cache",
+            ".env",
         ),
     )
     return copy

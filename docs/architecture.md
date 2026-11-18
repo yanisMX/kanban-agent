@@ -1,6 +1,6 @@
 # Architecture du projet
 
-Status: draft (mis à jour le 2026-11-18 : serveur MCP Kanban, étape 1)
+Status: draft (mis à jour le 2026-11-18 : serveur MCP Kanban, étape 1, et son durcissement)
 
 Document court, lu au démarrage par chaque agent. Il décrit le système **tel qu'il est** ; l'intégrateur y reporte les changements de chaque fonctionnalité au merge.
 
@@ -32,8 +32,8 @@ Claude Code ──stdio (JSON-RPC)──▶ app/kanban/mcp_server.py ──▶ b
 | `app/kanban/model.py` | Cœur : littéraux (statuts, rôles, acteurs, raisons d'échec) et modèles Pydantic (`ReportParams`, cartes, commentaires, exécutions). | Types. |
 | `app/kanban/errors.py` | Cœur : erreurs métier (`KanbanError` et sous-classes, dont `UnknownActor`, `InvalidInput`). | Exceptions. |
 | `app/kanban/board.py` | Cœur : `Board` (validation, machine à états, verrou pendant une exécution, acteur vérifié à chaque appel), ports `Store`/`Transaction` (Protocol), `parse_actor`. Sans entrée-sortie. | `Board.create_card/list_cards/get_card/update_card/move_card/add_comment`, `start_run/finish_run/recover_interrupted_runs` (non exposées en MCP). |
-| `app/kanban/sqlite_store.py` | Adaptateur SQLite : schéma (`user_version = 1`), WAL, `BEGIN IMMEDIATE`, SQL paramétré. | `open_board(path \| ":memory:")`. |
-| `app/kanban/mcp_server.py` | Adaptateur MCP (SDK `mcp` 2.3, `MCPServer`) : lit `KANBAN_ACTOR` et `KANBAN_DB`, nettoie les exécutions interrompues, enregistre 6 outils, traduit `KanbanError` en `ToolError`. | `create_server(env)`, `main()` ; `python -m app.kanban` (`__main__.py`). |
+| `app/kanban/sqlite_store.py` | Adaptateur SQLite : schéma (`user_version = 1`), WAL, `BEGIN IMMEDIATE`, SQL paramétré ; les dates `runs` lues sans fuseau sont lues comme UTC (`_parse_datetime`, privée). | `open_board(path \| ":memory:")`. |
+| `app/kanban/mcp_server.py` | Adaptateur MCP (SDK `mcp` 2.3, `MCPServer`) : lit `KANBAN_ACTOR` et `KANBAN_DB`, nettoie les exécutions interrompues, enregistre 6 outils (`max_budget_usd` de `create_card` typé `StrictFloat | StrictInt | None` : le SDK ne convertit plus `True` ni `"2"` ; schéma publié `anyOf: [number, integer, null]`), traduit `KanbanError` en `ToolError`. | `create_server(env)`, `main()` ; `python -m app.kanban` (`__main__.py`). |
 | `tests/test_kanban_*.py` | 6 fichiers (cartes, mises à jour, déplacements, commentaires, exécutions, adaptateur MCP) et `test_kanban_contracts.py` (contrats d'import). Passent par `Board` et `create_server`. | — |
 | `tests/test_socle.py` | Tests de l'outillage de contrôle (ticket 00 du socle). | — |
 | `tests/test_startup.py` | Tests de démarrage : `app.main` s'importe, `/health`, `/`, 401 sans jeton sur `/run` (ticket 02 du socle). | — |
@@ -78,6 +78,9 @@ Fonctions internes notables (non exposées, mais seams naturels pour de futurs t
 | Les six outils MCP sont exactement la liste ci-dessus : ni suppression, ni opération d'exécution. | `tests/test_kanban_mcp.py`. |
 | Un statut ne change que par `move_card` selon la table de transitions ; `update_card` refuse `status`, `failed`, `revision_count` et tout champ inconnu. Le 3e rejet est accepté et marque la carte en échec `too_many_rejections`. | `tests/test_kanban_moves.py`, `tests/test_kanban_update.py`. |
 | Vérifier puis écrire se fait dans une transaction unique ; au plus une exécution `running` par carte (index unique partiel). | `tests/test_kanban_runs.py`. |
+| Les messages d'erreur du cœur sont bornés : valeur citée tronquée à 50 caractères (`…`), au plus 10 erreurs de validation listées puis « … N autres erreurs omises ». | `tests/test_kanban_bounded_messages.py`. Hors périmètre : liste des champs inconnus de `update_card`, `kind`/`status` de `start_run`/`finish_run`. |
+| `max_budget_usd` est un nombre fini positif : booléens et chaînes refusés (`InvalidInput`) à `create_card` et `update_card`. `finish_run` refuse `cost_usd`/`duration_ms` booléens ou de mauvais type et `session_id` de plus de 200 caractères, sans rien écrire. | `tests/test_kanban_strict_types.py`. |
+| Le nettoyage au démarrage accepte une date `runs.started_at` sans fuseau (lue comme UTC) et marque l'exécution `interrupted`. | `tests/test_kanban_naive_dates.py`. |
 | Rien n'est écrit sur la sortie standard du serveur MCP (elle porte le protocole). | Revue seulement. |
 
 ## Flux
@@ -119,7 +122,7 @@ Fonctions internes notables (non exposées, mais seams naturels pour de futurs t
 - `tests/test_startup.py` (import de `app.main`, `/health`, `/`, 401 sur `/run`) et `tests/test_socle.py`, qui teste l'outillage (`make -n`, gitleaks sur dossiers temporaires, contenu de `pyproject.toml`, `Makefile`, CI).
 - Presque aucun test de `app/main.py` (démarrage seulement) ni du client web.
 - Seams disponibles pour les tests futurs : l'application FastAPI via `fastapi.testclient.TestClient` (`httpx` est en dépendance de dev) ; `query` du SDK, importé dans `app.main`, est le point à remplacer par un faux pour ne pas appeler l'API Anthropic. Contrainte : `app.main` lit `AGENT_TOKEN` à l'import, donc les tests doivent le définir avant l'import.
-- Kanban : 211 tests au total, passant par `Board` (construit par `open_board(":memory:")` ou sur fichier) et par `create_server(env)` avec `list_tools`/`call_tool` en mémoire.
+- Kanban : 249 tests au total, passant par `Board` (construit par `open_board(":memory:")` ou sur fichier) et par `create_server(env)` avec `list_tools`/`call_tool` en mémoire.
 - Commande : `make check` (ruff format, ruff check, mypy, lint-imports, gitleaks, puis pytest), identique en local et en CI (GitHub Actions, à chaque push et pull request).
 
 ## Décisions
@@ -142,9 +145,11 @@ Fonctions internes notables (non exposées, mais seams naturels pour de futurs t
 - **Stockage** : `/work` grossit sans purge ; aucune trace des tâches passées (pas d'historique, pas de coût cumulé).
 - **`POST /run`** : pas d'annulation si le client se déconnecte ; seule limite de durée, le `read_timeout` de 15 min de Caddy.
 - **Sécurité** : voir les risques acceptés de la section Sécurité ; ils deviennent bloquants dès que le service s'ouvre à d'autres utilisateurs.
+- **Durcissement restant (mineur, étapes 2 et 3)** : `update_card` liste tous les noms de champs inconnus (chacun tronqué, sans plafond de 10) ; `finish_run` sans borne haute sur coût et durée (dépassement SQLite possible) et `start_run`/`finish_run` ne tronquent pas `kind`/`status` ; une `started_at` non ISO lève encore `ValueError` au démarrage ; un budget mal typé envoyé par MCP est refusé par le message Pydantic du SDK, non par `InvalidInput`.
 - **Kanban** : étape 1 seulement (tableau, règles, MCP) ; aucun agent déclenché, pas de permissions par acteur (étape 3), pas de serveur HTTP unique (étape 2). Deux processus serveur sur un même fichier peuvent se marcher dessus au nettoyage de démarrage. Le passage du dépôt en public reste une décision séparée (`gitleaks git` sur l'historique d'abord).
 
 ## Journal
 
 - 2026-11-17 : socle intégré (outillage `make check`, documentation de l'existant, correction du démarrage). Voir `docs/CHANGELOG.md`.
 - 2026-11-18 : Kanban étape 1 intégré (serveur MCP stdio + SQLite, 6 outils).
+- 2026-11-18 : durcissement de l'étape 1 intégré (messages bornés, types stricts, dates sans fuseau).

@@ -44,6 +44,7 @@ _STATUSES: tuple[str, ...] = get_args(Status)
 _ROLES: tuple[str, ...] = get_args(Role)
 
 _RUN_KINDS: tuple[str, ...] = get_args(RunKind)
+_MAX_SESSION_ID_LENGTH = 200
 _FINAL_RUN_STATUSES: tuple[str, ...] = ("success", "failed", "budget_exceeded", "max_turns")
 _FAILURE_OF_RUN: dict[str, str] = {
     "failed": "error",
@@ -70,18 +71,32 @@ _EDITABLE: tuple[str, ...] = (
 )
 
 
+_MAX_SHOWN = 50
+_MAX_ERRORS = 10
+
+
+def _clip(value: object) -> str:
+    """Valeur reçue bornée à 50 caractères, suivie de « … » si elle est coupée."""
+    text = str(value)
+    return text if len(text) <= _MAX_SHOWN else text[:_MAX_SHOWN] + "…"
+
+
 def _describe(error: ValidationError) -> str:
+    items = error.errors()
     parts = []
-    for item in error.errors():
-        field = ".".join(str(p) for p in item["loc"]) or "(donnée)"
+    for item in items[:_MAX_ERRORS]:
+        field = _clip(".".join(str(p) for p in item["loc"])) or "(donnée)"
         parts.append(f"{field} : {item['msg']}")
-    return "Donnée invalide, " + " ; ".join(parts)
+    message = "Donnée invalide, " + " ; ".join(parts)
+    if len(items) > _MAX_ERRORS:
+        message += f" ; … {len(items) - _MAX_ERRORS} autres erreurs omises"
+    return message
 
 
 def _check_filter(name: str, value: str | None, allowed: tuple[str, ...]) -> None:
     if value is not None and value not in allowed:
         raise InvalidInput(
-            f"Filtre « {name} » invalide : {value!r}. Valeurs permises : {', '.join(allowed)}."
+            f"Filtre « {name} » invalide : {_clip(value)!r}. Valeurs permises : {', '.join(allowed)}."
         )
 
 
@@ -191,7 +206,7 @@ class Board:
         unknown = [name for name in changes if name not in _EDITABLE]
         if unknown:
             raise InvalidInput(
-                f"Champ non modifiable ou inconnu : {', '.join(map(str, unknown))}. "
+                f"Champ non modifiable ou inconnu : {', '.join(_clip(name) for name in unknown)}. "
                 f"Champs modifiables : {', '.join(_EDITABLE)}."
             )
         if not changes:
@@ -321,11 +336,19 @@ class Board:
                 f"Statut de clôture invalide : {status!r}. "
                 f"Valeurs permises : {', '.join(_FINAL_RUN_STATUSES)}."
             )
-        if not math.isfinite(cost_usd) or cost_usd < 0:
+        if isinstance(cost_usd, bool) or not isinstance(cost_usd, int | float):
             raise InvalidInput(f"Coût invalide : {cost_usd!r}. Un nombre positif ou nul est attendu.")
-        if duration_ms < 0:
+        if isinstance(cost_usd, float) and not math.isfinite(cost_usd) or cost_usd < 0:
+            raise InvalidInput(f"Coût invalide : {cost_usd!r}. Un nombre positif ou nul est attendu.")
+        if isinstance(duration_ms, bool) or not isinstance(duration_ms, int) or duration_ms < 0:
             raise InvalidInput(
                 f"Durée invalide : {duration_ms!r}. Un entier positif ou nul est attendu."
+            )
+        if session_id is not None and (
+            not isinstance(session_id, str) or len(session_id) > _MAX_SESSION_ID_LENGTH
+        ):
+            raise InvalidInput(
+                f"Identifiant de session invalide : {_MAX_SESSION_ID_LENGTH} caractères au plus."
             )
         with self._store.transaction(write=True) as tx:
             run = tx.get_run(run_id)
