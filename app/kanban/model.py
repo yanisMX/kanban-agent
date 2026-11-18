@@ -47,7 +47,7 @@ class NewCard(BaseModel):
     description: str = Field(min_length=1, max_length=10_000)
     params: ReportParams
     workflow_override: str | None = Field(default=None, min_length=1, max_length=10_000)
-    max_budget_usd: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    max_budget_usd: float | None = Field(default=None, gt=0, allow_inf_nan=False, strict=True)
 
 
 class CardDraft(BaseModel):

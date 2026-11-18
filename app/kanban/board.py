@@ -44,6 +44,7 @@ _STATUSES: tuple[str, ...] = get_args(Status)
 _ROLES: tuple[str, ...] = get_args(Role)
 
 _RUN_KINDS: tuple[str, ...] = get_args(RunKind)
+_MAX_SESSION_ID_LENGTH = 200
 _FINAL_RUN_STATUSES: tuple[str, ...] = ("success", "failed", "budget_exceeded", "max_turns")
 _FAILURE_OF_RUN: dict[str, str] = {
     "failed": "error",
@@ -335,11 +336,17 @@ class Board:
                 f"Statut de clôture invalide : {status!r}. "
                 f"Valeurs permises : {', '.join(_FINAL_RUN_STATUSES)}."
             )
+        if isinstance(cost_usd, bool) or not isinstance(cost_usd, int | float):
+            raise InvalidInput(f"Coût invalide : {cost_usd!r}. Un nombre positif ou nul est attendu.")
         if not math.isfinite(cost_usd) or cost_usd < 0:
             raise InvalidInput(f"Coût invalide : {cost_usd!r}. Un nombre positif ou nul est attendu.")
-        if duration_ms < 0:
+        if isinstance(duration_ms, bool) or not isinstance(duration_ms, int) or duration_ms < 0:
             raise InvalidInput(
                 f"Durée invalide : {duration_ms!r}. Un entier positif ou nul est attendu."
+            )
+        if session_id is not None and len(session_id) > _MAX_SESSION_ID_LENGTH:
+            raise InvalidInput(
+                f"Identifiant de session invalide : {_MAX_SESSION_ID_LENGTH} caractères au plus."
             )
         with self._store.transaction(write=True) as tx:
             run = tx.get_run(run_id)
