@@ -1,0 +1,26 @@
+{
+  "feature": "durcissement-etape-1",
+  "tickets": {
+    "01": {
+      "phase": "ready",
+      "security_boundary": true,
+      "review_cycles": 0,
+      "security_cycles": 0,
+      "attempts": 1
+    },
+    "02": {
+      "phase": "ready",
+      "security_boundary": true,
+      "review_cycles": 0,
+      "security_cycles": 0,
+      "attempts": 0
+    },
+    "03": {
+      "phase": "ready",
+      "security_boundary": false,
+      "review_cycles": 0,
+      "security_cycles": 0,
+      "attempts": 0
+    }
+  }
+}
