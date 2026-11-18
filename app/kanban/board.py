@@ -338,13 +338,15 @@ class Board:
             )
         if isinstance(cost_usd, bool) or not isinstance(cost_usd, int | float):
             raise InvalidInput(f"Coût invalide : {cost_usd!r}. Un nombre positif ou nul est attendu.")
-        if not math.isfinite(cost_usd) or cost_usd < 0:
+        if isinstance(cost_usd, float) and not math.isfinite(cost_usd) or cost_usd < 0:
             raise InvalidInput(f"Coût invalide : {cost_usd!r}. Un nombre positif ou nul est attendu.")
         if isinstance(duration_ms, bool) or not isinstance(duration_ms, int) or duration_ms < 0:
             raise InvalidInput(
                 f"Durée invalide : {duration_ms!r}. Un entier positif ou nul est attendu."
             )
-        if session_id is not None and len(session_id) > _MAX_SESSION_ID_LENGTH:
+        if session_id is not None and (
+            not isinstance(session_id, str) or len(session_id) > _MAX_SESSION_ID_LENGTH
+        ):
             raise InvalidInput(
                 f"Identifiant de session invalide : {_MAX_SESSION_ID_LENGTH} caractères au plus."
             )
