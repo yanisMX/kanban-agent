@@ -16,7 +16,7 @@
       "attempts": 0
     },
     "03": {
-      "phase": "review",
+      "phase": "done",
       "security_boundary": false,
       "review_cycles": 0,
       "security_cycles": 0,
