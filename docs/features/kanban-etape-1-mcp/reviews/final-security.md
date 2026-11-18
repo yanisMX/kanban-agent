@@ -1,0 +1,7 @@
+Status: clean
+
+## Sécurité
+- [minor] [secrets] tests/test_kanban_contracts.py:36-41: `_copy_of_the_code` copies the repository without excluding `.env`, so the real `ANTHROPIC_API_KEY` and `AGENT_TOKEN` land in about 24 pytest temporary folders on every run. These folders are per-user and stay on the machine. This was raised in 01-1 and is still not fixed. Fix: add `".env"` to `shutil.ignore_patterns`.
+- [minor] [hardening] app/kanban/board.py:119-131 and 237-242: names of unknown keys and filter values sent by the LLM (E1) come back in `InvalidInput` messages without being shortened, and the number of reported errors has no limit (M9). The text goes back only to the client that sent it. Fix: shorten each echoed value to about 50 characters and report at most 10 errors before the HTTP entry point arrives (step 2).
+- [minor] [hardening] app/kanban/mcp_server.py:43-44 and sqlite_store.py:1021: `~/.kanban-agent` and the database file are created with the default umask, not 0700/0600. The threat model already accepts this. Recorded here so it is counted.
+- [minor] [hardening] app/kanban/board.py:353-375: `finish_run` does not limit the length of `session_id` and does not check the types of `cost_usd` and `duration_ms` (`bool` and non-integer values get through, and `model_copy` does not revalidate). The MCP adapter does not expose it (M8), so there is no path from E1 now. Fix before the step-3 orchestrators pass SDK output to it.

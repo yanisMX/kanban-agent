@@ -1,0 +1,72 @@
+{
+  "feature": "kanban-etape-1-mcp",
+  "feature_phase": "done",
+  "final_cycles": 1,
+  "qa_cycles": 1,
+  "integration_cycles": 1,
+  "tickets": {
+    "00": {
+      "phase": "done",
+      "security_boundary": false,
+      "review_cycles": 0,
+      "security_cycles": 0,
+      "attempts": 0
+    },
+    "01": {
+      "phase": "done",
+      "security_boundary": false,
+      "review_cycles": 0,
+      "security_cycles": 0,
+      "attempts": 0
+    },
+    "02": {
+      "phase": "done",
+      "security_boundary": true,
+      "review_cycles": 0,
+      "security_cycles": 0,
+      "attempts": 0
+    },
+    "03": {
+      "phase": "done",
+      "security_boundary": true,
+      "review_cycles": 0,
+      "security_cycles": 0,
+      "attempts": 0
+    },
+    "04": {
+      "phase": "done",
+      "security_boundary": false,
+      "review_cycles": 0,
+      "security_cycles": 0,
+      "attempts": 0
+    },
+    "05": {
+      "phase": "done",
+      "security_boundary": true,
+      "review_cycles": 0,
+      "security_cycles": 0,
+      "attempts": 0
+    },
+    "06": {
+      "phase": "done",
+      "security_boundary": true,
+      "review_cycles": 0,
+      "security_cycles": 0,
+      "attempts": 0
+    },
+    "07": {
+      "phase": "done",
+      "security_boundary": true,
+      "review_cycles": 0,
+      "security_cycles": 0,
+      "attempts": 0
+    },
+    "08": {
+      "phase": "done",
+      "security_boundary": false,
+      "review_cycles": 0,
+      "security_cycles": 0,
+      "attempts": 0
+    }
+  }
+}

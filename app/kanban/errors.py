@@ -1,0 +1,50 @@
+"""Erreurs métier du tableau.
+
+Le message (`str(exc)`) est en français, destiné à un humain ou à un modèle,
+et ne contient ni SQL, ni chemin, ni trace.
+"""
+
+
+class KanbanError(Exception):
+    """Mère de tout refus du tableau ; seule erreur dont le message traverse l'adaptateur MCP."""
+
+
+class InvalidInput(KanbanError):
+    """Donnée invalide : valeur hors liste, champ manquant, inconnu ou non modifiable, texte vide ou trop
+    long, modification vide, budget non strictement positif ou non fini, coût ou durée négatifs."""
+
+
+class UnknownActor(KanbanError):
+    """Acteur absent ou hors de `Actor` ; le message liste les acteurs connus."""
+
+
+class CardNotFound(KanbanError):
+    """Identifiant de carte inconnu ; le message donne l'identifiant."""
+
+
+class RunNotFound(KanbanError):
+    """Identifiant d'exécution inconnu ; le message donne l'identifiant."""
+
+
+class TransitionRefused(KanbanError):
+    """Déplacement hors de la machine à états ; le message donne le statut actuel, le statut demandé
+    et les statuts possibles."""
+
+
+class EditRefused(KanbanError):
+    """Modification hors « À faire », « Besoin de précisions » ou Échec ; le message donne le statut
+    actuel et les cas permis."""
+
+
+class CardLocked(KanbanError):
+    """Déplacement, modification ou ouverture d'exécution sur une carte verrouillée ; le message donne
+    le numéro de l'exécution en cours."""
+
+
+class CardFailed(KanbanError):
+    """Ouverture d'exécution sur une carte en Échec ; le message donne la raison et le remède
+    (acquittement)."""
+
+
+class RunNotRunning(KanbanError):
+    """Clôture d'une exécution déjà clôturée ; le message donne son statut actuel."""
