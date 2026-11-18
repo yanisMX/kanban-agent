@@ -210,8 +210,11 @@ class Board:
         parse_actor(actor)
         unknown = [name for name in changes if name not in _EDITABLE]
         if unknown:
+            cited = ", ".join(_clip(name) for name in unknown[:_MAX_ERRORS])
+            if len(unknown) > _MAX_ERRORS:
+                cited += f", … {len(unknown) - _MAX_ERRORS} autres omis"
             raise InvalidInput(
-                f"Champ non modifiable ou inconnu : {', '.join(_clip(name) for name in unknown)}. "
+                f"Champ non modifiable ou inconnu : {cited}. "
                 f"Champs modifiables : {', '.join(_EDITABLE)}."
             )
         if not changes:
