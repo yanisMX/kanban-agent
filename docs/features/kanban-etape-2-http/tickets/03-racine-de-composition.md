@@ -1,6 +1,6 @@
 # 03: Un seul serveur sert l'API existante et le tableau, prouvé de bout en bout
 
-Status: ready
+Status: in-progress
 Blocked by: 02
 Spec stories: 1, 10, 11, 20, 22, 28, 32
 Security boundary: yes
