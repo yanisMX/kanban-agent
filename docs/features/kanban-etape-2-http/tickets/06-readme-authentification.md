@@ -1,6 +1,6 @@
 # 06: Le README explique l'authentification, le déploiement, la sauvegarde et le branchement de Claude Code
 
-Status: ready
+Status: done
 Blocked by: 05
 Kind: docs
 Spec stories: 20, 27, 29, 30, 34
