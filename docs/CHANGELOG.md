@@ -21,3 +21,11 @@
 - Types stricts : `max_budget_usd` refuse booléens et chaînes (`create_card`, `update_card`, schéma MCP `anyOf`) ; `finish_run` valide `cost_usd`, `duration_ms` et `session_id` (200 caractères max) sans écrire en cas de refus.
 - Nettoyage au démarrage : une `started_at` sans fuseau est lue comme UTC, le serveur ne plante plus.
 - 249 tests. Reste ouvert (mineur, un ticket de backlog recommandé) : plafond de la liste des champs inconnus de `update_card`, bornes hautes de `finish_run`, `_clip` dans `start_run`/`finish_run`, `started_at` non ISO.
+
+## 2026-11-18 : durcissement 2 (avant l'étape 3)
+
+- `finish_run` refuse un `cost_usd` > 1 000 et un `duration_ms` > 7 jours avant toute écriture (plus d'`OverflowError`) ; `_clip` ne lève jamais.
+- `start_run` et `finish_run` tronquent à 50 caractères les valeurs citées ; `update_card` liste au plus 10 champs inconnus puis « … N autres omis ».
+- Toutes les dates sont lues par `_parse_datetime` (sans fuseau = UTC) ; une `runs.started_at` illisible est lue comme `None` et le démarrage nettoie l'exécution (`interrupted`, durée 0).
+- Test de caractérisation : `create_card` accepte un budget entier ou décimal par MCP. 283 tests.
+- Reste ouvert (mineur) : `ended_at` lu strictement, `_clip` n'attrape que `ValueError`, pas de log de la date illisible, pas de test de `finish_run` sur `started_at` illisible ; F-014 à appliquer à l'étape 3.
