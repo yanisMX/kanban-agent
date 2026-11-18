@@ -1,5 +1,7 @@
 {
   "feature": "durcissement-etape-1",
+  "feature_phase": "acceptance",
+  "final_cycles": 1,
   "tickets": {
     "01": {
       "phase": "done",
