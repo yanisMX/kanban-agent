@@ -1,6 +1,6 @@
 # 03: Le nettoyage tolère les dates sans fuseau
 
-Status: in-progress
+Status: done
 Blocked by: None
 Spec stories: 4
 Security boundary: no
