@@ -1,6 +1,6 @@
 # 05: Commenter une carte sous l'identité de l'acteur
 
-Status: in-progress
+Status: done
 Blocked by: 02
 Spec stories: 7, 15, 16
 Security boundary: yes
