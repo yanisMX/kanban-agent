@@ -1,6 +1,6 @@
 # 07: Serveur MCP du tableau, branchable sur Claude Code
 
-Status: in-progress
+Status: done
 Blocked by: 05, 06
 Spec stories: 16, 18, 19, 20, 31
 Security boundary: yes
