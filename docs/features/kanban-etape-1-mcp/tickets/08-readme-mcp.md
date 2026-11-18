@@ -1,6 +1,6 @@
 # 08: README du serveur MCP et badge de CI
 
-Status: ready
+Status: done
 Blocked by: 07
 Spec stories: 20, 26
 Security boundary: no
