@@ -1,6 +1,6 @@
 # 02: Le tableau répond en MCP HTTP sous `/mcp`, avec l'acteur déduit du jeton
 
-Status: in-progress
+Status: done
 Blocked by: 01
 Spec stories: 5, 6, 7, 8, 9, 12, 13, 14, 21, 23, 24
 Security boundary: yes
