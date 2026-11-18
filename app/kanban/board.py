@@ -70,18 +70,32 @@ _EDITABLE: tuple[str, ...] = (
 )
 
 
+_MAX_SHOWN = 50
+_MAX_ERRORS = 10
+
+
+def _clip(value: object) -> str:
+    """Valeur reçue bornée à 50 caractères, suivie de « … » si elle est coupée."""
+    text = str(value)
+    return text if len(text) <= _MAX_SHOWN else text[:_MAX_SHOWN] + "…"
+
+
 def _describe(error: ValidationError) -> str:
+    items = error.errors()
     parts = []
-    for item in error.errors():
-        field = ".".join(str(p) for p in item["loc"]) or "(donnée)"
+    for item in items[:_MAX_ERRORS]:
+        field = _clip(".".join(str(p) for p in item["loc"])) or "(donnée)"
         parts.append(f"{field} : {item['msg']}")
-    return "Donnée invalide, " + " ; ".join(parts)
+    message = "Donnée invalide, " + " ; ".join(parts)
+    if len(items) > _MAX_ERRORS:
+        message += f" ; … {len(items) - _MAX_ERRORS} autres erreurs omises"
+    return message
 
 
 def _check_filter(name: str, value: str | None, allowed: tuple[str, ...]) -> None:
     if value is not None and value not in allowed:
         raise InvalidInput(
-            f"Filtre « {name} » invalide : {value!r}. Valeurs permises : {', '.join(allowed)}."
+            f"Filtre « {name} » invalide : {_clip(value)!r}. Valeurs permises : {', '.join(allowed)}."
         )
 
 
@@ -191,7 +205,7 @@ class Board:
         unknown = [name for name in changes if name not in _EDITABLE]
         if unknown:
             raise InvalidInput(
-                f"Champ non modifiable ou inconnu : {', '.join(map(str, unknown))}. "
+                f"Champ non modifiable ou inconnu : {', '.join(_clip(name) for name in unknown)}. "
                 f"Champs modifiables : {', '.join(_EDITABLE)}."
             )
         if not changes:
