@@ -6,3 +6,11 @@
 - Ticket 01 : `docs/architecture.md` décrit l'existant (modules, invariants, limites).
 - Ticket 02 : correction du démarrage de `app.main` (`response_model=None` sur `read_job_file`), ajout de `tests/test_startup.py`, ancrage de l'exception `.env` de gitleaks.
 - Reste ouvert (non bloquant) : `permissions:` et épinglage dans `ci.yml`, section « Menaces » du socle, invariants de sécurité sans test.
+
+## 2026-11-18 : Kanban étape 1 (serveur MCP + SQLite)
+
+- Nouveau paquet `app/kanban/` : cœur pur (`model`, `errors`, `board`), adaptateur SQLite (WAL, transactions `BEGIN IMMEDIATE`) et adaptateur MCP stdio (`python -m app.kanban`).
+- Six outils : `list_cards`, `get_card`, `create_card`, `update_card`, `move_card`, `add_comment`. Identité par `KANBAN_ACTOR`, base par `KANBAN_DB` ; aucun outil de suppression ni d'exécution.
+- Machine à états, badge `too_many_rejections` au 3e rejet, verrou pendant une exécution, nettoyage des exécutions interrompues au démarrage.
+- Contrats import-linter (cœur pur, API et Kanban indépendants), dépendances `mcp` et `pydantic` explicites, 211 tests.
+- Reste ouvert : passage du dépôt en public (après `gitleaks git` sur l'historique), permissions par acteur (étape 3), serveur HTTP unique (étape 2).

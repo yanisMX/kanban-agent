@@ -1,6 +1,6 @@
 # Architecture du projet
 
-Status: draft
+Status: draft (mis à jour le 2026-11-18 : serveur MCP Kanban, étape 1)
 
 Document court, lu au démarrage par chaque agent. Il décrit le système **tel qu'il est** ; l'intégrateur y reporte les changements de chaque fonctionnalité au merge.
 
@@ -16,7 +16,11 @@ navigateur / curl ──HTTPS──▶ caddy :443 ──réseau Docker──▶ 
                                                             └─ api.anthropic.com (via le CLI du SDK)
 ```
 
-Aucun Kanban n'existe encore : le dépôt est l'amorce sur laquelle les fonctionnalités vont se construire.
+Le dépôt contient aussi, depuis l'étape 1 du Kanban, un **serveur MCP Kanban** local (`app/kanban/`), indépendant de l'API : Claude Code le lance en stdio ; il expose six outils sur un tableau stocké dans SQLite. Aucun agent n'y est déclenché à cette étape.
+
+```
+Claude Code ──stdio (JSON-RPC)──▶ app/kanban/mcp_server.py ──▶ board.py (cœur) ──port Store──▶ sqlite_store.py ──▶ fichier SQLite
+```
 
 ## Modules
 
@@ -25,10 +29,18 @@ Aucun Kanban n'existe encore : le dépôt est l'amorce sur laquelle les fonction
 | `app/main.py` | Tout le service : configuration lue dans l'environnement à l'import, authentification, création des tâches, options de l'agent, traduction des messages du SDK en événements SSE, routes HTTP, lecture des fichiers produits. | Les routes HTTP ci-dessous (`read_job_file` déclare `response_model=None`, son retour étant une union de réponses Starlette) ; l'objet `app` (FastAPI) lancé par uvicorn. |
 | `app/static/index.html` | Client web en une page (HTML + JS sans dépendance) : saisie du jeton et de la consigne, lecture du flux SSE par `fetch`, affichage des événements en cartes, aperçu des fichiers. | Servi par `GET /` ; consomme `POST /run/stream` et `GET /jobs/{id}/files/{path}`. |
 | `app/__init__.py` | Paquet vide. | — |
+| `app/kanban/model.py` | Cœur : littéraux (statuts, rôles, acteurs, raisons d'échec) et modèles Pydantic (`ReportParams`, cartes, commentaires, exécutions). | Types. |
+| `app/kanban/errors.py` | Cœur : erreurs métier (`KanbanError` et sous-classes, dont `UnknownActor`, `InvalidInput`). | Exceptions. |
+| `app/kanban/board.py` | Cœur : `Board` (validation, machine à états, verrou pendant une exécution, acteur vérifié à chaque appel), ports `Store`/`Transaction` (Protocol), `parse_actor`. Sans entrée-sortie. | `Board.create_card/list_cards/get_card/update_card/move_card/add_comment`, `start_run/finish_run/recover_interrupted_runs` (non exposées en MCP). |
+| `app/kanban/sqlite_store.py` | Adaptateur SQLite : schéma (`user_version = 1`), WAL, `BEGIN IMMEDIATE`, SQL paramétré. | `open_board(path \| ":memory:")`. |
+| `app/kanban/mcp_server.py` | Adaptateur MCP (SDK `mcp` 2.3, `MCPServer`) : lit `KANBAN_ACTOR` et `KANBAN_DB`, nettoie les exécutions interrompues, enregistre 6 outils, traduit `KanbanError` en `ToolError`. | `create_server(env)`, `main()` ; `python -m app.kanban` (`__main__.py`). |
+| `tests/test_kanban_*.py` | 6 fichiers (cartes, mises à jour, déplacements, commentaires, exécutions, adaptateur MCP) et `test_kanban_contracts.py` (contrats d'import). Passent par `Board` et `create_server`. | — |
 | `tests/test_socle.py` | Tests de l'outillage de contrôle (ticket 00 du socle). | — |
 | `tests/test_startup.py` | Tests de démarrage : `app.main` s'importe, `/health`, `/`, 401 sans jeton sur `/run` (ticket 02 du socle). | — |
 | Outillage | `Makefile` (`check` = `lint` puis `test`), `pyproject.toml` (ruff, mypy strict, pytest, import-linter), `uv.lock`, `.gitleaks.toml`, `.github/workflows/ci.yml`. | `make lint`, `make test`, `make check`, `make format`. |
 | Déploiement | `Dockerfile` (python 3.12-slim, utilisateur `app` non-root, healthcheck sur `/health`), `docker-compose.yml` (limites 2 Go / 1,5 CPU, volumes `agent-work` et `claude-state`), `Caddyfile` (reverse proxy, `read_timeout 15m`), `.env.example`. | `docker compose up -d --build`. |
+
+Outils MCP (exactement six, aucun paramètre d'auteur) : `list_cards(status?, role?)`, `get_card(id)`, `create_card(role, title, description, params, workflow_override?, max_budget_usd?)`, `update_card(id, changes)`, `move_card(id, status)`, `add_comment(id, body)`. Configuration : `KANBAN_ACTOR` (obligatoire : `user`, `triage`, `worker` ou `reviewer`), `KANBAN_DB` (défaut `~/.kanban-agent/kanban.db`).
 
 Routes de `app/main.py` :
 
@@ -60,6 +72,13 @@ Fonctions internes notables (non exposées, mais seams naturels pour de futurs t
 | L'agent ne reçoit que `Read, Write, Edit, Glob, Grep, Bash`, sans `CLAUDE.md` ni réglages du serveur (`setting_sources=[]`). | Non vérifié. |
 | Si le client SSE se déconnecte, l'agent est annulé. | Non vérifié. |
 | L'agent n'est pas exposé directement : seul Caddy publie des ports. | Non vérifié (`docker-compose.yml`). |
+| Le cœur du Kanban (`model`, `errors`, `board`) n'importe aucune entrée-sortie (`sqlite3`, `os`, `subprocess`, `socket`, `mcp`, `fastapi`, `claude_agent_sdk`). | Contrat import-linter, `make lint`. |
+| `app.main` et `app.kanban` ne s'importent pas ; `sqlite_store` n'importe pas `mcp`. | Contrats import-linter, `make lint`. |
+| L'acteur vient de `KANBAN_ACTOR` au démarrage, jamais d'un argument d'outil ; absent ou inconnu, le serveur refuse de démarrer (F-007). | `tests/test_kanban_mcp.py`, `tests/test_kanban_comments.py`. |
+| Les six outils MCP sont exactement la liste ci-dessus : ni suppression, ni opération d'exécution. | `tests/test_kanban_mcp.py`. |
+| Un statut ne change que par `move_card` selon la table de transitions ; `update_card` refuse `status`, `failed`, `revision_count` et tout champ inconnu. Le 3e rejet est accepté et marque la carte en échec `too_many_rejections`. | `tests/test_kanban_moves.py`, `tests/test_kanban_update.py`. |
+| Vérifier puis écrire se fait dans une transaction unique ; au plus une exécution `running` par carte (index unique partiel). | `tests/test_kanban_runs.py`. |
+| Rien n'est écrit sur la sortie standard du serveur MCP (elle porte le protocole). | Revue seulement. |
 
 ## Flux
 
@@ -73,10 +92,11 @@ Fonctions internes notables (non exposées, mais seams naturels pour de futurs t
 
 ## Données
 
-- Aucune base de données. Seul état persistant : les dossiers `/work/<job_id>/` (volume `agent-work`) et l'état du CLI Claude dans `/home/app/.claude` (volume `claude-state`). Aucune métadonnée de tâche n'est conservée : ni consigne, ni résultat, ni coût, ni date.
+- **API agent** : aucune base de données. Seul état persistant : les dossiers `/work/<job_id>/` (volume `agent-work`) et l'état du CLI Claude dans `/home/app/.claude` (volume `claude-state`). Aucune métadonnée de tâche n'est conservée : ni consigne, ni résultat, ni coût, ni date.
 - Configuration par variables d'environnement (`.env`) : `ANTHROPIC_API_KEY`, `AGENT_TOKEN` (obligatoire), `DOMAIN`, `WORK_ROOT` (`/work`), `MAX_TURNS` (20), `MAX_BUDGET_USD` (0,50), `MODEL` (vide = défaut du SDK).
 - Formes : `Task {prompt: str, max_budget_usd: float | None}` ; événement SSE `event: <nom>\ndata: <JSON UTF-8>\n\n`.
-- Pas de migration.
+- **Kanban** : fichier SQLite (`KANBAN_DB`), tables `cards`, `comments`, `runs`, contraintes `CHECK` et index unique `one_running_run_per_card` en défense en profondeur ; pas de suppression. Dates en ISO 8601 UTC, `params` en JSON validé par le cœur à chaque écriture.
+- Pas de migration (Kanban : `user_version = 1`, aucune migration écrite).
 
 ## Sécurité
 
@@ -92,11 +112,14 @@ Fonctions internes notables (non exposées, mais seams naturels pour de futurs t
   - Jeton stocké dans le `localStorage` du navigateur ; aucune en-tête CSP ni de sécurité ajoutée par l'application ou Caddy.
   - `GET /jobs/...` : un `job_id` connu suffit avec le jeton ; pas de propriétaire de tâche.
 
+**Kanban (étape 1).** Actifs : intégrité du tableau, authenticité des auteurs de commentaires, historique des exécutions. Entrées : arguments des outils MCP (produits par un LLM, non fiables), variables `KANBAN_ACTOR`/`KANBAN_DB`, fichier SQLite lisible par les processus locaux de l'utilisateur. Protections : SQL paramétré, filtres validés, identité figée au démarrage et échec fermé, liste fermée de champs modifiables, table de transitions fermée, transaction `BEGIN IMMEDIATE`, longueurs maximales, budget fini et positif, seules les `KanbanError` traversent vers le client. Risques acceptés : chaque session Claude Code lance son propre serveur qui nettoie au démarrage (inoffensif tant qu'aucune exécution réelle n'existe) ; l'identité protège contre le LLM, pas contre l'utilisateur local ; texte des cartes non filtré (injection pour les futurs agents, étape 3) ; `list_cards` non paginé ; fichier créé avec l'umask par défaut.
+
 ## Tests
 
 - `tests/test_startup.py` (import de `app.main`, `/health`, `/`, 401 sur `/run`) et `tests/test_socle.py`, qui teste l'outillage (`make -n`, gitleaks sur dossiers temporaires, contenu de `pyproject.toml`, `Makefile`, CI).
 - Presque aucun test de `app/main.py` (démarrage seulement) ni du client web.
 - Seams disponibles pour les tests futurs : l'application FastAPI via `fastapi.testclient.TestClient` (`httpx` est en dépendance de dev) ; `query` du SDK, importé dans `app.main`, est le point à remplacer par un faux pour ne pas appeler l'API Anthropic. Contrainte : `app.main` lit `AGENT_TOKEN` à l'import, donc les tests doivent le définir avant l'import.
+- Kanban : 211 tests au total, passant par `Board` (construit par `open_board(":memory:")` ou sur fichier) et par `create_server(env)` avec `list_tools`/`call_tool` en mémoire.
 - Commande : `make check` (ruff format, ruff check, mypy, lint-imports, gitleaks, puis pytest), identique en local et en CI (GitHub Actions, à chaque push et pull request).
 
 ## Décisions
@@ -107,7 +130,7 @@ Fonctions internes notables (non exposées, mais seams naturels pour de futurs t
 - File asyncio entre producteur et consommateur, pour émettre des pings sans interrompre l'agent.
 - Outillage de l'usine (ticket 00 du socle) : `uv` pour le développement, `make check` à 5 portes, mypy strict, import-linter, gitleaks.
 - Configuration de l'outillage : `pythonpath = ["."]` dans pytest ; exception gitleaks `.env` ancrée (`(^|/)\.env$`).
-- Aucun ADR à ce jour.
+- Kanban : cœur pur et port `Store` à un seul adaptateur (pour F-006 et pour exprimer « vérifier puis écrire » comme une transaction), SQLite en WAL, MCP stdio local ; dépendances `mcp>=2.3,<3` et `pydantic>=2` explicites. `requirements.txt` (image Docker) inchangé : le serveur tourne sur le poste. Aucun ADR à ce jour.
 
 ## Limites
 
@@ -119,8 +142,9 @@ Fonctions internes notables (non exposées, mais seams naturels pour de futurs t
 - **Stockage** : `/work` grossit sans purge ; aucune trace des tâches passées (pas d'historique, pas de coût cumulé).
 - **`POST /run`** : pas d'annulation si le client se déconnecte ; seule limite de durée, le `read_timeout` de 15 min de Caddy.
 - **Sécurité** : voir les risques acceptés de la section Sécurité ; ils deviennent bloquants dès que le service s'ouvre à d'autres utilisateurs.
-- Le nom du projet (`kanban-agent`) annonce un Kanban qui n'existe pas encore.
+- **Kanban** : étape 1 seulement (tableau, règles, MCP) ; aucun agent déclenché, pas de permissions par acteur (étape 3), pas de serveur HTTP unique (étape 2). Deux processus serveur sur un même fichier peuvent se marcher dessus au nettoyage de démarrage. Le passage du dépôt en public reste une décision séparée (`gitleaks git` sur l'historique d'abord).
 
 ## Journal
 
 - 2026-11-17 : socle intégré (outillage `make check`, documentation de l'existant, correction du démarrage). Voir `docs/CHANGELOG.md`.
+- 2026-11-18 : Kanban étape 1 intégré (serveur MCP stdio + SQLite, 6 outils).
