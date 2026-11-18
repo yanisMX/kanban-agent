@@ -1,6 +1,6 @@
 # 01: Le gardien refuse en 401 toute requête sans jeton d'acteur valide et transmet l'acteur reconnu
 
-Status: in-progress
+Status: done
 Blocked by: None
 Spec stories: 2, 3, 4, 5, 11, 15, 16, 17, 18, 19, 31
 Security boundary: yes
