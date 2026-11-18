@@ -96,6 +96,10 @@ _Avoid_ : purge, reprise
 L'identité au nom de laquelle une action est faite sur le tableau : `user`, `triage`, `worker` ou `reviewer` ; elle vient de la connexion, jamais d'un argument.
 _Avoid_ : auteur (réservé au commentaire), utilisateur (réservé à l'acteur `user`)
 
+**Jeton d'acteur** :
+Le secret qu'un client présente pour être reconnu comme un acteur ; chaque acteur a le sien, et le jeton ne dit rien d'autre que l'identité.
+_Avoid_ : mot de passe, clé, jeton de l'API (le secret distinct qui protège l'API agent)
+
 **Orchestrateur** :
 Le code côté serveur qui ouvre et clôture les exécutions et applique les déplacements consécutifs au travail d'un agent.
 _Avoid_ : agent, worker
