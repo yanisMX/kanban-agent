@@ -97,6 +97,8 @@ class Run(BaseModel):
     """Exécution d'un agent sur une carte.
 
     `cost_usd`, `duration_ms` et `ended_at` sont renseignés dès que `status != "running"`.
+    `started_at` vaut `None` si la date enregistrée est illisible ; une exécution ouverte par le
+    serveur a toujours une date.
     """
 
     id: int
@@ -106,5 +108,5 @@ class Run(BaseModel):
     cost_usd: float | None
     duration_ms: int | None
     session_id: str | None
-    started_at: datetime
+    started_at: datetime | None
     ended_at: datetime | None
