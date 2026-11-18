@@ -36,7 +36,7 @@ Le garde-fou refuse tout fichier source absent de cette liste ; un écart est no
 | `app/server.py` | nouveau (squelette) | 03 |
 | `pyproject.toml` (`[project].dependencies` et `[tool.importlinter]`), `uv.lock` | modifiés | 04 (`Kind: tooling`, F-012) |
 | `Dockerfile`, `docker-compose.yml`, `requirements.txt`, `.env.example` | modifiés | 05 |
-| `README.md`, `.mcp.json.example` (nouveau) | docs | 06 |
+| `README.md` | docs | 06 |
 | `tests/test_kanban_guard.py`, `tests/test_kanban_http.py`, `tests/test_server.py`, `tests/test_server_e2e.py`, `tests/test_deploy.py` | nouveaux tests | 01, 02, 03, 03, 05 |
 | `tests/test_kanban_contracts.py` | tests ajoutés (nouveaux contrats) | 04 |
 
@@ -51,7 +51,7 @@ Inchangés : `app/main.py`, `app/static/index.html`, `app/kanban/board.py`, `mod
 | 03 | Racine de composition `app/server.py` (`create_app`), API inchangée sous la même application ; test de bout en bout avec le vrai uvicorn et le client MCP officiel | feature | 1, 10, 11, 20, 22, 28, 32 | **yes** |
 | 04 | Contrats import-linter (gardien sans MCP, racine au sommet) ; `starlette` en dépendance explicite ; `uv.lock` | tooling | 24, 31, 33 | no |
 | 05 | Déploiement : volume `kanban-data:/data`, `KANBAN_DB`, `/data` à `app`, `CMD` de la racine, `mcp`/`pydantic` dans `requirements.txt`, `sqlite3` dans l'image, jetons dans `.env.example` | feature | 15, 25, 26, 27, 28 | **yes** |
-| 06 | README (modèle d'authentification, déploiement, sauvegarde, `claude mcp add`, rotation) et `.mcp.json.example` | docs | 17 (critère), 20, 27, 29, 30, 34 | no |
+| 06 | README (modèle d'authentification, déploiement, sauvegarde, `claude mcp add`, rotation, bloc `.mcp.json` sans secret) | docs | 17 (critère), 20, 27, 29, 30, 34 | no |
 
 Chemin critique : 01 → 02 → 03 → 04 → 05 → 06. Le ticket 04 vient après 01 à 03 : import-linter refuse un contrat qui cite un module inexistant. La CI ne change pas : `make check` couvre les nouveaux tests (story 33).
 
@@ -72,7 +72,7 @@ Chemin critique : 01 → 02 → 03 → 04 → 05 → 06. Le ticket 04 vient apr�
 | 22, 28 | `app/server.py` (`Mount("/", app.main.app)`, un seul processus) |
 | 23 | `mcp_server.create_server` / `main` (interface inchangée) |
 | 25, 26 | `docker-compose.yml`, `Dockerfile` |
-| 27, 29, 30, 34 | `README.md`, `.mcp.json.example` |
+| 27, 29, 30, 34 | `README.md` |
 | 31 | seam 1 (gardien seul) |
 | 32 | seam 4 (bout en bout) |
 | 33 | `make check` existant |
@@ -216,8 +216,8 @@ def create_app(env: Mapping[str, str] | None = None) -> Starlette:
 
 ### Documentation (ticket 06)
 
-- `README.md` : modèle d'authentification (un jeton par acteur, aucune exception pour localhost, protection du Host), génération et rotation des jetons (`.env` puis `docker compose up -d`), sauvegarde `docker compose exec agent sqlite3 /data/kanban.db ".backup /data/kanban-<date>.db"` puis `docker compose cp`, branchement `claude mcp add --transport http --scope user kanban https://2-29-182-174.sslip.io/mcp --header "Authorization: Bearer <jeton user>"`, variante `.mcp.json.example`. Aucun jeton réel, seulement des marqueurs.
-- `.mcp.json.example` (et non `.mcp.json`, que Claude Code chargerait d'office dans ce dépôt) : serveur `kanban`, type `http`, URL publique, en-tête `"Authorization": "Bearer ${KANBAN_TOKEN_USER}"`.
+- `README.md` : modèle d'authentification (un jeton par acteur, aucune exception pour localhost, protection du Host), génération et rotation des jetons (`.env` puis `docker compose up -d`), sauvegarde `docker compose exec agent sqlite3 /data/kanban.db ".backup /data/kanban-<date>.db"` puis `docker compose cp`, branchement `claude mcp add --transport http --scope user kanban https://2-29-182-174.sslip.io/mcp --header "Authorization: Bearer <jeton user>"`, variante `.mcp.json` en bloc JSON à copier. Aucun jeton réel, seulement des marqueurs.
+- Bloc `.mcp.json` dans le README (pas de fichier : un ticket docs ne change que des documents, et un `.mcp.json` serait chargé d'office par Claude Code dans ce dépôt) : serveur `kanban`, type `http`, URL publique, en-tête `"Authorization": "Bearer ${KANBAN_TOKEN_USER}"`.
 
 ## Seams
 
