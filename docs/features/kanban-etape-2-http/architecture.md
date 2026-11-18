@@ -134,12 +134,15 @@ Module ASGI pur : il n'importe ni `mcp`, ni `fastapi`, ni `app.kanban.mcp_server
 class TokenConfigError(Exception):
     """Configuration des jetons refusée ; le message nomme les variables, jamais une valeur."""
 
+
 def load_tokens(env: Mapping[str, str]) -> dict[Actor, str]:
     """Lit et valide KANBAN_TOKEN_USER, _TRIAGE, _WORKER, _REVIEWER ; renvoie {acteur: jeton}."""
+
 
 class BearerGuard:
     def __init__(self, app: ASGIApp, tokens: Mapping[Actor, str]) -> None: ...
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None: ...
+
 
 def actor_of(scope: Scope) -> Actor | None:
     """L'acteur déposé par le gardien dans ce scope, ou None."""
@@ -165,8 +168,8 @@ def actor_of(scope: Scope) -> Actor | None:
 
 ```python
 def build_server(board: Board, actor_of: Callable[[Context], str]) -> MCPServer: ...
-def create_server(env: Mapping[str, str]) -> MCPServer: ...   # interface inchangée
-def main() -> None: ...                                        # inchangée
+def create_server(env: Mapping[str, str]) -> MCPServer: ...  # interface inchangée
+def main() -> None: ...  # inchangée
 ```
 
 - `build_server` enregistre les six outils de l'étape 1 sur un `MCPServer("kanban")` neuf. Chaque outil reçoit un paramètre supplémentaire annoté `Context` (exclu du schéma publié) et appelle `actor_of(ctx)` **à l'intérieur** de son `try` existant : une `KanbanError` du fournisseur devient `ToolError`, comme toute erreur métier. Noms, paramètres, annotations, descriptions et conversion d'erreurs restent ceux de l'étape 1 (critère 6). Seule retouche de texte : la description d'`add_comment` dit « signé de l'identité de l'appelant » au lieu de « de l'identité du serveur », vrai dans les deux modes.
