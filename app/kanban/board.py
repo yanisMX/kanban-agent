@@ -8,7 +8,7 @@ Interface complète : section « Interfaces » de docs/features/kanban-etape-1-m
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager
 from datetime import UTC, datetime
 from typing import Any, Protocol, get_args
@@ -81,7 +81,7 @@ def _clip(value: object) -> str:
     """Valeur reçue bornée à 50 caractères, suivie de « … » si elle est coupée."""
     try:
         text = str(value)
-    except ValueError:  # entier de plus de 4 300 chiffres
+    except Exception:  # entier de plus de 4 300 chiffres, ou `__str__` qui lève
         return "(nombre trop long)"
     return text if len(text) <= _MAX_SHOWN else text[:_MAX_SHOWN] + "…"
 
@@ -154,8 +154,9 @@ class Board:
     `CardFailed`, `RunNotRunning`). Un refus n'écrit rien.
     """
 
-    def __init__(self, store: Store) -> None:
+    def __init__(self, store: Store, clock: Callable[[], datetime] | None = None) -> None:
         self._store = store
+        self._clock: Callable[[], datetime] = clock or (lambda: datetime.now(UTC))
 
     def create_card(self, actor: str, data: Mapping[str, Any]) -> Card:
         """Valide `data` contre `NewCard` ; carte en `todo`, sans Échec, `revision_count = 0`."""
@@ -164,7 +165,7 @@ class Board:
             new = NewCard.model_validate(dict(data))
         except ValidationError as error:
             raise InvalidInput(_describe(error)) from None
-        now = datetime.now(UTC)
+        now = self._clock()
         draft = CardDraft(
             role=new.role,
             title=new.title,
@@ -255,7 +256,7 @@ class Board:
                     "params": new.params,
                     "workflow_override": new.workflow_override,
                     "max_budget_usd": new.max_budget_usd,
-                    "updated_at": datetime.now(UTC),
+                    "updated_at": self._clock(),
                 }
             )
             tx.save_card(updated)
@@ -279,7 +280,10 @@ class Board:
                     f"Déplacement refusé : de {card.status} vers {status}. "
                     f"Transitions possibles : {possible}."
                 )
-            changes: dict[str, Any] = {"status": status, "updated_at": datetime.now(UTC)}
+            changes: dict[str, Any] = {"status": status, "updated_at": self._clock()}
+            changes["stage"] = None
+            if status == "in_progress":
+                changes["stage"] = "work" if card.status == "in_review" and not card.failed else "triage"
             if card.failed:
                 changes.update(failed=False, failure_reason=None, revision_count=0)
             elif card.status == "in_review" and status == "in_progress":
@@ -303,7 +307,7 @@ class Board:
         with self._store.transaction(write=True) as tx:
             if tx.get_card(card_id) is None:
                 raise CardNotFound(f"Carte inconnue : {card_id}.")
-            return tx.insert_comment(card_id, author, text, datetime.now(UTC))
+            return tx.insert_comment(card_id, author, text, self._clock())
 
     def start_run(self, actor: str, card_id: int, kind: str) -> Run:
         """Ouvre une exécution `running` ; `CardLocked` si une autre tourne, `CardFailed` si Échec."""
@@ -325,7 +329,7 @@ class Board:
                     f"Ouverture refusée : la carte est en Échec ({card.failure_reason}). "
                     "Acquittez l'Échec en déplaçant la carte vers todo ou in_progress."
                 )
-            return tx.insert_run(card_id, kind, datetime.now(UTC))  # type: ignore[arg-type]
+            return tx.insert_run(card_id, kind, self._clock())  # type: ignore[arg-type]
 
     def finish_run(
         self,
@@ -378,7 +382,7 @@ class Board:
                 raise RunNotFound(f"Exécution inconnue : {run_id}.")
             if run.status != "running":
                 raise RunNotRunning(f"Exécution {run_id} déjà clôturée (statut {run.status}).")
-            now = datetime.now(UTC)
+            now = self._clock()
             done = run.model_copy(
                 update={
                     "status": status,
@@ -399,7 +403,7 @@ class Board:
         parse_actor(actor)
         recovered: list[Run] = []
         with self._store.transaction(write=True) as tx:
-            now = datetime.now(UTC)
+            now = self._clock()
             for run in tx.running_runs():
                 if run.started_at is None:
                     elapsed = 0
