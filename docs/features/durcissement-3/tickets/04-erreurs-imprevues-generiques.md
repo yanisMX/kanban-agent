@@ -1,6 +1,6 @@
 # 04: Une erreur imprévue d'un outil MCP renvoie un message générique, et son détail part dans les logs
 
-Status: ready
+Status: in-progress
 Blocked by: None
 Spec stories: 5, 6
 Security boundary: yes
