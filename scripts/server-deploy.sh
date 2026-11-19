@@ -30,6 +30,9 @@ docker compose up -d --build
 for _ in $(seq 1 30); do
   if curl -fsS --max-time 5 "https://$domain/health" >/dev/null 2>&1; then
     echo "deploy : $short en production, /health répond"
+    # Le dernier commit déployé avec succès : le point d'entrée refuse ensuite tout commit plus ancien.
+    printf '%s\n' "$sha" > "$HOME/.kanban-deployed.new"
+    mv "$HOME/.kanban-deployed.new" "$HOME/.kanban-deployed"
     # Le point d'entrée vit hors du clone : il se met à jour depuis le commit déployé,
     # par un renommage atomique (le script en cours d'exécution garde l'ancien fichier).
     install -m 755 scripts/deploy-hook.sh "$HOME/bin/kanban-deploy.new"

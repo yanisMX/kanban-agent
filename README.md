@@ -286,24 +286,32 @@ curl https://2-29-182-174.sslip.io/mcp \
 
 En production, la base vit dans `/data/kanban.db` (`KANBAN_DB`). `/data` est le volume Docker nommé `kanban-data`, qui appartient à l'utilisateur non-root `app` du conteneur. Elle survit à `docker compose up -d --build` et à `docker compose down`, mais pas à `docker compose down -v`. Elle est rangée hors de `/work`, le dossier où travaillent les agents.
 
-La sauvegarde est manuelle, et c'est aujourd'hui la seule opération qui demande encore un accès au serveur (à porter dans un workflow). `.backup` de `sqlite3` (installé dans l'image) produit une copie cohérente, même en mode WAL et même serveur démarré, ce que ne garantit pas la copie brute du fichier :
+La sauvegarde est automatique : le workflow **Backup** (`.github/workflows/backup.yml`) tourne chaque nuit à 03:17 UTC, et à la demande (`gh workflow run backup.yml`). Il demande au serveur une copie par `.backup` de `sqlite3`, cohérente même en mode WAL et serveur démarré. Il vérifie que c'est bien une base SQLite, la **chiffre avec `age`**, puis la range comme artefact du run, gardé 90 jours.
+
+Le chiffrement utilise la clé **publique** de la variable `BACKUP_AGE_RECIPIENT`. La clé **privée** n'est que dans le trousseau du Mac (`kanban-backup-age`) : GitHub conserve les sauvegardes sans pouvoir les lire, même si le compte est volé. Une sauvegarde contient tout le tableau, mais aucun jeton.
 
 ```bash
-# Serveur, dans ~/kanban-agent : copie cohérente dans le volume, puis hors du conteneur
-F="kanban-$(date +%F-%H%M).db"
-docker compose exec agent sqlite3 /data/kanban.db ".backup /data/$F"
-mkdir -p ~/sauvegardes && docker compose cp "agent:/data/$F" ~/sauvegardes/"$F"
-docker compose exec agent rm "/data/$F"
+# Mac : créer la paire de clés, une seule fois (brew install age)
+security add-generic-password -s kanban-backup-age -a "$USER" -w "$(age-keygen 2>/dev/null | grep '^AGE-SECRET-KEY-')"
+gh variable set BACKUP_AGE_RECIPIENT --body "$(security find-generic-password -s kanban-backup-age -w | age-keygen -y)"
 ```
 
-Les fichiers `*.db` sont ignorés par Git. Une sauvegarde contient tout le tableau, mais aucun jeton.
+> ⚠️ Perdre la clé privée, c'est perdre toutes les sauvegardes. Garde-en une copie hors du Mac (gestionnaire de mots de passe).
 
-Pour restaurer une copie (sur le serveur), arrête le service, écrase la base par la copie avec `.restore`, puis relance. Au redémarrage, le serveur nettoie les exécutions restées en cours :
+Pour restaurer (opération rare et volontairement manuelle) : télécharge l'artefact, déchiffre-le sur le Mac, copie-le sur le serveur, puis arrête le service, écrase la base avec `.restore` et relance. Au redémarrage, le serveur nettoie les exécutions restées en cours :
+
+```bash
+# Mac : télécharger et déchiffrer la sauvegarde d'un run Backup
+gh run download <id du run> --dir /tmp/sauvegarde
+age -d -i <(security find-generic-password -s kanban-backup-age -w) \
+  -o ~/sauvegardes/kanban.db /tmp/sauvegarde/*/kanban-*.db.age
+scp ~/sauvegardes/kanban.db agent:~/sauvegardes/kanban-a-restaurer.db
+```
 
 ```bash
 # Serveur, dans ~/kanban-agent
 docker compose stop agent
-docker compose run --rm --no-deps -v ~/sauvegardes/kanban-AAAA-MM-JJ-HHMM.db:/restore.db:ro \
+docker compose run --rm --no-deps -v ~/sauvegardes/kanban-a-restaurer.db:/restore.db:ro \
   agent sqlite3 /data/kanban.db ".restore /restore.db"
 docker compose up -d
 ```
@@ -405,6 +413,7 @@ Les choix, et pourquoi :
 - **Aucune clé GitHub permanente sur le serveur** : il lit le dépôt avec le jeton éphémère du job (`contents: read`), passé par stdin et jamais écrit sur disque.
 - **Le `.env` vient des secrets GitHub** : seuls les noms déclarés dans `.env.example` sont acceptés.
 - **Aucune action tierce** dans le job qui manipule ces secrets, et l'empreinte du serveur est figée (`DEPLOY_KNOWN_HOSTS`).
+- **La prod ne recule jamais** : deux fusions rapprochées lancent deux CI qui peuvent finir dans le désordre. Le serveur retient le dernier commit déployé (`~/.kanban-deployed`) et ignore tout commit plus ancien. Le même commit reste accepté (relancer après un changement de secret).
 - **Pas de retour arrière automatique** : si `/health` ne répond pas, le job échoue. On revient en arrière par `git revert` sur `main`, qui repasse par la CI.
 
 #### Étape 2 — Créer le serveur avec cloud-init
@@ -467,6 +476,8 @@ Le workflow ne contient aucune adresse : un nouveau serveur se crée avec le mê
 | Changer un secret ou un jeton | `gh secret set …`, puis relancer le dernier run Deploy |
 | Suivre un déploiement | `gh run watch`, ou l'onglet Actions du dépôt |
 | Vérifier la prod | `curl https://<DOMAIN>/health` |
+| Lire les logs | `gh workflow run logs.yml`, puis `gh run view --log` |
+| Sauvegarder la base | automatique chaque nuit ; à la demande : `gh workflow run backup.yml` |
 
 Les volumes (`/work`, sessions, base du tableau, certificats) survivent aux déploiements.
 `docker compose down -v` les **supprime**, tableau compris.
@@ -487,7 +498,7 @@ Les volumes (`/work`, sessions, base du tableau, certificats) survivent aux dép
 
 ### Pour aller plus loin
 
-1. Les opérations d'exploitation (sauvegarde de la base, logs) en workflows, pour ne plus jamais avoir besoin d'un accès au serveur.
+1. Une restauration testée régulièrement : une sauvegarde qu'on n'a jamais restaurée reste une hypothèse.
 2. Streaming : renvoyer les messages de l'agent au fil de l'eau (Server-Sent Events / WebSocket).
 3. Un conteneur **par tâche** (modèle éphémère) pour une isolation totale.
 4. Persister les sessions avec un `SessionStore` pour reprendre une conversation.
