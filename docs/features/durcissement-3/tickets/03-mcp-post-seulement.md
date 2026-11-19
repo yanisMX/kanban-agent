@@ -1,6 +1,6 @@
 # 03: `/mcp` n'accepte que `POST`, après le gardien
 
-Status: ready
+Status: in-progress
 Blocked by: None
 Spec stories: 3, 4, 8
 Security boundary: yes
