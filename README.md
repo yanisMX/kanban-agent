@@ -413,6 +413,7 @@ Les choix, et pourquoi :
 - **Aucune clé GitHub permanente sur le serveur** : il lit le dépôt avec le jeton éphémère du job (`contents: read`), passé par stdin et jamais écrit sur disque.
 - **Le `.env` vient des secrets GitHub** : seuls les noms déclarés dans `.env.example` sont acceptés.
 - **Aucune action tierce** dans le job qui manipule ces secrets, et l'empreinte du serveur est figée (`DEPLOY_KNOWN_HOSTS`).
+- **La prod ne recule jamais** : deux fusions rapprochées lancent deux CI qui peuvent finir dans le désordre. Le serveur retient le dernier commit déployé (`~/.kanban-deployed`) et ignore tout commit plus ancien. Le même commit reste accepté (relancer après un changement de secret).
 - **Pas de retour arrière automatique** : si `/health` ne répond pas, le job échoue. On revient en arrière par `git revert` sur `main`, qui repasse par la CI.
 
 #### Étape 2 — Créer le serveur avec cloud-init

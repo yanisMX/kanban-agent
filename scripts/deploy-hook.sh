@@ -68,6 +68,17 @@ git remote set-url origin "$REPO_URL"
 git_auth fetch --quiet origin
 git merge-base --is-ancestor "$sha" origin/main || fail "refus, ${sha:0:7} n'est pas dans origin/main"
 
+# Deux fusions rapprochées lancent deux CI dont l'ordre d'arrivée varie : un commit plus ancien
+# que celui en production n'est jamais redéployé (la prod reculerait sans erreur). Le même
+# commit reste accepté (changement de secret), et un retour arrière passe par git revert,
+# qui crée un commit plus récent.
+deployed="$(cat "$HOME/.kanban-deployed" 2>/dev/null || true)"
+if [[ "$deployed" =~ ^[0-9a-f]{40}$ && "$deployed" != "$sha" ]] \
+  && git merge-base --is-ancestor "$sha" "$deployed"; then
+  echo "deploy : ${sha:0:7} est antérieur au commit en production (${deployed:0:7}) : ignoré"
+  exit 0
+fi
+
 # Le .env : seuls les noms déclarés dans le .env.example du commit visé sont acceptés.
 allowed="$(git show "$sha:.env.example" | sed -n 's/^\([A-Z][A-Z0-9_]*\)=.*/\1/p')"
 [ -n "$env_content" ] || fail "refus, .env vide"

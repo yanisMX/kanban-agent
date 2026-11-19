@@ -265,3 +265,13 @@ def test_logs_workflow_is_manual_without_permissions_or_action() -> None:
     assert "schedule:" not in stripped and "push:" not in stripped
     assert "permissions: {}" in lines
     assert not any("uses:" in line for line in lines)
+
+
+def test_an_older_commit_than_production_is_never_redeployed() -> None:
+    # Deux CI peuvent finir dans le désordre : la prod ne doit jamais reculer sans erreur.
+    hook = _code("scripts/deploy-hook.sh")
+    assert '"$HOME/.kanban-deployed"' in hook
+    assert 'git merge-base --is-ancestor "$sha" "$deployed"' in hook
+    assert hook.index('"$deployed" != "$sha"') < hook.index("printf '%s\\n' \"$env_content\"")
+    server = _code("scripts/server-deploy.sh")
+    assert 'mv "$HOME/.kanban-deployed.new" "$HOME/.kanban-deployed"' in server
