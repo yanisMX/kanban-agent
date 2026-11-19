@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Point d'entrée unique du déploiement sur le serveur : /home/deploy/bin/kanban-deploy.
+# Installé par deploy/cloud-init.yml (qui en contient une copie identique, vérifiée par les tests).
+#
+# Seul appelant : GitHub Actions (.github/workflows/deploy.yml), par une clé SSH dont la
+# commande forcée est ce script. Il ne fait confiance à rien de ce qu'il reçoit :
+#   - SSH_ORIGINAL_COMMAND : le SHA complet du commit à déployer ;
+#   - stdin, ligne 1 : un jeton GitHub éphémère (lecture du dépôt, valable le temps du job) ;
+#   - stdin, la suite : le .env, une ligne NOM=valeur par variable.
+# Il exécute ensuite scripts/server-deploy.sh tel qu'il est DANS ce commit.
+set -euo pipefail
+
+REPO_URL="https://github.com/yanisMX/kanban-agent.git"
+DIR="$HOME/kanban-agent"
+
+fail() { echo "deploy : $*" >&2; exit 1; }
+
+sha="${SSH_ORIGINAL_COMMAND:-}"
+[[ "$sha" =~ ^[0-9a-f]{40}$ ]] || fail "SHA complet attendu (40 caractères hexadécimaux)"
+
+IFS= read -r token || fail "jeton GitHub absent"
+# Le format des jetons GitHub évolue : on n'exige que des caractères visibles, sans espace ni
+# caractère de contrôle. Le jeton ne passe jamais par un shell, seulement par base64.
+[[ "$token" =~ ^[[:graph:]]{20,4096}$ ]] || fail "jeton GitHub mal formé (${#token} caractères)"
+env_content="$(cat)"
+
+# Un seul déploiement à la fois. Le verrou est hérité par server-deploy.sh.
+exec 9>"$HOME/.kanban-deploy.lock"
+flock -n 9 || fail "refus, un autre déploiement est en cours"
+
+# Le jeton passe par l'environnement de git (GIT_CONFIG_*), jamais par la ligne de commande
+# ni par un fichier : il n'est écrit nulle part sur le serveur.
+auth="$(printf 'x-access-token:%s' "$token" | base64 -w0)"
+git_auth() {
+  GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraheader \
+    GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" git "$@"
+}
+
+if [ ! -d "$DIR/.git" ]; then
+  git_auth clone --quiet "$REPO_URL" "$DIR"   # premier déploiement d'un serveur neuf
+fi
+cd "$DIR"
+git remote set-url origin "$REPO_URL"
+git_auth fetch --quiet origin
+git merge-base --is-ancestor "$sha" origin/main || fail "refus, ${sha:0:7} n'est pas dans origin/main"
+
+# Le .env : seuls les noms déclarés dans le .env.example du commit visé sont acceptés.
+allowed="$(git show "$sha:.env.example" | sed -n 's/^\([A-Z][A-Z0-9_]*\)=.*/\1/p')"
+[ -n "$env_content" ] || fail "refus, .env vide"
+while IFS= read -r line; do
+  [[ "$line" =~ ^([A-Z][A-Z0-9_]*)=[^[:cntrl:]]*$ ]] || fail "refus, ligne de .env mal formée"
+  grep -qx "${BASH_REMATCH[1]}" <<<"$allowed" || fail "refus, variable inconnue : ${BASH_REMATCH[1]}"
+done <<<"$env_content"
+umask 077
+printf '%s\n' "$env_content" > .env.new
+mv .env.new .env
+
+# Lu depuis Git et passé par stdin : le script ne peut pas être remplacé pendant qu'il tourne.
+git show "$sha:scripts/server-deploy.sh" | bash -s -- "$sha"

@@ -4,8 +4,8 @@ Kanban agentique : déplacer une carte lance un agent (Claude Agent SDK) qui ré
 
 ## Règles
 
-- **`.env` contient des secrets** : ne jamais l'afficher, le commiter ni le copier ailleurs. Un jeton s'utilise sans être affiché, par exemple avec `$(ssh agent 'grep ^NOM= ~/agent-hetzner/.env | cut -d= -f2-')` dans une commande.
-- Préciser toujours où se lance une commande : sur le **Mac** (en local) ou sur le **serveur** (`ssh agent`).
+- **`.env` contient des secrets** : ne jamais l'afficher, le commiter ni le copier ailleurs. Les valeurs de production vivent dans les secrets GitHub du dépôt (le workflow de déploiement en fabrique le `.env` du serveur) : un secret s'écrit sans être affiché, par exemple `openssl rand -hex 32 | gh secret set NOM`. Le jeton `user` du Mac est dans le trousseau macOS (`security find-generic-password -s kanban-token-user -w`).
+- Préciser toujours où se lance une commande : sur le **Mac** (en local), dans **GitHub Actions**, ou sur le **serveur**.
 - Pousser, fusionner, déployer ou supprimer une branche seulement après le oui explicite de l'utilisateur.
 - `make check` (lint, types, contrats d'import, tests, gitleaks) doit être vert avant tout commit.
 
@@ -15,9 +15,10 @@ Les fonctionnalités se construisent avec l'usine `agentic-factory` (`/factory-r
 
 ## Production
 
-- Serveur Hetzner, alias `ssh agent` (utilisateur `deploy`), projet dans `~/agent-hetzner`, derrière Caddy (HTTPS automatique). Le nom de domaine public est la variable `DOMAIN` du `.env` du serveur.
-- `~/agent-hetzner` **n'est pas un dépôt Git** : déployer en copiant avec `scp` **fichier par fichier** depuis le Mac, puis `docker compose up -d --build` sur le serveur.
-- Après une copie, vérifier le **contenu** (empreinte SHA-256, `wc -c`, `grep`), pas seulement la présence : un `scp -r` a déjà laissé l'ancienne version en place sans erreur.
+- **La production ne se modifie que par le pipeline** : push sur `main`, CI verte, puis `.github/workflows/deploy.yml` déploie ce commit. Jamais de déploiement, de copie de fichiers ni d'édition du `.env` par `ssh`/`scp` depuis le Mac. Revenir en arrière : `git revert` sur `main`.
+- Serveur Hetzner (utilisateur `deploy`), projet dans `~/kanban-agent`, derrière Caddy (HTTPS automatique). Adresse et empreinte : secrets `DEPLOY_HOST` et `DEPLOY_KNOWN_HOSTS` ; domaine : variable GitHub `DOMAIN`. Un serveur neuf s'installe avec `deploy/cloud-init.yml` (voir README, « Changer de serveur »).
+- `~/kanban-agent` est un **clone Git** en HEAD détaché sur le commit déployé, lu avec le jeton éphémère du job (aucune clé GitHub sur le serveur). La clé SSH de GitHub Actions ne peut lancer que `/home/deploy/bin/kanban-deploy` (copie de `scripts/deploy-hook.sh`, aussi embarquée dans `deploy/cloud-init.yml` : les tests vérifient qu'elles sont identiques). Le déploiement refuse un clone modifié à la main.
+- Le projet Compose s'appelle `agent-hetzner` (`name:` dans `docker-compose.yml`) : ses volumes `agent-hetzner_*` ne dépendent pas du nom du dossier. Ne pas retirer ce `name:`.
 - La base du Kanban vit dans le volume `kanban-data` : ne jamais lancer `docker compose down -v`, qui le supprime. Sauvegarde : `sqlite3 /data/kanban.db ".backup <copie>"`.
 
 ## Notes personnelles

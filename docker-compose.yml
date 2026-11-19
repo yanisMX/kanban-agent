@@ -1,3 +1,7 @@
+# Nom fixe : sans lui, Compose nommerait le projet (et ses volumes) d'après le dossier,
+# et un clone dans un autre dossier repartirait de volumes vides (tableau compris).
+name: agent-hetzner
+
 services:
   agent:
     build: .
