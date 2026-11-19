@@ -3,7 +3,6 @@ __pycache__/
 *.pyc
 .venv/
 .DS_Store
-CLAUDE.md
 .mypy_cache/
 .ruff_cache/
 .pytest_cache/
