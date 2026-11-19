@@ -200,42 +200,48 @@ Au démarrage, le serveur nettoie aussi les exécutions restées en cours, au no
 | Une confiance accordée à localhost | Tout processus du conteneur, y compris l'agent `Bash` de `/run`, deviendrait `user` sans rien prouver. |
 | Des jetons en base, émis et révoqués en ligne | Cela ajoute une surface d'attaque, alors que quatre jetons fixes suffisent. La rotation passe par `.env` et un redémarrage. |
 
-### Générer les jetons (sur le serveur)
+### Générer les jetons (sur le Mac, rangés dans GitHub)
 
-Chaque jeton est une valeur aléatoire de 64 caractères hexadécimaux, générée par `openssl rand -hex 32`. Dans le dossier du projet, sur le serveur, après `cp .env.example .env` (les quatre lignes `KANBAN_TOKEN_*=` y sont vides) :
+Le `.env` du serveur n'est jamais édité à la main : le workflow de déploiement le fabrique à partir des **secrets GitHub** du dépôt (voir [Mise en production](#mise-en-production-github-actions)). Chaque jeton est une valeur aléatoire de 64 caractères hexadécimaux, générée par `openssl rand -hex 32`, envoyée directement dans un secret sans être affichée :
 
 ```bash
-# Serveur, dans ~/kanban-agent : remplit les quatre jetons sans les afficher
+# Mac : un jeton par acteur, chacun dans son secret GitHub
 for v in USER TRIAGE WORKER REVIEWER; do
-  sed -i "s/^KANBAN_TOKEN_$v=.*/KANBAN_TOKEN_$v=$(openssl rand -hex 32)/" .env
+  openssl rand -hex 32 | gh secret set "KANBAN_TOKEN_$v"
 done
-chmod 600 .env
-docker compose up -d --build
 ```
 
-Un `.env` aux jetons vides, trop courts ou en double fait refuser le démarrage. Avec `restart: unless-stopped`, le conteneur redémarre alors en boucle. La raison se lit dans `docker compose logs agent`.
+Un secret GitHub ne se relit pas. Le jeton `user` sert aussi à Claude Code sur le Mac : génère-le alors dans le trousseau macOS, puis copie-le vers GitHub, toujours sans l'afficher :
 
-Ne commite jamais `.env` : il est ignoré par Git, et gitleaks fait partie de `make check`. Le dépôt ne contient que des marqueurs (`<jeton user>`, `${KANBAN_TOKEN_USER}`), jamais un jeton réel.
+```bash
+# Mac : le jeton user, dans le trousseau puis dans le secret
+security add-generic-password -U -s kanban-token-user -a "$USER" -w "$(openssl rand -hex 32)"
+security find-generic-password -s kanban-token-user -w | gh secret set KANBAN_TOKEN_USER
+```
+
+Un `.env` aux jetons vides, trop courts ou en double fait refuser le démarrage : `/health` ne répond pas et le job de déploiement échoue.
 
 ### Changer un jeton (rotation)
 
-Si un jeton a fuité, régénère-le dans `.env`, puis recrée le conteneur. Les jetons ne sont lus qu'au démarrage :
+Si un jeton a fuité, remplace son secret, puis relance le dernier déploiement : le `.env` est réécrit et le conteneur recréé (les jetons ne sont lus qu'au démarrage).
 
 ```bash
-# Serveur, dans ~/kanban-agent : exemple pour le jeton user
-sed -i "s/^KANBAN_TOKEN_USER=.*/KANBAN_TOKEN_USER=$(openssl rand -hex 32)/" .env
-docker compose up -d       # recrée le conteneur avec le nouveau .env
+# Mac
+openssl rand -hex 32 | gh secret set KANBAN_TOKEN_TRIAGE
+gh run rerun "$(gh run list --workflow deploy.yml --branch main --limit 1 --json databaseId -q '.[0].databaseId')"
 ```
 
-`docker compose restart` **ne relit pas** `.env`. Il faut `docker compose up -d`, qui voit le changement et recrée le conteneur. Après le redémarrage, l'ancien jeton reçoit 401 et le nouveau est accepté. Mets ensuite à jour les clients qui utilisaient ce jeton : pour le jeton `user`, refais le branchement de Claude Code ci-dessous.
+GitHub ne relance pas un run de plus de 30 jours : dans ce cas, déclenche un nouveau déploiement par un commit sur `main` (`git commit --allow-empty -m "chore: redéploiement"`, via une PR).
+
+Après le redémarrage, l'ancien jeton reçoit 401 et le nouveau est accepté. Mets ensuite à jour les clients qui utilisaient ce jeton : pour le jeton `user`, régénère-le dans le trousseau comme ci-dessus et refais le branchement de Claude Code ci-dessous.
 
 ### Brancher Claude Code sur le tableau de production (sur le Mac)
 
 Récupère le jeton `user` dans une variable du shell, sans l'afficher ni le laisser dans l'historique :
 
 ```bash
-# Mac : copie le jeton user du serveur dans la variable KANBAN_TOKEN_USER
-export KANBAN_TOKEN_USER="$(ssh agent "grep '^KANBAN_TOKEN_USER=' ~/kanban-agent/.env | cut -d= -f2-")"
+# Mac : lit le jeton user dans le trousseau
+export KANBAN_TOKEN_USER="$(security find-generic-password -s kanban-token-user -w)"
 ```
 
 Puis enregistre le serveur, une seule fois :
@@ -280,19 +286,14 @@ curl https://2-29-182-174.sslip.io/mcp \
 
 En production, la base vit dans `/data/kanban.db` (`KANBAN_DB`). `/data` est le volume Docker nommé `kanban-data`, qui appartient à l'utilisateur non-root `app` du conteneur. Elle survit à `docker compose up -d --build` et à `docker compose down`, mais pas à `docker compose down -v`. Elle est rangée hors de `/work`, le dossier où travaillent les agents.
 
-La sauvegarde est manuelle. `.backup` de `sqlite3` (installé dans l'image) produit une copie cohérente, même en mode WAL et même serveur démarré, ce que ne garantit pas la copie brute du fichier :
+La sauvegarde est manuelle, et c'est aujourd'hui la seule opération qui demande encore un accès au serveur (à porter dans un workflow). `.backup` de `sqlite3` (installé dans l'image) produit une copie cohérente, même en mode WAL et même serveur démarré, ce que ne garantit pas la copie brute du fichier :
 
 ```bash
 # Serveur, dans ~/kanban-agent : copie cohérente dans le volume, puis hors du conteneur
 F="kanban-$(date +%F-%H%M).db"
 docker compose exec agent sqlite3 /data/kanban.db ".backup /data/$F"
-docker compose cp "agent:/data/$F" "./$F"
+mkdir -p ~/sauvegardes && docker compose cp "agent:/data/$F" ~/sauvegardes/"$F"
 docker compose exec agent rm "/data/$F"
-```
-
-```bash
-# Mac : rapatrier la copie hors du serveur
-scp "agent:~/kanban-agent/kanban-*.db" ~/sauvegardes/
 ```
 
 Les fichiers `*.db` sont ignorés par Git. Une sauvegarde contient tout le tableau, mais aucun jeton.
@@ -302,7 +303,7 @@ Pour restaurer une copie (sur le serveur), arrête le service, écrase la base p
 ```bash
 # Serveur, dans ~/kanban-agent
 docker compose stop agent
-docker compose run --rm --no-deps -v "$PWD/kanban-AAAA-MM-JJ-HHMM.db:/restore.db:ro" \
+docker compose run --rm --no-deps -v ~/sauvegardes/kanban-AAAA-MM-JJ-HHMM.db:/restore.db:ro \
   agent sqlite3 /data/kanban.db ".restore /restore.db"
 docker compose up -d
 ```
@@ -329,10 +330,10 @@ Le projet n'a qu'un utilisateur. Ces risques sont connus et assumés :
 
 ---
 
-## Agent Claude sur Hetzner (Docker + SSH)
+## Agent Claude sur Hetzner (Docker + GitHub Actions)
 
 Une petite API qui fait tourner un agent **Claude Agent SDK** dans un conteneur Docker, derrière
-**Caddy** (HTTPS automatique), déployée sur un serveur **Hetzner Cloud** que tu pilotes en SSH.
+**Caddy** (HTTPS automatique), déployée sur un serveur **Hetzner Cloud** par GitHub Actions.
 
 ```
 Internet ──HTTPS──▶ Caddy :443 ──réseau Docker interne──▶ agent :8000 (FastAPI + Agent SDK)
@@ -384,186 +385,91 @@ Sans le bon token → `401`. C'est voulu.
 
 ---
 
-### Étape 2 — Créer une clé SSH (une seule fois, sur ton laptop)
+### Mise en production (GitHub Actions)
+
+**La production ne se modifie que par le pipeline.** On pousse dans `main`, la CI (`make check`) passe, puis `.github/workflows/deploy.yml` déploie **ce commit précis**. Aucun poste n'a besoin d'accès au serveur : ni pour l'installer, ni pour le déployer, ni pour changer un secret.
+
+```
+push main ──▶ CI verte ──▶ Deploy (workflow_run) ──ssh, clé bridée──▶ /home/deploy/bin/kanban-deploy <sha>
+                                │  stdin : jeton GitHub éphémère + .env                │
+                                │                                                      ├─ vérifie le SHA (commit de main)
+                                │                                                      ├─ git fetch avec le jeton éphémère
+                                │                                                      ├─ écrit .env (noms de .env.example)
+                                │                                                      └─ server-deploy.sh du commit :
+                                │                                                         checkout, compose up --build, /health
+```
+
+Les choix, et pourquoi :
+
+- **Une clé bridée** : l'utilisateur `deploy` est dans le groupe `docker`, ce qui équivaut à root. La clé confiée à GitHub a donc une **commande forcée** (`restrict,command="/home/deploy/bin/kanban-deploy"`) : ni shell, ni tunnel. Volée, elle ne permet que de redéployer un commit qui est déjà dans `main`.
+- **Aucune clé GitHub permanente sur le serveur** : il lit le dépôt avec le jeton éphémère du job (`contents: read`), passé par stdin et jamais écrit sur disque.
+- **Le `.env` vient des secrets GitHub** : seuls les noms déclarés dans `.env.example` sont acceptés.
+- **Aucune action tierce** dans le job qui manipule ces secrets, et l'empreinte du serveur est figée (`DEPLOY_KNOWN_HOSTS`).
+- **Pas de retour arrière automatique** : si `/health` ne répond pas, le job échoue. On revient en arrière par `git revert` sur `main`, qui repasse par la CI.
+
+#### Étape 2 — Créer le serveur avec cloud-init
+
+Dans la console Hetzner Cloud → **Add Server** :
+
+1. **Location** : Falkenstein ou Nuremberg (Allemagne). **Image** : Ubuntu 24.04. **Type** : un petit serveur **x86** (2 vCPU / 4 Go de RAM). Préfère x86 : le binaire Claude Code embarqué par le SDK est plus sûr sur x86.
+2. **Firewalls** : règles entrantes TCP 22, 80 et 443. Utilise le **firewall Hetzner** : Docker modifie iptables, et un port publié par Docker passe à travers `ufw`.
+3. **Cloud config** : colle le contenu de [`deploy/cloud-init.yml`](deploy/cloud-init.yml). Au premier démarrage, le serveur crée l'utilisateur `deploy`, installe Docker depuis le dépôt officiel, interdit root et les mots de passe en SSH, et n'autorise qu'une clé : celle de GitHub Actions, bridée.
+4. Crée le serveur et note son **adresse IPv4**.
+
+Le fichier ne contient que du public (la clé **publique** de GitHub Actions). Le point d'entrée `kanban-deploy` y est une copie exacte de `scripts/deploy-hook.sh`, vérifiée par les tests.
+
+#### Étape 3 — Les secrets et variables du dépôt
+
+| Nom | Type | Contenu |
+|---|---|---|
+| `DEPLOY_SSH_KEY` | secret | La clé privée de GitHub Actions (sa clé publique est dans `deploy/cloud-init.yml`) |
+| `DEPLOY_HOST` | secret | `deploy@IP_DU_SERVEUR` |
+| `DEPLOY_KNOWN_HOSTS` | secret | L'empreinte du serveur, une ligne `known_hosts` |
+| `ANTHROPIC_API_KEY` ou `CLAUDE_CODE_OAUTH_TOKEN` | secret | La clé de l'agent (un seul des deux) |
+| `AGENT_TOKEN` | secret | `openssl rand -hex 32` |
+| `KANBAN_TOKEN_USER`, `_TRIAGE`, `_WORKER`, `_REVIEWER` | secrets | Voir [Générer les jetons](#générer-les-jetons-sur-le-mac-rangés-dans-github) |
+| `DOMAIN` | variable | Ton domaine, ou l'IP avec des tirets + `.sslip.io` (ex. `203-0-113-42.sslip.io`) |
+| `MAX_TURNS`, `MAX_BUDGET_USD`, `MODEL` | variables | Les plafonds et le modèle de l'agent |
 
 ```bash
-ssh-keygen -t ed25519 -C "ton-email"
-cat ~/.ssh/id_ed25519.pub      # la clé PUBLIQUE, c'est elle que tu donnes à Hetzner
+# Mac : quelques exemples (les valeurs ne s'affichent pas)
+openssl rand -hex 32 | gh secret set AGENT_TOKEN
+gh variable set DOMAIN --body "203-0-113-42.sslip.io"
+echo "deploy@203.0.113.42" | gh secret set DEPLOY_HOST
 ```
 
-La clé privée (`id_ed25519`, sans `.pub`) ne quitte jamais ton laptop.
+L'empreinte du serveur (`DEPLOY_KNOWN_HOSTS`) : relève-la dans la **console web** Hetzner (bouton `>_`, `cat /etc/ssh/ssh_host_ed25519_key.pub`), et non par le réseau, pour être sûr de figer la bonne machine. Écris-la sous la forme `IP ssh-ed25519 AAAA…`.
 
----
+#### Étape 4 — Premier déploiement
 
-### Étape 3 — Créer le serveur sur Hetzner Cloud
-
-Dans la console Hetzner Cloud → crée un projet → **Add Server** :
-
-1. **Location** : Falkenstein ou Nuremberg (Allemagne), proches de la France.
-2. **Image** : Ubuntu 24.04.
-3. **Type** : un petit serveur **x86** (Shared vCPU, 2 vCPU / 4 Go de RAM suffit pour débuter).
-   Préfère x86 aux serveurs ARM pour ce premier projet : le binaire Claude Code embarqué par le SDK
-   et certaines dépendances sont plus sûrs sur x86.
-4. **SSH keys** : colle ta clé publique. (Pas de mot de passe root par e-mail = plus sûr.)
-5. **Firewalls** : crée un firewall avec les règles entrantes :
-   - TCP 22 (SSH) — idéalement limité à ton IP
-   - TCP 80 et 443 (HTTP/HTTPS, pour Caddy)
-   - ICMP (ping, optionnel)
-6. Crée le serveur et note son **adresse IPv4**.
-
-> ⚠️ Utilise bien le **firewall Hetzner** (dans la console) plutôt que seulement `ufw` :
-> Docker modifie lui-même iptables et un port publié par Docker passe **à travers** `ufw`.
-
----
-
-### Étape 4 — Première connexion et sécurisation
-
-```bash
-ssh root@IP_DU_SERVEUR
-```
-
-Sur le serveur :
-
-```bash
-# Mises à jour
-apt update && apt upgrade -y
-apt install -y unattended-upgrades       # mises à jour de sécurité automatiques
-
-# Un utilisateur à toi, avec sudo, qui reprend ta clé SSH
-adduser deploy                           # choisis un mot de passe (pour sudo)
-usermod -aG sudo deploy
-rsync --archive --chown=deploy:deploy ~/.ssh /home/deploy
-```
-
-**Dans un NOUVEAU terminal**, vérifie que ça marche avant de continuer :
-
-```bash
-ssh deploy@IP_DU_SERVEUR
-```
-
-Puis, une fois connecté en `deploy`, interdis la connexion root et par mot de passe :
-
-```bash
-sudo nano /etc/ssh/sshd_config
-#   PermitRootLogin no
-#   PasswordAuthentication no
-sudo systemctl restart ssh
-```
-
-> Garde ta session ouverte pendant que tu testes : si tu t'es trompé, tu peux encore corriger.
-> En dernier recours, la console Hetzner a une console web (bouton `>_`).
-
-Astuce : sur ton laptop, ajoute dans `~/.ssh/config` :
-
-```
-Host agent
-    HostName IP_DU_SERVEUR
-    User deploy
-```
-
-Ensuite `ssh agent` suffit.
-
----
-
-### Étape 5 — Installer Docker sur le serveur
-
-```bash
-curl -fsSL https://get.docker.com | sudo sh
-sudo usermod -aG docker deploy
-exit                      # puis reconnecte-toi pour que le groupe docker soit pris en compte
-ssh agent
-docker run --rm hello-world
-```
-
----
-
-### Étape 6 — Envoyer le projet
-
-Le serveur est un **clone Git** du dépôt : il va chercher le code lui-même, rien n'est copié depuis
-ton laptop. Pour un dépôt privé, il s'authentifie avec une **clé de déploiement** : une clé SSH
-générée sur le serveur, en **lecture seule**, valable pour ce seul dépôt. Si le serveur est
-compromis, elle ne permet ni d'écrire dans le dépôt ni d'atteindre tes autres dépôts.
-
-```bash
-# Serveur : une clé dédiée à GitHub, sans phrase de passe (le serveur l'utilise seul)
-ssh-keygen -t ed25519 -f ~/.ssh/github_deploy -N "" -C "deploy@kanban-agent"
-printf 'Host github.com\n  IdentityFile ~/.ssh/github_deploy\n  IdentitiesOnly yes\n' >> ~/.ssh/config
-ssh-keyscan github.com >> ~/.ssh/known_hosts   # compare les empreintes à celles publiées par GitHub
-```
-
-```bash
-# Laptop : enregistre la clé publique comme deploy key (lecture seule par défaut)
-ssh agent 'cat ~/.ssh/github_deploy.pub' | gh repo deploy-key add - --repo toi/kanban-agent --title serveur
-```
-
-```bash
-# Serveur
-git clone git@github.com:toi/kanban-agent.git ~/kanban-agent
-```
-
-Le projet Compose porte un nom fixe (`name: agent-hetzner` dans `docker-compose.yml`) : les volumes
-(`agent-hetzner_kanban-data`, certificats…) ne dépendent donc pas du nom du dossier.
-
----
-
-### Étape 7 — Configurer et lancer
-
-```bash
-ssh agent
-cd ~/kanban-agent
-cp .env.example .env
-nano .env
-```
-
-Dans `.env` :
-
-- `ANTHROPIC_API_KEY` : ta clé (crée-en une dédiée à ce serveur dans la console Anthropic).
-- `AGENT_TOKEN` : `openssl rand -hex 32`.
-- `DOMAIN` : ton domaine si tu en as un (avec un enregistrement DNS `A` vers l'IP du serveur),
-  **sinon** l'IP avec des tirets + `.sslip.io`, ex. `203-0-113-42.sslip.io`.
-  sslip.io résout ce nom vers ton IP, ce qui permet à Caddy d'obtenir un vrai certificat HTTPS.
-  C'est aussi le seul `Host` public accepté par le tableau sous `/mcp`.
-- `KANBAN_TOKEN_USER`, `KANBAN_TOKEN_TRIAGE`, `KANBAN_TOKEN_WORKER`, `KANBAN_TOKEN_REVIEWER` : un jeton
-  par acteur du tableau, voir [Générer les jetons](#générer-les-jetons-sur-le-serveur).
-
-```bash
-chmod 600 .env                 # seul toi peux lire le fichier
-docker compose up -d --build   # -d : tourne en arrière-plan, même après déconnexion
-docker compose logs -f         # Ctrl+C pour quitter les logs (le service continue)
-```
-
-Teste **depuis ton laptop** (plus besoin de `-k`, le certificat est valide) :
+Pousse sur `main`, ou relance le dernier déploiement : `gh run rerun <id du dernier run Deploy>`. Le premier passage clone le dépôt dans `~/kanban-agent`, écrit le `.env` et démarre les conteneurs. Le job se termine en vert quand `/health` répond en HTTPS :
 
 ```bash
 curl https://203-0-113-42.sslip.io/health
-
 curl https://203-0-113-42.sslip.io/run \
   -H "Authorization: Bearer TON_AGENT_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"prompt": "Écris un script qui liste les 10 premiers nombres premiers"}'
 ```
 
-🎉 Ton agent tourne maintenant 24h/24, laptop éteint ou non.
+#### Changer de serveur
+
+Le workflow ne contient aucune adresse : un nouveau serveur se crée avec le même `deploy/cloud-init.yml` (étape 2), puis on met à jour `DEPLOY_HOST`, `DEPLOY_KNOWN_HOSTS` et, avec `sslip.io`, la variable `DOMAIN` (la nouvelle IP change l'URL : rebranche Claude Code). Les données ne suivent pas toutes seules : restaure la dernière sauvegarde de la base (voir plus haut) avant de supprimer l'ancien serveur. Le projet Compose porte un nom fixe (`name: agent-hetzner`) : les volumes ne dépendent pas du nom du dossier.
 
 ---
 
 ### Au quotidien
 
-| Action | Commande (dans `~/kanban-agent`) |
+| Action | Comment |
 |---|---|
-| Voir les logs | `docker compose logs -f agent` |
-| État des conteneurs | `docker compose ps` |
-| Redéployer après une modif | sur le laptop : `make deploy` (commit de `main`, CI verte) |
-| Revenir à une version | sur le laptop : `make deploy REF=<commit>` |
-| Arrêter | `docker compose down` |
-| Voir les fichiers d'une tâche | `docker compose exec agent ls /work/<job_id>` |
-| Sauvegarder le tableau | voir [La base : un volume à part, et sa sauvegarde](#la-base--un-volume-à-part-et-sa-sauvegarde) |
-| Changer un jeton du tableau | modifier `.env`, puis `docker compose up -d` (pas `restart`) |
-| Ressources utilisées | `docker stats` |
-| Nettoyer les vieilles images | `docker image prune -f` |
+| Déployer une modification | fusionner dans `main` : la CI verte déclenche le déploiement |
+| Revenir à une version | `git revert <commit>` sur `main`, puis push |
+| Changer un secret ou un jeton | `gh secret set …`, puis relancer le dernier run Deploy |
+| Suivre un déploiement | `gh run watch`, ou l'onglet Actions du dépôt |
+| Vérifier la prod | `curl https://<DOMAIN>/health` |
 
-Les volumes (`/work`, sessions, base du tableau, certificats) survivent à `down` / `up`.
-`docker compose down -v` les **supprime**, tableau compris : à éviter sauf pour repartir de zéro.
+Les volumes (`/work`, sessions, base du tableau, certificats) survivent aux déploiements.
+`docker compose down -v` les **supprime**, tableau compris.
 
 ---
 
@@ -581,7 +487,7 @@ Les volumes (`/work`, sessions, base du tableau, certificats) survivent à `down
 
 ### Pour aller plus loin
 
-1. Déploiement automatique : une GitHub Action qui lance `make deploy` après une CI verte sur `main`.
+1. Les opérations d'exploitation (sauvegarde de la base, logs) en workflows, pour ne plus jamais avoir besoin d'un accès au serveur.
 2. Streaming : renvoyer les messages de l'agent au fil de l'eau (Server-Sent Events / WebSocket).
 3. Un conteneur **par tâche** (modèle éphémère) pour une isolation totale.
 4. Persister les sessions avec un `SessionStore` pour reprendre une conversation.
