@@ -231,6 +231,8 @@ openssl rand -hex 32 | gh secret set KANBAN_TOKEN_TRIAGE
 gh run rerun "$(gh run list --workflow deploy.yml --branch main --limit 1 --json databaseId -q '.[0].databaseId')"
 ```
 
+GitHub ne relance pas un run de plus de 30 jours : dans ce cas, déclenche un nouveau déploiement par un commit sur `main` (`git commit --allow-empty -m "chore: redéploiement"`, via une PR).
+
 Après le redémarrage, l'ancien jeton reçoit 401 et le nouveau est accepté. Mets ensuite à jour les clients qui utilisaient ce jeton : pour le jeton `user`, régénère-le dans le trousseau comme ci-dessus et refais le branchement de Claude Code ci-dessous.
 
 ### Brancher Claude Code sur le tableau de production (sur le Mac)
