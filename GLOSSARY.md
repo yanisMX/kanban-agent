@@ -67,12 +67,20 @@ Un badge posé sur une carte, avec une raison, qui bloque toute exécution autom
 _Avoid_ : colonne Échec, erreur, statut failed
 
 **Raison d'Échec** :
-La cause codifiée d'un Échec : `error`, `budget_exceeded`, `max_turns`, `too_many_rejections` ou `interrupted`.
+La cause codifiée d'un Échec : `error`, `budget_exceeded`, `max_turns`, `timeout`, `too_many_rejections` ou `interrupted` ; `timeout` signale une exécution arrêtée pour avoir dépassé sa durée maximale.
 _Avoid_ : message d'erreur, motif libre
 
 **Acquittement** :
 Le geste par lequel l'utilisateur replace une carte en Échec « À faire » ou « En cours », ce qui efface le badge et remet le compteur de corrections à zéro.
 _Avoid_ : reset, relance
+
+**Phase** :
+Le moment où se trouve une carte « En cours » : le tri (la demande est jugée) ou la réalisation (le travail est fait) ; une carte hors « En cours » n'a pas de phase.
+_Avoid_ : étape (réservé aux étapes de construction du produit), stage (en français), sous-statut
+
+**Annulation** :
+Le retour d'une carte « En cours » vers « À faire » par l'utilisateur pendant une exécution, qui arrête l'agent sans poser d'Échec et garde la carte, son fil et ses fichiers.
+_Avoid_ : suppression, abandon, arrêt (trop vague)
 
 **Refus** :
 La réponse du tableau à une demande contraire à ses règles (valeur hors liste, déplacement interdit, carte verrouillée) ; rien n'est écrit.
@@ -83,6 +91,42 @@ _Avoid_ : rejet (réservé au relecteur), erreur
 **Exécution** :
 Un passage d'un agent sur une carte (tri, réalisation ou relecture), avec son statut, son coût et sa durée.
 _Avoid_ : job, tâche, run (en français courant)
+
+**Tri** :
+L'exécution qui juge si une carte « En cours » est assez précise pour être réalisée : la carte est déclarée prête, ou renvoyée en « Besoin de précisions » avec des questions.
+_Avoid_ : triage (en français courant), validation, qualification
+
+**Réalisation** :
+L'exécution qui produit le livrable d'une carte jugée prête.
+_Avoid_ : travail (trop vague), exécution (désigne tout passage d'agent)
+
+**Livrable** :
+Le fichier rendu par une réalisation réussie, au format demandé par la carte, téléchargeable par l'utilisateur.
+_Avoid_ : résultat (réservé au résultat structuré d'un agent), sortie, fichier produit
+
+**Dossier de carte** :
+L'espace de fichiers propre à une carte, conservé d'une exécution à l'autre ; aucun agent ne lit ni n'écrit en dehors.
+_Avoid_ : dossier de tâche, workspace, job
+
+**Profil d'agent** :
+La configuration fixe d'un agent (modèle, outils, limites de tours, de budget et de durée), choisie selon la phase de la carte.
+_Avoid_ : réglages, configuration (trop vague)
+
+**Résultat structuré** :
+La réponse d'un agent dans une forme fixée à l'avance (verdict et questions pour le tri, résumé pour la réalisation), revalidée avant d'agir sur le tableau.
+_Avoid_ : réponse libre, sortie
+
+**Plafond quotidien** :
+La dépense maximale de toutes les exécutions d'un même jour UTC ; une exécution qui le dépasserait ne démarre pas, et la carte attend le lendemain sans Échec.
+_Avoid_ : budget global, quota (réservé à la limite d'usage)
+
+**Limite d'usage** :
+La limite de consommation de l'abonnement Claude ; atteinte, elle suspend toute exécution jusqu'à l'heure de remise à zéro, sans Échec.
+_Avoid_ : quota du jour, plafond (réservé au plafond quotidien), rate limit (en français)
+
+**Réconciliation** :
+Le passage répété de l'orchestrateur qui compare le tableau à ce qui devrait tourner et lance, annule ou clôture les exécutions en conséquence.
+_Avoid_ : polling, boucle d'événements, déclencheur
 
 **Verrou** :
 L'état d'une carte qui a une exécution en cours : elle refuse tout déplacement et toute modification.
@@ -97,9 +141,9 @@ L'identité au nom de laquelle une action est faite sur le tableau : `user`, `tr
 _Avoid_ : auteur (réservé au commentaire), utilisateur (réservé à l'acteur `user`)
 
 **Jeton d'acteur** :
-Le secret qu'un client présente pour être reconnu comme un acteur ; chaque acteur a le sien, et le jeton ne dit rien d'autre que l'identité.
+Le secret qu'un client présente pour être reconnu comme un acteur ; le jeton ne dit rien d'autre que l'identité. Seul l'utilisateur en a un : les autres acteurs sont ceux de l'orchestrateur, qui n'en ont pas besoin.
 _Avoid_ : mot de passe, clé, jeton de l'API (le secret distinct qui protège l'API agent)
 
 **Orchestrateur** :
-Le code côté serveur qui ouvre et clôture les exécutions et applique les déplacements consécutifs au travail d'un agent.
+Le code côté serveur, déterministe, qui ouvre et clôture les exécutions et applique les déplacements consécutifs au travail d'un agent ; il agit sous l'identité de l'acteur concerné (`triage` pour le tri, `worker` pour la réalisation). Ce n'est pas un agent.
 _Avoid_ : agent, worker
