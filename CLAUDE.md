@@ -4,7 +4,7 @@ Kanban agentique : déplacer une carte lance un agent (Claude Agent SDK) qui ré
 
 ## Règles
 
-- **`.env` contient des secrets** : ne jamais l'afficher, le commiter ni le copier ailleurs. Un jeton s'utilise sans être affiché, par exemple avec `$(ssh agent 'grep ^NOM= ~/agent-hetzner/.env | cut -d= -f2-')` dans une commande.
+- **`.env` contient des secrets** : ne jamais l'afficher, le commiter ni le copier ailleurs. Un jeton s'utilise sans être affiché, par exemple avec `$(ssh agent 'grep ^NOM= ~/kanban-agent/.env | cut -d= -f2-')` dans une commande.
 - Préciser toujours où se lance une commande : sur le **Mac** (en local) ou sur le **serveur** (`ssh agent`).
 - Pousser, fusionner, déployer ou supprimer une branche seulement après le oui explicite de l'utilisateur.
 - `make check` (lint, types, contrats d'import, tests, gitleaks) doit être vert avant tout commit.
@@ -15,9 +15,9 @@ Les fonctionnalités se construisent avec l'usine `agentic-factory` (`/factory-r
 
 ## Production
 
-- Serveur Hetzner, alias `ssh agent` (utilisateur `deploy`), projet dans `~/agent-hetzner`, derrière Caddy (HTTPS automatique). Le nom de domaine public est la variable `DOMAIN` du `.env` du serveur.
-- `~/agent-hetzner` **n'est pas un dépôt Git** : déployer en copiant avec `scp` **fichier par fichier** depuis le Mac, puis `docker compose up -d --build` sur le serveur.
-- Après une copie, vérifier le **contenu** (empreinte SHA-256, `wc -c`, `grep`), pas seulement la présence : un `scp -r` a déjà laissé l'ancienne version en place sans erreur.
+- Serveur Hetzner, alias `ssh agent` (utilisateur `deploy`), projet dans `~/kanban-agent`, derrière Caddy (HTTPS automatique). Le nom de domaine public est la variable `DOMAIN` du `.env` du serveur.
+- `~/kanban-agent` est un **clone Git** du dépôt (clé de déploiement en lecture seule), en HEAD détaché sur le commit déployé. Déployer avec `make deploy` sur le Mac (commit de `origin/main`, CI verte, puis vérification de `/health`) ; revenir en arrière avec `make deploy REF=<commit>`. Ne jamais modifier le clone à la main ni y copier de fichiers avec `scp` : le script refuse un clone modifié.
+- Le projet Compose s'appelle `agent-hetzner` (`name:` dans `docker-compose.yml`) : ses volumes `agent-hetzner_*` ne dépendent pas du nom du dossier. Ne pas retirer ce `name:`.
 - La base du Kanban vit dans le volume `kanban-data` : ne jamais lancer `docker compose down -v`, qui le supprime. Sauvegarde : `sqlite3 /data/kanban.db ".backup <copie>"`.
 
 ## Notes personnelles

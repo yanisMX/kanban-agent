@@ -205,7 +205,7 @@ Au démarrage, le serveur nettoie aussi les exécutions restées en cours, au no
 Chaque jeton est une valeur aléatoire de 64 caractères hexadécimaux, générée par `openssl rand -hex 32`. Dans le dossier du projet, sur le serveur, après `cp .env.example .env` (les quatre lignes `KANBAN_TOKEN_*=` y sont vides) :
 
 ```bash
-# Serveur, dans ~/agent-hetzner : remplit les quatre jetons sans les afficher
+# Serveur, dans ~/kanban-agent : remplit les quatre jetons sans les afficher
 for v in USER TRIAGE WORKER REVIEWER; do
   sed -i "s/^KANBAN_TOKEN_$v=.*/KANBAN_TOKEN_$v=$(openssl rand -hex 32)/" .env
 done
@@ -222,7 +222,7 @@ Ne commite jamais `.env` : il est ignoré par Git, et gitleaks fait partie de `m
 Si un jeton a fuité, régénère-le dans `.env`, puis recrée le conteneur. Les jetons ne sont lus qu'au démarrage :
 
 ```bash
-# Serveur, dans ~/agent-hetzner : exemple pour le jeton user
+# Serveur, dans ~/kanban-agent : exemple pour le jeton user
 sed -i "s/^KANBAN_TOKEN_USER=.*/KANBAN_TOKEN_USER=$(openssl rand -hex 32)/" .env
 docker compose up -d       # recrée le conteneur avec le nouveau .env
 ```
@@ -235,7 +235,7 @@ Récupère le jeton `user` dans une variable du shell, sans l'afficher ni le lai
 
 ```bash
 # Mac : copie le jeton user du serveur dans la variable KANBAN_TOKEN_USER
-export KANBAN_TOKEN_USER="$(ssh agent "grep '^KANBAN_TOKEN_USER=' ~/agent-hetzner/.env | cut -d= -f2-")"
+export KANBAN_TOKEN_USER="$(ssh agent "grep '^KANBAN_TOKEN_USER=' ~/kanban-agent/.env | cut -d= -f2-")"
 ```
 
 Puis enregistre le serveur, une seule fois :
@@ -283,7 +283,7 @@ En production, la base vit dans `/data/kanban.db` (`KANBAN_DB`). `/data` est le 
 La sauvegarde est manuelle. `.backup` de `sqlite3` (installé dans l'image) produit une copie cohérente, même en mode WAL et même serveur démarré, ce que ne garantit pas la copie brute du fichier :
 
 ```bash
-# Serveur, dans ~/agent-hetzner : copie cohérente dans le volume, puis hors du conteneur
+# Serveur, dans ~/kanban-agent : copie cohérente dans le volume, puis hors du conteneur
 F="kanban-$(date +%F-%H%M).db"
 docker compose exec agent sqlite3 /data/kanban.db ".backup /data/$F"
 docker compose cp "agent:/data/$F" "./$F"
@@ -292,7 +292,7 @@ docker compose exec agent rm "/data/$F"
 
 ```bash
 # Mac : rapatrier la copie hors du serveur
-scp "agent:~/agent-hetzner/kanban-*.db" ~/sauvegardes/
+scp "agent:~/kanban-agent/kanban-*.db" ~/sauvegardes/
 ```
 
 Les fichiers `*.db` sont ignorés par Git. Une sauvegarde contient tout le tableau, mais aucun jeton.
@@ -300,7 +300,7 @@ Les fichiers `*.db` sont ignorés par Git. Une sauvegarde contient tout le table
 Pour restaurer une copie (sur le serveur), arrête le service, écrase la base par la copie avec `.restore`, puis relance. Au redémarrage, le serveur nettoie les exécutions restées en cours :
 
 ```bash
-# Serveur, dans ~/agent-hetzner
+# Serveur, dans ~/kanban-agent
 docker compose stop agent
 docker compose run --rm --no-deps -v "$PWD/kanban-AAAA-MM-JJ-HHMM.db:/restore.db:ro" \
   agent sqlite3 /data/kanban.db ".restore /restore.db"
@@ -479,17 +479,30 @@ docker run --rm hello-world
 
 ### Étape 6 — Envoyer le projet
 
-**Option simple (pour commencer)** — depuis ton laptop, dans le dossier parent du projet :
+Le serveur est un **clone Git** du dépôt : il va chercher le code lui-même, rien n'est copié depuis
+ton laptop. Pour un dépôt privé, il s'authentifie avec une **clé de déploiement** : une clé SSH
+générée sur le serveur, en **lecture seule**, valable pour ce seul dépôt. Si le serveur est
+compromis, elle ne permet ni d'écrire dans le dépôt ni d'atteindre tes autres dépôts.
 
 ```bash
-scp -r agent-hetzner agent:~/
+# Serveur : une clé dédiée à GitHub, sans phrase de passe (le serveur l'utilise seul)
+ssh-keygen -t ed25519 -f ~/.ssh/github_deploy -N "" -C "deploy@kanban-agent"
+printf 'Host github.com\n  IdentityFile ~/.ssh/github_deploy\n  IdentitiesOnly yes\n' >> ~/.ssh/config
+ssh-keyscan github.com >> ~/.ssh/known_hosts   # compare les empreintes à celles publiées par GitHub
 ```
 
-(`.env` n'est pas un problème ici : tu vas le créer directement sur le serveur.)
+```bash
+# Laptop : enregistre la clé publique comme deploy key (lecture seule par défaut)
+ssh agent 'cat ~/.ssh/github_deploy.pub' | gh repo deploy-key add - --repo toi/kanban-agent --title serveur
+```
 
-**Option propre (ensuite)** — pousse le projet sur un repo GitHub privé, puis sur le serveur :
-`git clone git@github.com:toi/agent-hetzner.git`. Pour un repo privé, ajoute une *deploy key*
-(clé SSH générée sur le serveur, en lecture seule) dans les réglages du repo.
+```bash
+# Serveur
+git clone git@github.com:toi/kanban-agent.git ~/kanban-agent
+```
+
+Le projet Compose porte un nom fixe (`name: agent-hetzner` dans `docker-compose.yml`) : les volumes
+(`agent-hetzner_kanban-data`, certificats…) ne dépendent donc pas du nom du dossier.
 
 ---
 
@@ -497,7 +510,7 @@ scp -r agent-hetzner agent:~/
 
 ```bash
 ssh agent
-cd ~/agent-hetzner
+cd ~/kanban-agent
 cp .env.example .env
 nano .env
 ```
@@ -536,11 +549,12 @@ curl https://203-0-113-42.sslip.io/run \
 
 ### Au quotidien
 
-| Action | Commande (dans `~/agent-hetzner`) |
+| Action | Commande (dans `~/kanban-agent`) |
 |---|---|
 | Voir les logs | `docker compose logs -f agent` |
 | État des conteneurs | `docker compose ps` |
-| Redéployer après une modif | `docker compose up -d --build` |
+| Redéployer après une modif | sur le laptop : `make deploy` (commit de `main`, CI verte) |
+| Revenir à une version | sur le laptop : `make deploy REF=<commit>` |
 | Arrêter | `docker compose down` |
 | Voir les fichiers d'une tâche | `docker compose exec agent ls /work/<job_id>` |
 | Sauvegarder le tableau | voir [La base : un volume à part, et sa sauvegarde](#la-base--un-volume-à-part-et-sa-sauvegarde) |
@@ -567,8 +581,7 @@ Les volumes (`/work`, sessions, base du tableau, certificats) survivent à `down
 
 ### Pour aller plus loin
 
-1. Déploiement automatique : une GitHub Action qui se connecte en SSH et lance
-   `git pull && docker compose up -d --build` à chaque push.
+1. Déploiement automatique : une GitHub Action qui lance `make deploy` après une CI verte sur `main`.
 2. Streaming : renvoyer les messages de l'agent au fil de l'eau (Server-Sent Events / WebSocket).
 3. Un conteneur **par tâche** (modèle éphémère) pour une isolation totale.
 4. Persister les sessions avec un `SessionStore` pour reprendre une conversation.
