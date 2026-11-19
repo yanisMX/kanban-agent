@@ -233,3 +233,35 @@ def test_cloud_init_only_authorizes_the_restricted_github_key() -> None:
     assert len(keys) == 1, "une seule clé autorisée : celle de GitHub Actions"
     assert keys[0].strip().startswith('- restrict,command="/home/deploy/bin/kanban-deploy" ')
     assert "PRIVATE KEY" not in _read("deploy/cloud-init.yml")
+
+
+def test_server_entry_point_has_only_three_fixed_commands() -> None:
+    code = _code("scripts/deploy-hook.sh")
+    assert "  backup)" in code and "  logs)" in code
+    assert ".backup /tmp/kanban-backup.db" in code
+    assert "docker compose logs --tail 300" in code
+
+
+def _jobs_lines(workflow: str) -> list[str]:
+    return _code_lines(_read(f".github/workflows/{workflow}"))
+
+
+def test_backup_workflow_encrypts_before_upload_with_a_pinned_official_action() -> None:
+    lines = _jobs_lines("backup.yml")
+    code = "\n".join(lines)
+    assert "permissions: {}" in lines
+    assert "vars.BACKUP_AGE_RECIPIENT" in code
+    assert '"SQLite format 3"' in code, "la copie doit être vérifiée avant chiffrement"
+    assert code.index('age -r "$AGE_RECIPIENT"') < code.index("actions/upload-artifact@")
+    uses = [line.strip() for line in lines if "uses:" in line]
+    assert len(uses) == 1, "une seule action : upload-artifact"
+    assert re.fullmatch(r"- uses: actions/upload-artifact@[0-9a-f]{40}", uses[0])
+
+
+def test_logs_workflow_is_manual_without_permissions_or_action() -> None:
+    lines = _jobs_lines("logs.yml")
+    stripped = [line.strip() for line in lines]
+    assert "workflow_dispatch:" in stripped
+    assert "schedule:" not in stripped and "push:" not in stripped
+    assert "permissions: {}" in lines
+    assert not any("uses:" in line for line in lines)

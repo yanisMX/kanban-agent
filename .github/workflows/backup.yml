@@ -1,0 +1,53 @@
+name: Backup
+
+# Sauvegarde de la base du tableau, chiffrée avant de quitter le job.
+# GitHub conserve l'artefact sans pouvoir le lire : la clé privée age n'est que sur le Mac.
+on:
+  schedule:
+    - cron: "17 3 * * *"   # chaque nuit, 03:17 UTC
+  workflow_dispatch:
+
+# upload-artifact n'utilise pas le jeton du dépôt : aucune permission n'est nécessaire.
+permissions: {}
+
+concurrency:
+  group: backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Copier la base et la chiffrer
+        id: backup
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          AGE_RECIPIENT: ${{ vars.BACKUP_AGE_RECIPIENT }}
+        run: |
+          [ -n "$AGE_RECIPIENT" ] || { echo "variable BACKUP_AGE_RECIPIENT absente" >&2; exit 1; }
+          sudo apt-get install -y -qq age >/dev/null
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          umask 077
+          # La clé bridée n'accepte que « backup », « logs » ou un SHA : rien d'autre ne s'exécute.
+          ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o BatchMode=yes "$HOST" backup > kanban.db
+          # On ne chiffre jamais autre chose qu'une base SQLite (pas un message d'erreur).
+          [ "$(head -c 15 kanban.db)" = "SQLite format 3" ] || { echo "copie invalide" >&2; exit 1; }
+          name="kanban-$(date -u +%Y-%m-%d-%H%M).db.age"
+          age -r "$AGE_RECIPIENT" -o "$name" kanban.db
+          rm -f kanban.db
+          echo "$(stat -c %s "$name") octets chiffrés : $name"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+      # Action officielle de GitHub, épinglée sur le commit de v7.0.2. Elle ne voit qu'un fichier chiffré.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.backup.outputs.name }}
+          path: ${{ steps.backup.outputs.name }}
+          retention-days: 90
+          if-no-files-found: error

@@ -1,0 +1,28 @@
+name: Logs
+
+# Les 300 dernières lignes des conteneurs, à la demande (gh workflow run logs.yml).
+# Visibles par toute personne qui peut lire le dépôt. GitHub ne masque que les secrets de ce
+# job (la clé SSH) : si l'application écrivait un jeton dans ses logs, il apparaîtrait ici.
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  logs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # Aucune action tierce : rien d'autre que ssh ne s'exécute à côté de la clé.
+      - name: Lire les logs du serveur
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          HOST: ${{ secrets.DEPLOY_HOST }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o BatchMode=yes "$HOST" logs
