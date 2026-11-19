@@ -176,6 +176,8 @@ def test_server_deploy_refuses_a_modified_clone_and_pins_the_commit() -> None:
     code = _code("scripts/server-deploy.sh")
     assert "git status --porcelain" in code
     assert "git checkout --quiet --detach" in code
+    # Le point d'entrée hors du clone se met à jour depuis le commit, par renommage atomique.
+    assert 'mv "$HOME/bin/kanban-deploy.new" "$HOME/bin/kanban-deploy"' in code
     # Le verrou est pris par le point d'entrée ; le reprendre ici bloquerait le déploiement.
     assert "flock" not in code
 
