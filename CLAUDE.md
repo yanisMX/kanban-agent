@@ -6,7 +6,8 @@ Kanban agentique : déplacer une carte lance un agent (Claude Agent SDK) qui ré
 
 - **`.env` contient des secrets** : ne jamais l'afficher, le commiter ni le copier ailleurs. Les valeurs de production vivent dans les secrets GitHub du dépôt (le workflow de déploiement en fabrique le `.env` du serveur) : un secret s'écrit sans être affiché, par exemple `openssl rand -hex 32 | gh secret set NOM`. Le jeton `user` du Mac est dans le trousseau macOS (`security find-generic-password -s kanban-token-user -w`).
 - Préciser toujours où se lance une commande : sur le **Mac** (en local), dans **GitHub Actions**, ou sur le **serveur**.
-- Pousser, fusionner, déployer ou supprimer une branche seulement après le oui explicite de l'utilisateur.
+- Pousser, fusionner ou déployer seulement après le oui explicite de l'utilisateur.
+- Une branche fusionnée dans `main`, avec la CI de `main` verte, se supprime aussitôt, en local (`git branch -d`) et sur GitHub, sans redemander. Supprimer une branche non fusionnée demande le oui explicite.
 - `make check` (lint, types, contrats d'import, tests, gitleaks) doit être vert avant tout commit.
 
 ## Usine logicielle
