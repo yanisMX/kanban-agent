@@ -36,6 +36,11 @@ def load_tokens(env: Mapping[str, str]) -> dict[Actor, str]:
             tokens[actor] = value
             if len(value) < _MIN_LENGTH:
                 violations.append(f"{name} fait moins de {_MIN_LENGTH} caractères")
+    agent_token = env.get("AGENT_TOKEN", "")
+    if agent_token:
+        for actor, name in _VARIABLES:
+            if tokens.get(actor) == agent_token:
+                violations.append(f"{name} a la même valeur que AGENT_TOKEN")
     seen: dict[str, list[str]] = {}
     for actor, name in _VARIABLES:
         if actor in tokens:
@@ -52,6 +57,11 @@ def load_tokens(env: Mapping[str, str]) -> dict[Actor, str]:
 
 class BearerGuard:
     def __init__(self, app: ASGIApp, tokens: Mapping[Actor, str]) -> None:
+        empty = [actor for actor, token in tokens.items() if not token]
+        if empty:
+            raise TokenConfigError(
+                "Configuration des jetons refusée : jeton vide pour l'acteur " + ", ".join(empty) + "."
+            ) from None
         self._app = app
         self._tokens = [(actor, token.encode()) for actor, token in tokens.items()]
 

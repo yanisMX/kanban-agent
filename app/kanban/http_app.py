@@ -7,7 +7,9 @@ from pathlib import Path
 from mcp.server.mcpserver import Context
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.applications import Starlette
+from starlette.responses import JSONResponse
 from starlette.routing import Route
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app.kanban.errors import UnknownActor
 from app.kanban.guard import BearerGuard, actor_of, load_tokens
@@ -27,6 +29,21 @@ def _http_actor(ctx: Context) -> str:
     if actor is None:
         raise UnknownActor("Acteur absent de la requête.")
     return actor
+
+
+def _post_only(app: ASGIApp) -> ASGIApp:
+    """Liste blanche : toute requête HTTP autre que POST reçoit 405 sans atteindre l'application."""
+
+    async def wrapper(scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http" and scope["method"] != "POST":
+            response = JSONResponse(
+                {"detail": "Méthode non autorisée."}, status_code=405, headers={"Allow": "POST"}
+            )
+            await response(scope, receive, send)
+            return
+        await app(scope, receive, send)
+
+    return wrapper
 
 
 def create_kanban_app(env: Mapping[str, str]) -> Starlette:
@@ -56,4 +73,6 @@ def create_kanban_app(env: Mapping[str, str]) -> Starlette:
         finally:
             board.close()
 
-    return Starlette(routes=[Route("/mcp", endpoint=BearerGuard(mcp_app, tokens))], lifespan=lifespan)
+    return Starlette(
+        routes=[Route("/mcp", endpoint=BearerGuard(_post_only(mcp_app), tokens))], lifespan=lifespan
+    )

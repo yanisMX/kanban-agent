@@ -5,9 +5,11 @@ Aucune règle métier ici ; rien n'est écrit sur la sortie standard, qui porte 
 
 from __future__ import annotations
 
+import logging
 import os
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, get_args
 
@@ -28,7 +30,20 @@ from app.kanban.model import (
 )
 from app.kanban.sqlite_store import open_board
 
+logger = logging.getLogger(__name__)
 _DEFAULT_DB = Path.home() / ".kanban-agent" / "kanban.db"
+
+
+@contextmanager
+def _tool_errors(tool_name: str) -> Iterator[None]:
+    """Erreur métier → son message ; toute autre exception → message générique, détail en journal."""
+    try:
+        yield
+    except KanbanError as exc:
+        raise ToolError(str(exc)) from exc
+    except Exception:
+        logger.exception("Erreur imprévue dans l'outil %s", tool_name)
+        raise ToolError("Erreur interne du serveur.") from None
 
 
 def _values(literal: Any) -> str:
@@ -63,10 +78,8 @@ def build_server(board: Board, actor_of: Callable[[Context], str]) -> MCPServer:
         annotations=read_only,
     )
     def list_cards(ctx: Context, status: str | None = None, role: str | None = None) -> dict[str, Any]:
-        try:
+        with _tool_errors("list_cards"):
             cards = board.list_cards(actor_of(ctx), status=status, role=role)
-        except KanbanError as exc:
-            raise ToolError(str(exc)) from exc
         return {"cards": [card.model_dump(mode="json") for card in cards]}
 
     @server.tool(
@@ -78,10 +91,8 @@ def build_server(board: Board, actor_of: Callable[[Context], str]) -> MCPServer:
         annotations=read_only,
     )
     def get_card(ctx: Context, id: int) -> dict[str, Any]:
-        try:
+        with _tool_errors("get_card"):
             return board.get_card(actor_of(ctx), id).model_dump(mode="json")
-        except KanbanError as exc:
-            raise ToolError(str(exc)) from exc
 
     @server.tool(
         description=(
@@ -109,10 +120,8 @@ def build_server(board: Board, actor_of: Callable[[Context], str]) -> MCPServer:
             "workflow_override": workflow_override,
             "max_budget_usd": max_budget_usd,
         }
-        try:
+        with _tool_errors("create_card"):
             return board.create_card(actor_of(ctx), data).model_dump(mode="json")
-        except KanbanError as exc:
-            raise ToolError(str(exc)) from exc
 
     @server.tool(
         description=(
@@ -123,10 +132,8 @@ def build_server(board: Board, actor_of: Callable[[Context], str]) -> MCPServer:
         )
     )
     def update_card(ctx: Context, id: int, changes: dict[str, Any]) -> dict[str, Any]:
-        try:
+        with _tool_errors("update_card"):
             return board.update_card(actor_of(ctx), id, changes).model_dump(mode="json")
-        except KanbanError as exc:
-            raise ToolError(str(exc)) from exc
 
     @server.tool(
         description=(
@@ -136,10 +143,8 @@ def build_server(board: Board, actor_of: Callable[[Context], str]) -> MCPServer:
         )
     )
     def move_card(ctx: Context, id: int, status: str) -> dict[str, Any]:
-        try:
+        with _tool_errors("move_card"):
             return board.move_card(actor_of(ctx), id, status).model_dump(mode="json")
-        except KanbanError as exc:
-            raise ToolError(str(exc)) from exc
 
     @server.tool(
         description=(
@@ -149,10 +154,8 @@ def build_server(board: Board, actor_of: Callable[[Context], str]) -> MCPServer:
         )
     )
     def add_comment(ctx: Context, id: int, body: str) -> dict[str, Any]:
-        try:
+        with _tool_errors("add_comment"):
             return board.add_comment(actor_of(ctx), id, body).model_dump(mode="json")
-        except KanbanError as exc:
-            raise ToolError(str(exc)) from exc
 
     return server
 
