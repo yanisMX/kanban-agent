@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Partie serveur du déploiement. Ne se lance pas à la main : ~/bin/kanban-deploy (deploy-hook.sh)
-# l'exécute par stdin, après avoir vérifié que <sha> est un commit de origin/main.
+# Partie serveur du déploiement. Ne se lance pas à la main : /home/deploy/bin/kanban-deploy
+# (scripts/deploy-hook.sh) l'exécute par stdin, verrou pris, .env écrit, et <sha> vérifié
+# comme commit de origin/main.
 set -euo pipefail
 
 sha="$1"
@@ -9,15 +10,15 @@ fail() { echo "deploy : $*" >&2; exit 1; }
 
 cd ~/kanban-agent
 
-# Un seul déploiement à la fois (GitHub Actions et make deploy peuvent se croiser).
-exec 9>"$HOME/.kanban-deploy.lock"
-flock -n 9 || fail "refus, un autre déploiement est en cours"
-
 # La prod doit rester exactement un commit : un clone modifié à la main est refusé.
+# (.env est ignoré par Git : il n'apparaît pas ici.)
 if [ -n "$(git status --porcelain)" ]; then
   git status --short >&2
   fail "refus, modifications locales sur le serveur"
 fi
+
+domain="$(sed -n 's/^DOMAIN=//p' .env)"
+[ -n "$domain" ] || fail "refus, DOMAIN absent du .env"
 
 previous="$(git rev-parse HEAD)"
 echo "deploy : ${previous:0:7} -> $short"
@@ -26,7 +27,6 @@ docker compose up -d --build
 
 # Vérification de bout en bout, par HTTPS (Caddy compris). Pas de retour arrière automatique :
 # la panne peut venir d'ailleurs que du code (Caddy, DNS, certificat).
-domain="$(grep '^DOMAIN=' .env | cut -d= -f2-)"
 for _ in $(seq 1 30); do
   if curl -fsS --max-time 5 "https://$domain/health" >/dev/null 2>&1; then
     echo "deploy : $short en production, /health répond"
@@ -34,6 +34,6 @@ for _ in $(seq 1 30); do
   fi
   sleep 2
 done
-echo "deploy : /health ne répond pas après 60 s." >&2
-echo "deploy : pour revenir en arrière : make deploy REF=$previous" >&2
+echo "deploy : /health ne répond pas après 60 s (${previous:0:7} tournait avant)." >&2
+echo "deploy : pour revenir en arrière, git revert sur main puis push : la CI verte redéploie." >&2
 exit 1

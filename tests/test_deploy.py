@@ -139,7 +139,7 @@ def test_compose_pins_the_project_name() -> None:
     assert "name: agent-hetzner" in _code_lines(_read("docker-compose.yml"))
 
 
-@pytest.mark.parametrize("script", ["deploy.sh", "deploy-hook.sh", "server-deploy.sh"])
+@pytest.mark.parametrize("script", ["deploy-hook.sh", "server-deploy.sh"])
 def test_deploy_scripts_are_strict_and_executable(script: str) -> None:
     path = ROOT / "scripts" / script
     assert path.stat().st_mode & 0o111, f"scripts/{script} n'est pas exécutable"
@@ -150,35 +150,84 @@ def _code(relative: str) -> str:
     return "\n".join(_code_lines(_read(relative)))
 
 
-def test_manual_deploy_keeps_its_two_gates() -> None:
-    # Porte 1 : un commit de main seulement. Porte 2 : CI verte sur ce commit.
-    code = _code("scripts/deploy.sh")
-    assert "git merge-base --is-ancestor" in code
-    assert "gh run list --commit" in code
+def test_there_is_no_manual_deploy_from_a_workstation() -> None:
+    # Décision : la prod ne se modifie que par le pipeline (main + CI verte).
+    assert not (ROOT / "scripts" / "deploy.sh").exists()
+    assert "deploy:" not in _code_lines(_read("Makefile"))
 
 
 def test_server_entry_point_trusts_nothing_it_receives() -> None:
-    # La clé de GitHub Actions n'atteint que ce script : SHA complet et commit de main exigés.
     code = _code("scripts/deploy-hook.sh")
     assert "^[0-9a-f]{40}$" in code
     assert "git merge-base --is-ancestor" in code
+    assert "flock -n" in code
+    assert ':.env.example"' in code, "les noms du .env doivent venir de .env.example"
     assert ':scripts/server-deploy.sh" | bash -s' in code
 
 
-def test_server_deploy_locks_refuses_a_modified_clone_and_pins_the_commit() -> None:
+def test_server_entry_point_never_writes_the_github_token() -> None:
+    code = _code("scripts/deploy-hook.sh")
+    assert "GIT_CONFIG_VALUE_0=" in code
+    assert "credential" not in code
+    assert "$token" not in code.split("auth=", 1)[1].split("\n", 1)[1]
+
+
+def test_server_deploy_refuses_a_modified_clone_and_pins_the_commit() -> None:
     code = _code("scripts/server-deploy.sh")
-    assert "flock -n" in code
     assert "git status --porcelain" in code
     assert "git checkout --quiet --detach" in code
+    # Le verrou est pris par le point d'entrée ; le reprendre ici bloquerait le déploiement.
+    assert "flock" not in code
 
 
-def test_deploy_workflow_runs_after_a_green_ci_on_main_without_permissions() -> None:
-    lines = _code_lines(_read(".github/workflows/deploy.yml"))
-    assert "workflow_run:" in [line.strip() for line in lines]
-    assert "branches: [main]" in [line.strip() for line in lines]
-    assert "permissions: {}" in lines
-    code = "\n".join(lines)
+def _workflow() -> list[str]:
+    return _code_lines(_read(".github/workflows/deploy.yml"))
+
+
+def test_deploy_workflow_runs_only_after_a_green_ci_on_main() -> None:
+    stripped = [line.strip() for line in _workflow()]
+    assert "workflow_run:" in stripped
+    assert "branches: [main]" in stripped
+    code = "\n".join(_workflow())
     assert "github.event.workflow_run.conclusion == 'success'" in code
+    assert "github.event.workflow_run.event == 'push'" in code
     assert "StrictHostKeyChecking=yes" in code
-    # Aucune action tierce ne doit s'exécuter à côté de la clé SSH de production.
+
+
+def test_deploy_workflow_has_read_only_permissions_and_no_third_party_action() -> None:
+    lines = _workflow()
+    block = lines[lines.index("permissions:") + 1]
+    assert block.strip() == "contents: read"
     assert not any(line.strip().startswith(("uses:", "- uses:")) for line in lines)
+
+
+def _env_example_names() -> list[str]:
+    return re.findall(r"^([A-Z][A-Z0-9_]*)=", _read(".env.example"), flags=re.MULTILINE)
+
+
+def test_deploy_workflow_sends_exactly_the_env_example_variables() -> None:
+    names_line = next(line for line in _workflow() if "ENV_NAMES=" in line)
+    sent = names_line.split("ENV_NAMES=", 1)[1].strip().strip('"').split()
+    assert sent == _env_example_names()
+
+
+def _cloud_init_hook() -> str:
+    lines = _read("deploy/cloud-init.yml").splitlines(keepends=True)
+    start = next(i for i, line in enumerate(lines) if line.strip() == "content: |") + 1
+    body: list[str] = []
+    for line in lines[start:]:
+        if line.strip() and not line.startswith("      "):
+            break
+        body.append(line[6:] if line.strip() else line)
+    return "".join(body).rstrip("\n") + "\n"
+
+
+def test_cloud_init_embeds_the_exact_entry_point() -> None:
+    assert _cloud_init_hook() == _read("scripts/deploy-hook.sh")
+
+
+def test_cloud_init_only_authorizes_the_restricted_github_key() -> None:
+    keys = [line for line in _code_lines(_read("deploy/cloud-init.yml")) if "ssh-ed25519" in line]
+    assert len(keys) == 1, "une seule clé autorisée : celle de GitHub Actions"
+    assert keys[0].strip().startswith('- restrict,command="/home/deploy/bin/kanban-deploy" ')
+    assert "PRIVATE KEY" not in _read("deploy/cloud-init.yml")

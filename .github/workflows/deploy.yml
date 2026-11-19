@@ -1,14 +1,15 @@
 name: Deploy
 
-# Après une CI verte sur un push de main, déploie ce commit précis sur le serveur.
+# Seule voie vers la production : après une CI verte sur un push de main, déploie ce commit précis.
 on:
   workflow_run:
     workflows: [CI]
     types: [completed]
     branches: [main]
 
-# Le job n'a besoin d'aucun accès au dépôt : seulement de SSH vers le serveur.
-permissions: {}
+# Le jeton éphémère du job ne sert qu'à une chose : laisser le serveur lire le dépôt.
+permissions:
+  contents: read
 
 # Un déploiement à la fois, sans en annuler un en cours (le serveur a aussi son verrou).
 concurrency:
@@ -21,18 +22,38 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      # Aucune action tierce : rien d'autre que ssh ne s'exécute avec la clé.
+      # Aucune action tierce : rien d'autre que ssh ne s'exécute à côté des secrets.
       - name: Déployer le commit vérifié par la CI
         env:
           SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
           HOST: ${{ secrets.DEPLOY_HOST }}
           SHA: ${{ github.event.workflow_run.head_sha }}
+          REPO_TOKEN: ${{ github.token }}
+          # Le .env du serveur. Même liste que .env.example (vérifié par les tests).
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          AGENT_TOKEN: ${{ secrets.AGENT_TOKEN }}
+          DOMAIN: ${{ vars.DOMAIN }}
+          MAX_TURNS: ${{ vars.MAX_TURNS }}
+          MAX_BUDGET_USD: ${{ vars.MAX_BUDGET_USD }}
+          MODEL: ${{ vars.MODEL }}
+          KANBAN_TOKEN_USER: ${{ secrets.KANBAN_TOKEN_USER }}
+          KANBAN_TOKEN_TRIAGE: ${{ secrets.KANBAN_TOKEN_TRIAGE }}
+          KANBAN_TOKEN_WORKER: ${{ secrets.KANBAN_TOKEN_WORKER }}
+          KANBAN_TOKEN_REVIEWER: ${{ secrets.KANBAN_TOKEN_REVIEWER }}
         run: |
           install -m 700 -d ~/.ssh
           printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
-          # La clé a une commande forcée côté serveur : seul le SHA est transmis.
-          ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes \
-            "$HOST" "$SHA"
+          ENV_NAMES="ANTHROPIC_API_KEY CLAUDE_CODE_OAUTH_TOKEN AGENT_TOKEN DOMAIN MAX_TURNS MAX_BUDGET_USD MODEL KANBAN_TOKEN_USER KANBAN_TOKEN_TRIAGE KANBAN_TOKEN_WORKER KANBAN_TOKEN_REVIEWER"
+          # stdin : le jeton éphémère, puis le .env (seules les variables remplies).
+          {
+            printf '%s\n' "$REPO_TOKEN"
+            for name in $ENV_NAMES; do
+              value="${!name}"
+              if [ -n "$value" ]; then printf '%s=%s\n' "$name" "$value"; fi
+            done
+          } | ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+                -o BatchMode=yes "$HOST" "$SHA"

@@ -1,5 +1,5 @@
 # Une seule source de vérité : les mêmes commandes en local, dans les hooks et en CI.
-.PHONY: check lint test secrets format deploy
+.PHONY: check lint test secrets format
 
 check: lint test
 
@@ -19,7 +19,3 @@ test:
 format:
 	uv run ruff format .
 	uv run ruff check --fix .
-
-# Déploie un commit de main (CI verte) sur le serveur : make deploy [REF=<commit>]
-deploy:
-	./scripts/deploy.sh $(REF)
