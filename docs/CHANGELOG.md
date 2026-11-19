@@ -37,3 +37,11 @@
 - Les six outils sont écrits une fois (`build_server`) pour stdio et HTTP. Nettoyage des exécutions interrompues au démarrage.
 - Déploiement : volume `kanban-data`, `sqlite3` dans l'image, `mcp`/`pydantic` dans `requirements.txt`, README (jetons, rotation, sauvegarde, `claude mcp add`, bloc `.mcp.json`).
 - 365 tests. Reste ouvert : critères 15 et 20 (après déploiement), retirer les jetons de l'environnement de l'agent avant l'étape 3, test du 403 sur Origin, `GET /mcp`, erreurs inattendues hors métier.
+
+## 2026-11-19 : durcissement 3 (avant l'étape 3)
+
+- Jetons : `load_tokens` refuse un `KANBAN_TOKEN_*` égal à `AGENT_TOKEN` ; `BearerGuard` refuse un jeton vide.
+- `agent_options` met les cinq variables de jetons à `""` dans l'environnement de l'agent `/run` ; test que le `Dockerfile` finit par `USER app`.
+- `/mcp` n'accepte que `POST` (405 et `Allow: POST` sinon, après le 401) ; 403 sur `Origin` inconnu désormais testé.
+- Erreur imprévue d'un outil MCP : message générique `Erreur interne du serveur.`, détail et pile dans les journaux (`ERROR`).
+- 415 tests. Reste ouvert (mineur) : test comparant les listes de noms de jetons, épinglage de `claude_agent_sdk` et `mcp`, `HEAD`/`OPTIONS` non testés, isolation réelle de l'agent (étape 3).

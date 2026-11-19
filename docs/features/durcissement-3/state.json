@@ -1,0 +1,37 @@
+{
+  "feature": "durcissement-3",
+  "feature_phase": "done",
+  "final_cycles": 1,
+  "qa_cycles": 1,
+  "integration_cycles": 1,
+  "tickets": {
+    "01": {
+      "phase": "done",
+      "security_boundary": true,
+      "review_cycles": 0,
+      "security_cycles": 0,
+      "attempts": 0
+    },
+    "02": {
+      "phase": "done",
+      "security_boundary": true,
+      "review_cycles": 0,
+      "security_cycles": 0,
+      "attempts": 0
+    },
+    "03": {
+      "phase": "done",
+      "security_boundary": true,
+      "review_cycles": 0,
+      "security_cycles": 0,
+      "attempts": 0
+    },
+    "04": {
+      "phase": "done",
+      "security_boundary": true,
+      "review_cycles": 0,
+      "security_cycles": 0,
+      "attempts": 0
+    }
+  }
+}

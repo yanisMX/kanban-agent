@@ -89,6 +89,16 @@ def effective_budget(requested: float | None) -> float:
     return min(requested, MAX_BUDGET_USD)
 
 
+# Variables de jetons masquées à l'agent. Duplique app/kanban/guard.py (contrat d'import).
+_HIDDEN_TOKEN_VARIABLES = (
+    "AGENT_TOKEN",
+    "KANBAN_TOKEN_USER",
+    "KANBAN_TOKEN_TRIAGE",
+    "KANBAN_TOKEN_WORKER",
+    "KANBAN_TOKEN_REVIEWER",
+)
+
+
 def agent_options(workdir: Path, requested_budget: float | None = None) -> ClaudeAgentOptions:
     return ClaudeAgentOptions(
         cwd=str(workdir),
@@ -99,6 +109,8 @@ def agent_options(workdir: Path, requested_budget: float | None = None) -> Claud
         allowed_tools=["Read", "Write", "Edit", "Glob", "Grep", "Bash"],
         # Ignore tout CLAUDE.md / settings présents sur le serveur : comportement prévisible
         setting_sources=[],
+        # Le SDK fusionne os.environ puis options.env : "" masque la variable.
+        env={name: "" for name in _HIDDEN_TOKEN_VARIABLES},
         system_prompt=(
             "Tu es un agent qui travaille uniquement dans ton dossier courant. "
             "Ne lis ni n'écris jamais en dehors. Réponds en français."
