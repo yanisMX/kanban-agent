@@ -1,6 +1,6 @@
 # 02: L'agent `/run` ne voit aucun jeton, et l'image reste non-root
 
-Status: ready
+Status: in-progress
 Blocked by: None
 Spec stories: 2, 9
 Security boundary: yes
