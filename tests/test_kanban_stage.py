@@ -45,9 +45,8 @@ class FakeClock:
 
 
 def board_with_clock(clock: Callable[[], datetime], database: str | Path = ":memory:") -> Board:
-    opener: Any = open_board
     try:
-        return opener(database, clock=clock)  # type: ignore[no-any-return]
+        return open_board(database, clock=clock)
     except TypeError as error:
         raise AssertionError(f"open_board n'accepte pas d'horloge : {error}") from error
 

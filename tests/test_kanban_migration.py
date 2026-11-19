@@ -337,3 +337,29 @@ def test_the_database_accepts_the_new_run_statuses(tmp_path: Path) -> None:
         raise AssertionError(f"schéma v2 incomplet : {error!r}") from error
     finally:
         connection.close()
+
+
+@pytest.mark.factory_green_ok(reason="comportement existant : migration déjà transactionnelle (M15)")
+def test_a_migration_that_breaks_foreign_keys_is_refused_and_leaves_the_v1_database_intact(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "kanban.db"
+    make_v1_database(path)
+    connection = sqlite3.connect(path)
+    connection.execute("PRAGMA foreign_keys = OFF")
+    connection.execute(
+        "INSERT INTO comments VALUES (99, 404, 'user', 'orpheline', '2026-11-10T09:00:00+00:00')"
+    )
+    connection.commit()
+    connection.close()
+    before = snapshot(path)
+
+    try:
+        open_and_close(path)
+    except sqlite3.IntegrityError:
+        pass
+    else:
+        raise AssertionError("une base v1 avec une ligne orpheline a été migrée")
+
+    assert user_version(path) == 1
+    assert snapshot(path) == before
