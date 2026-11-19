@@ -48,3 +48,13 @@ class CardFailed(KanbanError):
 
 class RunNotRunning(KanbanError):
     """Clôture d'une exécution déjà clôturée ; le message donne son statut actuel."""
+
+
+class ActorNotAllowed(KanbanError):
+    """Issue d'exécution réservée à un autre acteur (seul `triage` déclare une carte prête ou à préciser,
+    seul `worker` la livre) ; le message nomme l'acteur attendu."""
+
+
+class SchemaVersionError(KanbanError):
+    """Base d'une version de schéma plus récente que le code ; le serveur refuse de démarrer et le
+    message donne les deux versions."""

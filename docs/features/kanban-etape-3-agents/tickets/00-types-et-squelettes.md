@@ -1,6 +1,6 @@
 # 00: Types de l'orchestrateur et squelettes des modules
 
-Status: ready
+Status: done
 Blocked by: None
 Spec stories: 29, 38
 Security boundary: no

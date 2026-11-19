@@ -293,9 +293,8 @@ Aucun champ de chemin (critère 15). La revalidation se fait par `model_validate
 ### `app/orchestrator/profiles.py` (ticket 00)
 
 ```python
-@dataclass(frozen=True)
-class AgentProfile:
-    kind: Literal["triage", "work"]
+class AgentProfile(TypedDict):          # toutes les clés ReadOnly[...] (typing_extensions)
+    kind: Stage
     actor: Actor                        # "triage" ou "worker"
     model: str
     tools: tuple[str, ...]
@@ -305,7 +304,7 @@ class AgentProfile:
     card_budget_applies: bool           # le budget de la carte peut le baisser
     result_model: type[BaseModel]
 
-PROFILES: Mapping[Literal["triage", "work"], AgentProfile]
+PROFILES: Mapping[Stage, AgentProfile]  # littéral de dictionnaire, accès par clé : profile["max_turns"]
 # triage : claude-haiku-5-5, (), 60 s, 3 tours, 0,05 $, budget de carte ignoré, TriageResult
 # work   : claude-sonnet-5-5, ("Read","Write","Edit","Glob","Grep","WebSearch","WebFetch"),
 #          600 s, 20 tours, 0,50 $, budget de carte appliqué, ReportResult
@@ -367,7 +366,7 @@ class Orchestrator:
     async def shutdown(self) -> None          # annule les tâches sans rien écrire ; le nettoyage du prochain démarrage les clôt
 ```
 
-`profiles` est injectable pour que les tests donnent une durée maximale courte (par exemple 0,05 s) au faux runner bloquant.
+`profiles` (`Mapping[Stage, AgentProfile]`) est injectable pour que les tests donnent une durée maximale courte (par exemple 0,05 s) au faux runner bloquant : `{**PROFILES["work"], "max_run_seconds": 0.05}`.
 
 Un passage (`reconcile_once`) :
 1. `view = board.schedule("worker", since=minuit UTC de clock())`.
@@ -503,6 +502,8 @@ def create_app(env: Mapping[str, str] | None = None, *,
 Fichiers que le développeur peut créer comme squelettes à l'étape « tests ». Les modules de types (`ports.py`, `results.py`, `profiles.py`, ajouts de `model.py` et `errors.py`) portent des champs et des constantes, refusés dans un squelette : ils sont écrits pour de bon au ticket 00 (`Kind: prep`), comme à l'étape 1. Les fichiers Markdown des prompts et `no_images.lua` ne sont pas des sources Python : ils sont écrits à l'étape « code » des tickets 03 et 06.
 
 ```factory-skeleton
+app/kanban/model.py
+app/kanban/errors.py
 app/orchestrator/__init__.py
 app/orchestrator/ports.py
 app/orchestrator/results.py
@@ -639,6 +640,14 @@ Contrats import-linter ajoutés :
 Tests : `tests/test_prompts.py` vérifie qu'un workflow existe pour chaque valeur de `TaskType` (critère 11, échec de `make check` sinon) ; `tests/test_deploy.py` vérifie que `ENV_NAMES` de `deploy.yml` et `.env.example` concordent et que les versions de pandoc et Typst concordent entre CI et `Dockerfile`.
 
 ## Changements d'architecture
+
+Ticket 00 (prep) :
+- `AgentProfile` est un `TypedDict` aux clés `ReadOnly` (`typing_extensions`, déjà installé avec Pydantic) au lieu d'une classe de données gelée : le garde-fou du ticket de préparation refuse toute constante de module qui contient un appel, donc `PROFILES` ne peut pas être construit par `AgentProfile(...)` ; un littéral de dictionnaire passe et mypy le vérifie contre le `TypedDict`. Conséquence : accès par clé (`profile["actor"]`), copie modifiée par `{**profile, ...}`.
+- `Stage` (`model.py`) sert de type de phase partout où l'architecture écrivait `Literal["triage", "work"]` : `AgentRequest.kind`, `AgentProfile.kind`, clés de `PROFILES` et du paramètre `profiles` de l'orchestrateur (`Mapping[Stage, AgentProfile]`, la variance des clés de `Mapping` refusant `Mapping[str, ...]`), `Prompts.system_prompt(kind=...)`.
+- `Orchestrator.__init__(..., clock: Clock | None = None)` : `None` vaut `datetime.now(UTC)`, comme pour `Board`.
+- `app/kanban/model.py` et `app/kanban/errors.py` ajoutés au bloc `factory-skeleton` : le garde-fou du ticket de préparation n'accepte que les fichiers déclarés.
+- `TriageResult` n'a pas encore le validateur « `needs_info` → 1 à 5 questions, `ready` → aucune » : c'est une règle, posée au ticket 03 avec ses tests. `output_schema` et `load_limits` sont des squelettes.
+- Effet visible du ticket 00 : les cartes renvoyées par les outils MCP portent une clé `stage`, `null` tant que le ticket 01 ne la pose pas (ajout seul : aucune clé existante ne change). Les exécutions, absentes des outils MCP, gagnent `budget_usd`, `cost_estimated`, `cancel_requested` à leurs valeurs par défaut.
 
 ## Questions tranchées
 

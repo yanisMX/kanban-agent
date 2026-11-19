@@ -15,10 +15,21 @@ Actor: TypeAlias = Literal["user", "triage", "worker", "reviewer"]
 Role: TypeAlias = Literal["report"]
 Status: TypeAlias = Literal["todo", "in_progress", "needs_info", "in_review", "done"]
 FailureReason: TypeAlias = Literal[
-    "error", "budget_exceeded", "max_turns", "too_many_rejections", "interrupted"
+    "error", "budget_exceeded", "max_turns", "timeout", "too_many_rejections", "interrupted"
 ]
 RunKind: TypeAlias = Literal["triage", "work", "review"]
-RunStatus: TypeAlias = Literal["running", "success", "failed", "budget_exceeded", "max_turns"]
+RunStatus: TypeAlias = Literal[
+    "running",
+    "success",
+    "failed",
+    "budget_exceeded",
+    "max_turns",
+    "timeout",
+    "cancelled",
+    "rate_limited",
+]
+Stage: TypeAlias = Literal["triage", "work"]
+RunOutcome: TypeAlias = Literal["ready", "needs_info", "delivered"]
 TaskType: TypeAlias = Literal["create_report", "benchmark", "market_study", "case_study"]
 Depth: TypeAlias = Literal["summary", "in_depth"]
 OutputFormat: TypeAlias = Literal["md", "pdf", "docx"]
@@ -53,8 +64,9 @@ class NewCard(BaseModel):
 class CardDraft(BaseModel):
     """Carte prête à insérer : tous les champs de `Card` sauf `id`.
 
-    Invariant : `failed` est vrai si et seulement si `failure_reason` n'est pas `None`.
-    Horodatages UTC avec fuseau.
+    Invariants : `failed` est vrai si et seulement si `failure_reason` n'est pas `None` ;
+    `stage` (la phase : tri ou réalisation) n'est pas `None` si et seulement si
+    `status == "in_progress"`. Horodatages UTC avec fuseau.
     """
 
     role: Role
@@ -69,6 +81,7 @@ class CardDraft(BaseModel):
     params: ReportParams
     created_at: datetime
     updated_at: datetime
+    stage: Stage | None = None
 
 
 class Card(CardDraft):
@@ -99,6 +112,10 @@ class Run(BaseModel):
     `cost_usd`, `duration_ms` et `ended_at` sont renseignés dès que `status != "running"`.
     `started_at` vaut `None` si la date enregistrée est illisible ; une exécution ouverte par le
     serveur a toujours une date.
+
+    `budget_usd` est le budget accordé à l'ouverture, qui sert de coût au pire cas ;
+    `cost_estimated` est vrai si `cost_usd` est ce pire cas et non le coût réel ;
+    `cancel_requested` est posé par l'annulation, dans la transaction du déplacement.
     """
 
     id: int
@@ -110,3 +127,21 @@ class Run(BaseModel):
     session_id: str | None
     started_at: datetime | None
     ended_at: datetime | None
+    budget_usd: float | None = None
+    cost_estimated: bool = False
+    cancel_requested: bool = False
+
+
+class Schedule(BaseModel):
+    """Vue de la file, lue en une transaction par l'orchestrateur.
+
+    `next_card` : carte `in_progress` de plus petit `id`, hors Échec, sans exécution `running`.
+    `cancelling` : exécutions `running` dont l'annulation est demandée. `running` : toutes les
+    exécutions `running`. `spent_usd` : coûts des exécutions closes commencées depuis `since`, plus le
+    budget des exécutions `running` commencées depuis `since`.
+    """
+
+    next_card: Card | None
+    cancelling: list[Run]
+    running: list[Run]
+    spent_usd: float
