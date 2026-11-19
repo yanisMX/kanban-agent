@@ -139,16 +139,46 @@ def test_compose_pins_the_project_name() -> None:
     assert "name: agent-hetzner" in _code_lines(_read("docker-compose.yml"))
 
 
-def test_deploy_script_is_strict_and_executable() -> None:
-    path = ROOT / "scripts" / "deploy.sh"
-    text = _read("scripts/deploy.sh")
-    assert path.stat().st_mode & 0o111, "scripts/deploy.sh n'est pas exécutable"
-    assert "set -euo pipefail" in _code_lines(text)
+@pytest.mark.parametrize("script", ["deploy.sh", "deploy-hook.sh", "server-deploy.sh"])
+def test_deploy_scripts_are_strict_and_executable(script: str) -> None:
+    path = ROOT / "scripts" / script
+    assert path.stat().st_mode & 0o111, f"scripts/{script} n'est pas exécutable"
+    assert "set -euo pipefail" in _code_lines(_read(f"scripts/{script}"))
 
 
-def test_deploy_script_keeps_its_two_gates() -> None:
+def _code(relative: str) -> str:
+    return "\n".join(_code_lines(_read(relative)))
+
+
+def test_manual_deploy_keeps_its_two_gates() -> None:
     # Porte 1 : un commit de main seulement. Porte 2 : CI verte sur ce commit.
-    code = "\n".join(_code_lines(_read("scripts/deploy.sh")))
+    code = _code("scripts/deploy.sh")
     assert "git merge-base --is-ancestor" in code
     assert "gh run list --commit" in code
+
+
+def test_server_entry_point_trusts_nothing_it_receives() -> None:
+    # La clé de GitHub Actions n'atteint que ce script : SHA complet et commit de main exigés.
+    code = _code("scripts/deploy-hook.sh")
+    assert "^[0-9a-f]{40}$" in code
+    assert "git merge-base --is-ancestor" in code
+    assert ':scripts/server-deploy.sh" | bash -s' in code
+
+
+def test_server_deploy_locks_refuses_a_modified_clone_and_pins_the_commit() -> None:
+    code = _code("scripts/server-deploy.sh")
+    assert "flock -n" in code
+    assert "git status --porcelain" in code
     assert "git checkout --quiet --detach" in code
+
+
+def test_deploy_workflow_runs_after_a_green_ci_on_main_without_permissions() -> None:
+    lines = _code_lines(_read(".github/workflows/deploy.yml"))
+    assert "workflow_run:" in [line.strip() for line in lines]
+    assert "branches: [main]" in [line.strip() for line in lines]
+    assert "permissions: {}" in lines
+    code = "\n".join(lines)
+    assert "github.event.workflow_run.conclusion == 'success'" in code
+    assert "StrictHostKeyChecking=yes" in code
+    # Aucune action tierce ne doit s'exécuter à côté de la clé SSH de production.
+    assert not any(line.strip().startswith(("uses:", "- uses:")) for line in lines)

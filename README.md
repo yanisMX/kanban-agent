@@ -504,6 +504,35 @@ git clone git@github.com:toi/kanban-agent.git ~/kanban-agent
 Le projet Compose porte un nom fixe (`name: agent-hetzner` dans `docker-compose.yml`) : les volumes
 (`agent-hetzner_kanban-data`, certificats…) ne dépendent donc pas du nom du dossier.
 
+#### Déploiement automatique (GitHub Actions)
+
+Après chaque CI verte sur un push de `main`, `.github/workflows/deploy.yml` se connecte au serveur
+et déploie **ce commit précis**. L'utilisateur `deploy` est dans le groupe `docker`, ce qui équivaut
+à root : la clé confiée à GitHub est donc bridée par une **commande forcée**. Elle ne peut lancer que
+`~/bin/kanban-deploy`, qui exige un SHA complet de `origin/main`. Pas de shell, pas de tunnel.
+
+```bash
+# Serveur : le point d'entrée du déploiement (à refaire seulement si scripts/deploy-hook.sh change)
+mkdir -p ~/bin
+git -C ~/kanban-agent fetch -q origin
+git -C ~/kanban-agent show origin/main:scripts/deploy-hook.sh > ~/bin/kanban-deploy
+chmod 755 ~/bin/kanban-deploy
+```
+
+```bash
+# Laptop : une clé dédiée à GitHub Actions, bridée côté serveur, puis les 3 secrets du dépôt
+ssh-keygen -q -t ed25519 -f /tmp/gha_deploy -N "" -C "github-actions-deploy"
+echo "restrict,command=\"/home/deploy/bin/kanban-deploy\" $(cat /tmp/gha_deploy.pub)" \
+  | ssh agent 'cat >> ~/.ssh/authorized_keys'
+gh secret set DEPLOY_SSH_KEY < /tmp/gha_deploy
+ssh-keygen -F IP_DU_SERVEUR | grep -v '^#' | gh secret set DEPLOY_KNOWN_HOSTS
+echo "deploy@IP_DU_SERVEUR" | gh secret set DEPLOY_HOST
+rm /tmp/gha_deploy /tmp/gha_deploy.pub     # la clé privée ne vit plus que chez GitHub
+```
+
+`DEPLOY_KNOWN_HOSTS` fige l'empreinte du serveur : si une machine se fait passer pour lui, la
+connexion est refusée au lieu de lui livrer la clé.
+
 ---
 
 ### Étape 7 — Configurer et lancer
@@ -553,7 +582,7 @@ curl https://203-0-113-42.sslip.io/run \
 |---|---|
 | Voir les logs | `docker compose logs -f agent` |
 | État des conteneurs | `docker compose ps` |
-| Redéployer après une modif | sur le laptop : `make deploy` (commit de `main`, CI verte) |
+| Redéployer après une modif | automatique après une CI verte sur `main` ; à la main : `make deploy` sur le laptop |
 | Revenir à une version | sur le laptop : `make deploy REF=<commit>` |
 | Arrêter | `docker compose down` |
 | Voir les fichiers d'une tâche | `docker compose exec agent ls /work/<job_id>` |
@@ -581,7 +610,7 @@ Les volumes (`/work`, sessions, base du tableau, certificats) survivent à `down
 
 ### Pour aller plus loin
 
-1. Déploiement automatique : une GitHub Action qui lance `make deploy` après une CI verte sur `main`.
+1. Approbation avant la prod : un *environment* GitHub avec relecteur obligatoire sur le job de déploiement.
 2. Streaming : renvoyer les messages de l'agent au fil de l'eau (Server-Sent Events / WebSocket).
 3. Un conteneur **par tâche** (modèle éphémère) pour une isolation totale.
 4. Persister les sessions avec un `SessionStore` pour reprendre une conversation.

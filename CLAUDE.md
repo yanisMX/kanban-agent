@@ -16,7 +16,7 @@ Les fonctionnalités se construisent avec l'usine `agentic-factory` (`/factory-r
 ## Production
 
 - Serveur Hetzner, alias `ssh agent` (utilisateur `deploy`), projet dans `~/kanban-agent`, derrière Caddy (HTTPS automatique). Le nom de domaine public est la variable `DOMAIN` du `.env` du serveur.
-- `~/kanban-agent` est un **clone Git** du dépôt (clé de déploiement en lecture seule), en HEAD détaché sur le commit déployé. Déployer avec `make deploy` sur le Mac (commit de `origin/main`, CI verte, puis vérification de `/health`) ; revenir en arrière avec `make deploy REF=<commit>`. Ne jamais modifier le clone à la main ni y copier de fichiers avec `scp` : le script refuse un clone modifié.
+- `~/kanban-agent` est un **clone Git** du dépôt (clé de déploiement en lecture seule), en HEAD détaché sur le commit déployé. Chaque CI verte sur `main` déploie automatiquement (`.github/workflows/deploy.yml`) : fusionner dans `main`, c'est déployer. À la main : `make deploy` sur le Mac ; revenir en arrière : `make deploy REF=<commit>`. Les deux passent par `~/bin/kanban-deploy` (`scripts/deploy-hook.sh`), seule commande permise à la clé SSH de GitHub Actions. Ne jamais modifier le clone à la main ni y copier de fichiers avec `scp` : le script refuse un clone modifié.
 - Le projet Compose s'appelle `agent-hetzner` (`name:` dans `docker-compose.yml`) : ses volumes `agent-hetzner_*` ne dépendent pas du nom du dossier. Ne pas retirer ce `name:`.
 - La base du Kanban vit dans le volume `kanban-data` : ne jamais lancer `docker compose down -v`, qui le supprime. Sauvegarde : `sqlite3 /data/kanban.db ".backup <copie>"`.
 

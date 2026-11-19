@@ -1,0 +1,38 @@
+name: Deploy
+
+# Après une CI verte sur un push de main, déploie ce commit précis sur le serveur.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+# Le job n'a besoin d'aucun accès au dépôt : seulement de SSH vers le serveur.
+permissions: {}
+
+# Un déploiement à la fois, sans en annuler un en cours (le serveur a aussi son verrou).
+concurrency:
+  group: production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      # Aucune action tierce : rien d'autre que ssh ne s'exécute avec la clé.
+      - name: Déployer le commit vérifié par la CI
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          # La clé a une commande forcée côté serveur : seul le SHA est transmis.
+          ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes \
+            "$HOST" "$SHA"
