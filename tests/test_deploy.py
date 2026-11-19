@@ -132,3 +132,23 @@ def test_env_example_documents_token_generation_in_a_comment() -> None:
     comments = [line for line in _read(".env.example").splitlines() if line.lstrip().startswith("#")]
     assert any("openssl rand -hex 32" in line for line in comments)
     assert any("KANBAN_TOKEN" in line for line in comments), "commentaire sans lien aux jetons"
+
+
+def test_compose_pins_the_project_name() -> None:
+    # Les volumes de production s'appellent agent-hetzner_* : le nom ne doit pas suivre le dossier.
+    assert "name: agent-hetzner" in _code_lines(_read("docker-compose.yml"))
+
+
+def test_deploy_script_is_strict_and_executable() -> None:
+    path = ROOT / "scripts" / "deploy.sh"
+    text = _read("scripts/deploy.sh")
+    assert path.stat().st_mode & 0o111, "scripts/deploy.sh n'est pas exécutable"
+    assert "set -euo pipefail" in _code_lines(text)
+
+
+def test_deploy_script_keeps_its_two_gates() -> None:
+    # Porte 1 : un commit de main seulement. Porte 2 : CI verte sur ce commit.
+    code = "\n".join(_code_lines(_read("scripts/deploy.sh")))
+    assert "git merge-base --is-ancestor" in code
+    assert "gh run list --commit" in code
+    assert "git checkout --quiet --detach" in code
