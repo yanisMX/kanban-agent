@@ -1,0 +1,33 @@
+{
+  "feature": "durcissement-3",
+  "tickets": {
+    "01": {
+      "phase": "code",
+      "security_boundary": true,
+      "review_cycles": 0,
+      "security_cycles": 0,
+      "attempts": 0
+    },
+    "02": {
+      "phase": "ready",
+      "security_boundary": true,
+      "review_cycles": 0,
+      "security_cycles": 0,
+      "attempts": 0
+    },
+    "03": {
+      "phase": "ready",
+      "security_boundary": true,
+      "review_cycles": 0,
+      "security_cycles": 0,
+      "attempts": 0
+    },
+    "04": {
+      "phase": "ready",
+      "security_boundary": true,
+      "review_cycles": 0,
+      "security_cycles": 0,
+      "attempts": 0
+    }
+  }
+}

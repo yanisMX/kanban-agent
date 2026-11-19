@@ -1,6 +1,6 @@
 # 01: Les jetons du tableau sont distincts du jeton de l'API, et le gardien refuse un jeton vide
 
-Status: ready
+Status: in-progress
 Blocked by: None
 Spec stories: 1, 7
 Security boundary: yes
