@@ -1,6 +1,6 @@
 # 01: Schéma v2, migration et phase d'une carte « En cours »
 
-Status: ready
+Status: in-progress
 Blocked by: 00
 Spec stories: 5, 6, 7, 13, 56
 Security boundary: yes
