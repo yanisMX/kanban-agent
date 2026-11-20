@@ -1,6 +1,6 @@
 # 10: README de l'orchestrateur, des agents et des garde-fous
 
-Status: ready
+Status: done
 Blocked by: 09
 Spec stories: 58
 Security boundary: no
