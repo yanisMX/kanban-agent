@@ -649,6 +649,12 @@ Ticket 00 (prep) :
 - `TriageResult` n'a pas encore le validateur « `needs_info` → 1 à 5 questions, `ready` → aucune » : c'est une règle, posée au ticket 03 avec ses tests. `output_schema` et `load_limits` sont des squelettes.
 - Effet visible du ticket 00 : les cartes renvoyées par les outils MCP portent une clé `stage`, `null` tant que le ticket 01 ne la pose pas (ajout seul : aucune clé existante ne change). Les exécutions, absentes des outils MCP, gagnent `budget_usd`, `cost_estimated`, `cancel_requested` à leurs valeurs par défaut.
 
+Ticket 05 (`reconciler`, `card_files`) :
+- La concurrence est vérifiée avant `Board.schedule` (et non à l'étape 4) : une tâche en vol suffit à ne pas interroger le tableau. Elle compte les tâches de l'orchestrateur, pas `Schedule.running` ; une exécution orpheline ne bloque donc pas la file (à traiter au ticket 06 avec les annulations).
+- Un coût `nan`, `inf` ou non convertible (entier géant) est enregistré comme le budget accordé, marqué estimé, comme un coût inconnu.
+- `LocalCardFiles.listing` et `deliverable` ne créent pas le dossier de la carte (dossier absent : liste vide, `None`) ; seuls `workdir` et `deliver` le créent.
+- Une erreur disque (`OSError`) à la liste des fichiers du commentaire d'échec est journalisée et le commentaire écrit « Fichiers : illisibles ».
+
 Ticket 01 (`sqlite_store`) :
 - La migration lit `user_version` une seconde fois sous `BEGIN IMMEDIATE` et choisit la branche sur cette valeur, non sur la présence de tables : si un autre processus a déjà migré, elle annule et rend la main ; `user_version = 1` donne la migration v1 → v2, `user_version = 0` donne le schéma v2 direct. Cela couvre deux processus qui ouvrent la même base en même temps.
 - `SchemaVersionError` couvre aussi une base en `user_version = 0` qui contient déjà des tables (ce n'est pas une base du Kanban) : refus net, sans migration, au lieu d'une `OperationalError` obscure. Le mode WAL peut déjà avoir été posé sur le fichier avant ce refus ; aucune table n'est modifiée.

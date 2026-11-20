@@ -68,8 +68,8 @@ class Orchestrator:
         return sum(1 for task in self._tasks if not task.done())
 
     async def reconcile_once(self) -> None:
-        """Un passage : annulations, pause, concurrence, plafond, puis au plus un lancement en tâche de
-        fond. Ne lève pas sur un refus du tableau."""
+        """Un passage : concurrence, puis au plus un lancement en tâche de fond. Ne lève pas sur un
+        refus du tableau. Annulations, pause et plafond journalier viennent au ticket 06."""
         if self._in_flight() >= self._limits.max_concurrent_runs:
             return
         view = self._board.schedule("worker", since=_midnight(self._clock()))
@@ -153,7 +153,9 @@ class Orchestrator:
                 questions = "\n".join(f"{n}. {text}" for n, text in enumerate(result.questions, 1))
                 self._close(run, card, actor, budget, "success", outcome, "", "needs_info", questions)
             return
-        assert isinstance(result, ReportResult)
+        if not isinstance(result, ReportResult):
+            self._close(run, card, actor, budget, "failed", outcome, _INVALID_CAUSE)
+            return
         try:
             await self._files.deliver(card.id, card.params.output_format)
         except Exception as error:
@@ -187,7 +189,11 @@ class Orchestrator:
                 and 0 <= turns <= _MAX_TURNS_SHOWN
                 else "inconnus"
             )
-            names = ", ".join(self._files.listing(card.id)) or "aucun"
+            try:
+                names = ", ".join(self._files.listing(card.id)) or "aucun"
+            except OSError:
+                logger.exception("Liste des fichiers illisible pour la carte %s.", card.id)
+                names = "illisibles"
             comment = (
                 f"Échec ({reason}) : {cause}. Tours : {shown}. "
                 f"Coût : {cost:.2f} ${' (estimé)' if estimated else ''}. Fichiers : {names}."
@@ -218,7 +224,7 @@ class Orchestrator:
         try:
             value = float(raw)
         except (OverflowError, TypeError, ValueError):
-            return _MAX_COST, False
+            return budget, True
         if math.isnan(value) or math.isinf(value):
             return budget, True
         return min(max(value, 0.0), _MAX_COST), False

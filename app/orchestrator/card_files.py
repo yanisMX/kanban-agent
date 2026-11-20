@@ -36,7 +36,9 @@ class LocalCardFiles:
         return folder
 
     def listing(self, card_id: int) -> list[str]:
-        folder = self.workdir(card_id)
+        folder = self._root / str(int(card_id))
+        if not folder.is_dir():
+            return []
         names: list[str] = []
         for current, _dirs, files in os.walk(folder):
             for name in files:
@@ -64,7 +66,9 @@ class LocalCardFiles:
         await self._convert(folder, fmt, timeout=self._convert_timeout)
 
     def deliverable(self, card_id: int, fmt: OutputFormat) -> Path | None:
-        folder = self.workdir(card_id)
+        folder = self._root / str(int(card_id))
+        if not folder.is_dir():
+            return None
         path = folder / f"rapport.{fmt}"
         if path.is_symlink() or not path.is_file():
             return None
