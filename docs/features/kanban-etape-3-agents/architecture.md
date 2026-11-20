@@ -678,6 +678,12 @@ Ticket 08 (`server`, `http_app`, `deliverable_http`) :
 - `deliverable_app` répond 401 à tout acteur autre que `user` (jeton valide d'un ancien acteur compris), tant que le gardien charge encore les quatre jetons (ticket 09) ; 405 `Allow: GET` ensuite.
 - Le lifespan lance `orchestrator.run_forever()` après le nettoyage du tableau ; à l'arrêt, boucle annulée puis `shutdown()` avant la fermeture du tableau. L'ancienne API reste montée en dernier (`Mount("/")`, import local) jusqu'au ticket 09.
 
+Ticket 09 (`guard`, `server`, `pyproject.toml`, déploiement) :
+- `app/main.py` et `app/static/index.html` supprimés ; `app.server` ne monte plus que `/health`, `/mcp` et la route du livrable (toute autre route : 404).
+- `guard._VARIABLES` ne contient que `KANBAN_TOKEN_USER` ; les contrôles d'unicité entre jetons et de différence avec `AGENT_TOKEN` disparaissent avec les jetons concernés.
+- `.env.example` et `deploy.yml` (`env:` et `ENV_NAMES`) : `DAILY_BUDGET_USD=3` ajouté ; `AGENT_TOKEN`, `MODEL`, `KANBAN_TOKEN_TRIAGE/_WORKER/_REVIEWER` retirés. `deploy/cloud-init.yml` inchangé (il n'embarque que le point d'entrée, qui lit `.env.example`).
+- Contrats import-linter : les trois contrats qui citaient `app.main` sont retirés (et `app.main` des listes interdites) ; ajoutés : noyau de l'orchestrateur pur, seul l'adaptateur SDK importe le SDK, le tableau ignore l'orchestrateur ; la racine de composition est au sommet pour `app.kanban` et `app.orchestrator`.
+
 ## Questions tranchées
 
 Réponses de l'utilisateur et recommandations retenues (2026-11-19) :

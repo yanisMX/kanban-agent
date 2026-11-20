@@ -10,7 +10,7 @@ from pathlib import Path
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import JSONResponse
-from starlette.routing import Mount, Route
+from starlette.routing import Route
 
 from app.kanban.guard import BearerGuard, load_tokens
 from app.kanban.http_app import create_kanban_app
@@ -22,9 +22,16 @@ from app.orchestrator.prompts import load_prompts
 from app.orchestrator.reconciler import Orchestrator
 from app.orchestrator.sdk_runner import SdkRunner
 
+_ALL_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]
+
 
 async def _health(_request: Request) -> JSONResponse:
     return JSONResponse({"ok": True})
+
+
+async def _not_found(_request: Request) -> JSONResponse:
+    # Dernière route : pas de redirection de barre oblique, aucune autre route n'existe.
+    return JSONResponse({"detail": "Introuvable."}, status_code=404)
 
 
 def create_app(
@@ -39,7 +46,6 @@ def create_app(
     limits = load_limits(values)
     prompts = load_prompts()
     kanban = create_kanban_app(values, clock=clock)
-    from app.main import app as api  # retiré au ticket 09 ; import local, sans effet à l'import
 
     board = kanban.state.board
     work_root = Path(values.get("WORK_ROOT") or "/work")
@@ -73,7 +79,7 @@ def create_app(
                 "/cards/{card_id:int}/deliverable",
                 endpoint=BearerGuard(deliverable_app(board, files), tokens),
             ),
-            Mount("/", app=api),  # ancienne API, jusqu'au ticket 09
+            Route("/{path:path}", endpoint=_not_found, methods=_ALL_METHODS),
         ],
         lifespan=lifespan,
     )
