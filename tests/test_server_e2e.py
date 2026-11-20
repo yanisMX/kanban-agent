@@ -17,7 +17,7 @@ from app.kanban.sqlite_store import open_board
 from app.server import create_app
 
 PUBLIC_HOST = "2-29-182-174.sslip.io"
-WORKER_TOKEN = "w" * 16 + "-worker-token-" + "3" * 16
+USER_TOKEN = "u" * 16 + "-user-token-" + "1" * 16
 PARAMS = {
     "task_type": "benchmark",
     "subject": "Hébergeurs VPS européens",
@@ -36,7 +36,7 @@ def free_port() -> int:
 
 async def comment_through_the_client(port: int, card_id: int) -> str:
     http_client = httpx2.AsyncClient(
-        headers={"Authorization": f"Bearer {WORKER_TOKEN}", "Host": PUBLIC_HOST}
+        headers={"Authorization": f"Bearer {USER_TOKEN}", "Host": PUBLIC_HOST}
     )
     async with http_client:
         async with streamable_http_client(
@@ -52,7 +52,10 @@ async def comment_through_the_client(port: int, card_id: int) -> str:
     return str(data["author"])
 
 
-def test_worker_comment_is_signed_worker_through_a_real_server(
+@pytest.mark.factory_green_ok(
+    reason="adapté au jeton user seul : la règle vérifiée existe déjà dans le code actuel"
+)
+def test_user_comment_is_signed_user_through_a_real_server(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("AGENT_TOKEN", "jeton-api-de-test")
@@ -63,9 +66,9 @@ def test_worker_comment_is_signed_worker_through_a_real_server(
     )
     board.close()
     env = {
-        "KANBAN_TOKEN_USER": "u" * 16 + "-user-token-" + "1" * 16,
+        "KANBAN_TOKEN_USER": USER_TOKEN,
         "KANBAN_TOKEN_TRIAGE": "t" * 16 + "-triage-token-" + "2" * 16,
-        "KANBAN_TOKEN_WORKER": WORKER_TOKEN,
+        "KANBAN_TOKEN_WORKER": "w" * 16 + "-worker-token-" + "3" * 16,
         "KANBAN_TOKEN_REVIEWER": "r" * 16 + "-reviewer-token-" + "4" * 16,
         "KANBAN_DB": str(db),
         "DOMAIN": PUBLIC_HOST,
@@ -85,8 +88,8 @@ def test_worker_comment_is_signed_worker_through_a_real_server(
     finally:
         server.should_exit = True
         thread.join(timeout=15)
-    assert author == "worker"
+    assert author == "user"
     board = open_board(db)
     comments = board.get_card("user", card.id).comments
     board.close()
-    assert [(c.author, c.body) for c in comments] == [("worker", "Fait de bout en bout")]
+    assert [(c.author, c.body) for c in comments] == [("user", "Fait de bout en bout")]

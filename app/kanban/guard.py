@@ -11,12 +11,7 @@ from app.kanban.model import Actor
 
 _ACTOR_KEY = "kanban.actor"
 _MIN_LENGTH = 32
-_VARIABLES: tuple[tuple[Actor, str], ...] = (
-    ("user", "KANBAN_TOKEN_USER"),
-    ("triage", "KANBAN_TOKEN_TRIAGE"),
-    ("worker", "KANBAN_TOKEN_WORKER"),
-    ("reviewer", "KANBAN_TOKEN_REVIEWER"),
-)
+_VARIABLES: tuple[tuple[Actor, str], ...] = (("user", "KANBAN_TOKEN_USER"),)
 _REFUSAL_BODY = json.dumps({"detail": "Jeton manquant ou invalide."}).encode()
 
 
@@ -25,7 +20,7 @@ class TokenConfigError(Exception):
 
 
 def load_tokens(env: Mapping[str, str]) -> dict[Actor, str]:
-    """Lit et valide les quatre jetons KANBAN_TOKEN_* ; renvoie {acteur: jeton}."""
+    """Lit et valide KANBAN_TOKEN_USER, le seul jeton ; renvoie {acteur: jeton}."""
     violations: list[str] = []
     tokens: dict[Actor, str] = {}
     for actor, name in _VARIABLES:
@@ -36,18 +31,6 @@ def load_tokens(env: Mapping[str, str]) -> dict[Actor, str]:
             tokens[actor] = value
             if len(value) < _MIN_LENGTH:
                 violations.append(f"{name} fait moins de {_MIN_LENGTH} caractères")
-    agent_token = env.get("AGENT_TOKEN", "")
-    if agent_token:
-        for actor, name in _VARIABLES:
-            if tokens.get(actor) == agent_token:
-                violations.append(f"{name} a la même valeur que AGENT_TOKEN")
-    seen: dict[str, list[str]] = {}
-    for actor, name in _VARIABLES:
-        if actor in tokens:
-            seen.setdefault(tokens[actor], []).append(name)
-    for names in seen.values():
-        if len(names) > 1:
-            violations.append(" et ".join(names) + " ont la même valeur")
     if violations:
         raise TokenConfigError(
             "Configuration des jetons refusée : " + " ; ".join(violations) + "."

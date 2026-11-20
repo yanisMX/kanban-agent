@@ -4,16 +4,147 @@
 
 > Le badge s'affiche quand le dépôt est public ; tant qu'il est privé, l'image reste vide pour un visiteur non connecté. La CI (`make check` : formatage, lint, types stricts, contrats d'imports, recherche de secrets, puis `pytest`) tourne à chaque push et à chaque pull request.
 
-Un **Kanban agentique** : un tableau dont les cartes décrivent des demandes de travail, réalisées plus tard par des agents spécialisés. Le dépôt contient deux choses :
+Un **Kanban agentique** : un tableau dont les cartes décrivent des demandes de travail, réalisées par des agents spécialisés. On passe une carte « En cours », et un agent la réalise ; la carte arrive « En revue » avec son livrable en Markdown, PDF ou Word. Le dépôt contient trois choses :
 
 1. **Le tableau Kanban** (`app/kanban/`) : le tableau, ses règles et deux portes d'entrée MCP, avec les mêmes six outils.
-   - En **stdio**, sur le poste (étape 1) : Claude Code lance le serveur, l'identité est fixée par `KANBAN_ACTOR`.
-   - En **HTTP**, en ligne sous `/mcp` (étape 2) : chaque requête est authentifiée par un jeton, et l'identité se déduit du jeton.
-2. **L'API agent sur Hetzner** (`app/main.py`) : le socle d'origine, une API HTTP qui fait tourner un agent Claude dans un conteneur.
+   - En **stdio**, sur le poste (étape 1) : Claude Code lance le serveur, l'identité est fixée par `KANBAN_ACTOR`. Ce mode ne lance jamais d'agent.
+   - En **HTTP**, en ligne sous `/mcp` (étape 2) : chaque requête est authentifiée par le jeton de l'utilisateur, et l'identité se déduit du jeton.
+2. **L'orchestrateur et ses agents** (`app/orchestrator/`, étape 3) : du code déterministe qui fait avancer chaque carte « En cours », un agent de **tri** (Haiku) et un **agent Rapport** (Sonnet), une conversion isolée vers PDF ou Word et une route qui sert le livrable.
+3. **Le déploiement sur Hetzner** : Docker, Caddy et GitHub Actions.
 
-En production, un seul processus sert les deux : `app/server.py` monte le tableau sous `/mcp` et l'API sur toutes les autres routes. L'API et le tableau ne s'importent pas l'un l'autre. Seule cette racine les assemble.
+En production, un seul processus sert le tout : `app/server.py` monte le tableau sous `/mcp`, la route du livrable et `/health`, et démarre l'orchestrateur avec l'application. Le tableau n'importe jamais l'orchestrateur : seule cette racine les assemble.
 
-La langue du domaine (carte, statut, déplacement, rejet, Échec, acquittement, verrou, acteur…) est fixée par [`GLOSSARY.md`](GLOSSARY.md).
+La langue du domaine (carte, statut, phase, déplacement, rejet, Échec, acquittement, verrou, acteur, tri, réalisation, livrable…) est fixée par [`GLOSSARY.md`](GLOSSARY.md).
+
+---
+
+## Les agents : orchestrateur, tri et agent Rapport (étape 3)
+
+### Comment une carte passe du tri à la réalisation
+
+```
+user (Claude Code) ── move_card(id, "in_progress") ──▶ tableau : carte « En cours », phase triage
+                                                              │
+Orchestrateur (dans le serveur, un passage toutes les ~2 s)   │ lit la file
+  ├─ phase triage ─▶ tri (Haiku, aucun outil) ─▶ verdict structuré, revalidé
+  │                     ├─ needs_info ─▶ carte « Besoin de précisions » + 1 à 5 questions (signées triage)
+  │                     └─ ready      ─▶ la carte reste « En cours », phase work
+  └─ phase work   ─▶ agent Rapport (Sonnet, web + fichiers du dossier de la carte)
+                        └─ rapport.md ─▶ conversion isolée (pdf, docx) ─▶ résumé en commentaire (signé worker)
+                                                                        ─▶ carte « En revue »
+Mac ── GET /cards/{id}/deliverable (jeton user) ──▶ rapport.md | rapport.pdf | rapport.docx
+```
+
+1. **Le déclenchement.** Passer une carte « En cours » suffit, quelle que soit la porte d'entrée : l'orchestrateur ne réagit pas à un événement, il **réconcilie**. Un passage (`reconcile_once`) lit l'état du tableau et fait avancer la plus ancienne carte « En cours », sans badge et sans exécution en cours. Une carte passée « En cours » pendant un redémarrage est donc traitée au démarrage suivant.
+2. **La phase.** Une carte « En cours » porte une **phase** (champ `stage`, visible par `get_card` et `list_cards`) : `triage` quand `user` la passe « En cours » (depuis « À faire », « Besoin de précisions » ou par un acquittement), `work` quand le tri l'a jugée prête. Seul le cœur la pose : `update_card` refuse de la modifier.
+3. **Le tri.** Un agent Haiku, **sans aucun outil**, juge la carte d'après la *Definition of Ready* du rôle Rapport. Il rend un verdict structuré : `ready`, ou `needs_info` avec une à cinq questions. Les questions sont publiées en commentaire et la carte passe « Besoin de précisions ». On la complète, on la repasse « En cours », et le tri juge à nouveau.
+4. **La réalisation.** L'agent Rapport suit le workflow par défaut du type de tâche (`create_report`, `benchmark`, `market_study`, `case_study`), ou la surcharge de workflow de la carte. Il cherche sur le web, écrit `rapport.md` à la racine du dossier de la carte, cite ses sources et écrit en français sauf demande contraire. La profondeur `in_depth` active la réflexion adaptative du modèle, `summary` non.
+5. **Le livrable.** L'orchestrateur vérifie que `rapport.md` existe, le convertit si le format demandé est `pdf` ou `docx`, publie le résumé de l'agent en commentaire et passe la carte « En revue ». Sans `rapport.md`, ou si la conversion échoue, la carte prend l'Échec `error` : elle ne prétend jamais avoir un livrable qu'elle n'a pas.
+
+Une seule exécution tourne à la fois (`MAX_CONCURRENT_RUNS=1`) ; les autres cartes attendent, dans l'ordre de création. Une carte en Échec n'est jamais lancée. Le relecteur, qui fera passer une carte « En revue » à « Terminé », viendra à l'étape 4 : pour l'instant, l'utilisateur fait ce déplacement lui-même.
+
+### Ce que chaque agent peut et ne peut pas faire
+
+| | Tri | Agent Rapport |
+|---|---|---|
+| Modèle | `claude-haiku-5-5` | `claude-sonnet-5-5` |
+| Outils | **aucun** | `Read`, `Write`, `Edit`, `Glob`, `Grep`, `WebSearch`, `WebFetch` |
+| Fichiers | aucun | seulement le dossier de sa carte, `/work/cards/<id>/` |
+| Tableau | aucun accès : il reçoit la carte et son fil dans son message | aucun accès, idem |
+| Rend | `{"verdict": "ready" \| "needs_info", "questions": [...]}` | `{"summary": "..."}` (2 000 caractères au plus) |
+| Durée, tours, budget | 60 s, 3 tours, 0,05 $ | 600 s, 20 tours, 0,50 $ (le budget de la carte peut le baisser) |
+
+Aucun agent n'a `Bash`, de serveur MCP, de jeton du tableau ni les réglages Claude Code du serveur (`setting_sources=[]`, `strict_mcp_config=True`, `permission_mode="dontAsk"`). Les deux agents n'agissent sur le tableau qu'à travers l'orchestrateur, qui revalide leur résultat avant d'écrire.
+
+- **Le garde de chemins.** Un hook `PreToolUse` du SDK (`app/orchestrator/path_guard.py`) inspecte chaque appel d'outil avant son exécution. C'est une liste blanche : tout outil absent de la liste (`Bash`, `NotebookEdit`, sous-agents, outils MCP) est refusé. Pour les outils de fichiers, le chemin visé est résolu, liens symboliques compris, et doit rester dans le dossier de la carte : `../`, un chemin absolu, `~` ou un lien qui sort sont refusés, ainsi qu'un motif `Glob` absolu ou contenant `..`. Un hook qui plante bloque l'appel (`on_failure="block"`). Un hook plutôt que `can_use_tool`, que le SDK court-circuite pour les outils déjà autorisés.
+- **Des prompts qu'aucune carte ne réécrit.** Le prompt système de chaque agent ne dépend que de la phase, du rôle et du type de tâche. Il est assemblé à partir de fichiers Markdown versionnés et relus avant fusion (`app/orchestrator/prompts/`). La carte, sa surcharge de workflow et tout le fil de commentaires arrivent dans le message utilisateur, entre balises `<carte>` et échappés : un commentaire qui contient `</carte>` ne ferme pas l'enveloppe. La règle fixe « une surcharge de workflow remplace le workflow par défaut, jamais les règles du rôle » est dans le prompt système. Un type de tâche sans workflow fait échouer `make check`, et le serveur refuse de démarrer.
+- **Des résultats structurés, revalidés.** Chaque agent rend un JSON imposé par un schéma (`output_format` du SDK). Le serveur le revalide avec Pydantic (`extra="forbid"`, bornes de longueur) : un résultat absent, mal typé ou avec un champ en trop donne l'Échec `error`. Aucun résultat ne contient de chemin, et l'orchestrateur ne réutilise jamais un chemin fourni par un agent. Le nom du livrable est fixé par le serveur. Le cœur vérifie enfin que seul `triage` déclare une carte prête ou à préciser, et que seul `worker` la livre.
+
+### Les garde-fous
+
+| Garde-fou | Comportement |
+|---|---|
+| **Limites par profil** | Chaque agent a ses propres tours, budget et durée (tableau ci-dessus). Ces limites sont plafonnées par `MAX_TURNS` et `MAX_BUDGET_USD`. Le `max_budget_usd` d'une carte ne peut que **baisser** celui de l'agent Rapport. |
+| **Durée maximale** | Une exécution qui dépasse la durée de son profil est arrêtée (le CLI est tué). Elle est clôturée `timeout` au coût de son budget, et la carte prend l'Échec `timeout`. |
+| **Plafond quotidien** | Aucune exécution ne démarre si la dépense du jour (UTC) plus le budget de l'agent à lancer dépasse `DAILY_BUDGET_USD` (3 $ par défaut, variable GitHub : réglable sans livrer de code). La dépense est comptée au pire cas : les exécutions en cours comptent pour leur budget, et un coût inconnu vaut le budget. La carte attend sans badge, reçoit un seul commentaire par jour et repart d'elle-même après minuit UTC. |
+| **Limite d'usage de l'abonnement** | Si le quota de l'abonnement Claude est atteint, l'exécution est clôturée `rate_limited` et l'orchestrateur se met en pause jusqu'à l'heure de remise à zéro annoncée (15 minutes si elle manque). La carte reste « En cours », sans badge, avec un seul commentaire qui donne l'heure de reprise. |
+| **Échecs** | `error`, `budget_exceeded`, `max_turns` et `timeout` posent le badge Échec. Une carte en Échec n'est jamais relancée avant un acquittement. Chaque échec ajoute un commentaire : la cause (une phrase fixe, jamais un texte d'erreur du SDK), les tours consommés, le coût (« estimé » s'il s'agit du pire cas) et les fichiers déjà produits. |
+| **Traçabilité** | Toute exécution clôturée porte un coût et une durée. L'orchestrateur écrit dans le tableau sous l'identité de l'acteur concerné (`triage` pour le verdict, `worker` pour la réalisation) : le fil dit qui a fait quoi. |
+| **Annulation** | Voir ci-dessous. |
+
+### Annuler une exécution
+
+Pour arrêter un agent qui part dans la mauvaise direction, on remet sa carte « À faire » (`move_card(id, "todo")`). C'est la seule exception au verrou : elle n'est permise qu'à `user`, et seulement pour ce déplacement. Tout autre déplacement ou toute modification pendant une exécution reste refusé.
+
+- Dans la même transaction, la carte passe « À faire » et l'exécution est marquée « annulation demandée ». Au passage suivant, l'orchestrateur arrête l'agent et clôt l'exécution `cancelled`, sans badge. La carte garde son fil et les fichiers de son dossier : on la corrige, puis on la relance.
+- L'annulation l'emporte toujours. Si l'agent finit au même moment, la clôture relit la marque dans la transaction qui l'aurait passée « En revue » : la carte reste « À faire ».
+- Remettre la carte « En cours » avant que l'annulation soit traitée est refusé. Deux exécutions ne se chevauchent jamais sur une carte.
+
+### La conversion isolée
+
+`rapport.md` est écrit par un agent qui a lu des pages web : c'est une entrée non fiable, que le serveur fait traiter par ses propres outils. La conversion (`app/orchestrator/conversion.py`) ne doit donc ni lire un fichier hors du dossier de la carte, ni joindre le réseau, ni embarquer de contenu brut :
+
+- **Word** : `pandoc --sandbox` (pandoc ne lit que les fichiers de sa ligne de commande et ne joint pas le réseau) produit le `.docx` directement.
+- **PDF** : pandoc produit du Typst, puis `typst compile --root <dossier de la carte> --ignore-system-fonts` produit le PDF. Les chemins de paquets Typst pointent vers un dossier vide.
+- Un filtre Lua (`app/orchestrator/no_images.lua`) remplace chaque image par son texte alternatif, retire tout contenu brut (HTML, LaTeX, blocs `{=typst}`) et vide les métadonnées. Pas d'images dans les rapports en v1.
+- pandoc reçoit un `--data-dir`, un `HOME` et un `XDG_DATA_HOME` vides, hors du dossier de la carte : un gabarit ou un script déposé par l'agent ne s'exécute pas. Les processus sont lancés sans shell, avec des arguments fixes et un environnement réduit, sans aucun secret.
+- `rapport.md` fait 2 Mo au plus, et la conversion dure 60 s au plus : au-delà, le processus est tué et la carte prend l'Échec `error`.
+- pandoc 3.14 et Typst 0.15.1 sont épinglés par version et SHA-256, les mêmes dans le `Dockerfile` et la CI (un test vérifie qu'ils concordent). Les tests convertissent un Markdown hostile (`\input{/etc/passwd}`, HTML brut, image hors du dossier ou sur le réseau) et vérifient que le contenu visé n'apparaît pas.
+
+### Télécharger le livrable depuis le Mac
+
+`GET /cards/{id}/deliverable` sert le livrable d'une carte, au format de la carte, en pièce jointe (`carte-<id>.<format>`). La route est protégée par le même gardien que `/mcp`. Sans jeton `user` valide, elle répond 401, avant même de regarder la carte. Elle répond 404 si la carte ou le livrable n'existe pas, et 405 à toute méthode autre que `GET`. Elle ne lit aucun chemin ni aucun paramètre de requête : elle ne peut servir que `rapport.<format>` du dossier de la carte, s'il est un fichier régulier et non un lien symbolique.
+
+```bash
+# Mac : télécharge le livrable de la carte 12 dans le dossier courant (ici carte-12.pdf)
+security find-generic-password -s kanban-token-user -w \
+  | sed 's/.*/header = "Authorization: Bearer &"/' \
+  | curl -fsS -K - -OJ https://2-29-182-174.sslip.io/cards/12/deliverable
+```
+
+Le jeton est lu dans le trousseau et passé à `curl` par l'entrée standard, comme ligne de configuration (`-K -`). Il n'apparaît ni à l'écran, ni dans l'historique du shell, ni dans la liste des processus. `-OJ` reprend le nom du fichier donné par le serveur ; `curl` refuse d'écraser un fichier qui existe déjà. `-f` fait échouer la commande sur une erreur (401, 404) sans rien écrire.
+
+### Le retrait de l'ancienne API
+
+Le socle d'origine exposait une API qui lançait, pour une consigne libre, un agent doté de `Bash`, avec sa page web et son propre jeton. Cet agent tournait sous le même utilisateur que le serveur : il pouvait lire les jetons dans son environnement et écrire dans la base du tableau sans passer par ses règles. Cette API, sa page et son jeton sont **supprimés**. Le serveur ne répond plus qu'à `/health`, `/mcp` et `/cards/{id}/deliverable` ; toute autre route reçoit 404.
+
+Les jetons HTTP des autres acteurs ont disparu avec elle. `/mcp` n'accepte plus que `KANBAN_TOKEN_USER`, et le serveur démarre avec ce seul jeton. Les agents n'ont plus besoin de jeton, puisqu'ils n'accèdent pas au tableau ; un ancien jeton reçoit 401. Les acteurs `triage`, `worker` et `reviewer` existent toujours dans le tableau, mais seul l'orchestrateur les endosse, en code.
+
+### Architecture de l'orchestrateur
+
+```
+app/server.py                 racine : routes, orchestrateur dans le cycle de vie de l'application
+app/orchestrator/
+  reconciler.py               Orchestrator.reconcile_once() : file, garde-fous, issue de chaque exécution   ┐
+  ports.py                    ports AgentRunner et CardFiles, horloge                                       │ noyau pur :
+  profiles.py                 profils d'agent, limites du serveur (variables d'environnement)               │ ni os, ni sqlite3,
+  prompts.py, prompts/        prompts système versionnés, message utilisateur échappé                       │ ni subprocess,
+  results.py                  résultats structurés (TriageResult, ReportResult)                             ┘ ni SDK
+  sdk_runner.py               adaptateur Claude Agent SDK : options par profil, traduction des messages
+  path_guard.py               garde de chemins (hook PreToolUse), fonction pure
+  card_files.py               dossiers de cartes, liste des fichiers, livrable
+  conversion.py               pandoc et Typst, isolés
+  deliverable_http.py         route du livrable
+```
+
+L'orchestrateur appelle le cœur du tableau (`Board`) directement, sans MCP, sous l'identité de l'acteur. Il reste donc soumis aux mêmes règles : machine à états, verrou, permissions par acteur. Des contrats import-linter (`make lint`) vérifient que le noyau de l'orchestrateur est pur, que seul `sdk_runner` importe `claude_agent_sdk`, et que le tableau n'importe jamais l'orchestrateur : le serveur stdio ne peut lancer aucun agent.
+
+Les tests passent par trois seams : un **faux `AgentRunner`** scripté (tri prêt ou à préciser, rapport écrit ou non, plantage, limite d'usage, agent bloqué), une **horloge injectée** (minuit UTC, heure de reprise, durées) et **`reconcile_once()`** appelé directement, sans attente, sur une vraie base SQLite. Les fonctions pures (garde de chemins, options de chaque profil, prompts) ont leurs tests ; la conversion est testée en CI avec les vrais pandoc et Typst.
+
+À l'ouverture, le schéma de la base passe de la version 1 à la version 2 en une seule transaction, sans perte de cartes, de commentaires ni d'exécutions. Une base d'une version future fait refuser le démarrage.
+
+### Limites assumées
+
+Le projet n'a qu'un utilisateur. Ces limites sont connues et assumées :
+
+- **Usage personnel du jeton d'abonnement.** Le serveur peut s'authentifier auprès de Claude avec un jeton d'abonnement (`CLAUDE_CODE_OAUTH_TOKEN`, obtenu par `claude setup-token`) au lieu d'une clé API. Ce jeton est réservé à l'usage personnel de l'abonné : c'est le cas ici, puisque seul l'utilisateur peut créer des cartes. Ouvrir le service à d'autres personnes demanderait une clé API (`ANTHROPIC_API_KEY`, facturée à l'usage). Ce quota est partagé avec Claude Code sur le Mac : le plafond quotidien et la pause sur limite d'usage évitent qu'une dérive l'épuise. Si l'usage supplémentaire (*extra usage*) de l'abonnement est activé, la limite d'usage ne bloque plus et la consommation devient payante : le plafond quotidien reste alors la seule protection.
+- **`WebFetch` peut faire sortir des données.** Une page piégée peut demander à l'agent d'envoyer le contenu de son dossier vers une URL de son choix. Le dossier ne contient que le travail de la carte : ni la base, ni un secret.
+- **L'agent tourne sous le même utilisateur que le serveur.** La protection des fichiers repose sur le hook du SDK et sur l'absence de `Bash`, pas sur le système. Une faille du CLI qui contournerait les hooks donnerait accès à la base et au jeton Claude, présent dans l'environnement du CLI. Le futur rôle Dev, qui aura besoin d'exécuter du code, demandera une isolation par le système (un conteneur par exécution).
+- **État en mémoire.** La pause de limite d'usage et le dédoublonnage des commentaires du plafond sont perdus au redémarrage : au pire, une tentative ou un commentaire de plus. Un redémarrage pendant une exécution la clôt en Échec `interrupted`, au coût de son budget, à acquitter.
+- **Coût au pire cas.** Une exécution arrêtée (durée maximale, annulation) compte pour tout son budget, faute de connaître son coût réel.
+- Le Markdown est servi tel que l'agent l'a écrit, en pièce jointe, jamais affiché par le serveur. L'interface web de l'étape 5 devra l'afficher sans HTML.
+- Rien ne limite le débit sur la route du livrable, comme sur `/mcp`. Avec 256 bits d'aléa dans le jeton, l'essai est vain.
+- Les valeurs des profils (60 s, 600 s, 3 $ par jour) sont des valeurs de départ, à ajuster d'après les durées et les coûts mesurés.
 
 ---
 
@@ -21,7 +152,7 @@ La langue du domaine (carte, statut, déplacement, rejet, Échec, acquittement, 
 
 Un serveur [MCP](https://modelcontextprotocol.io) local, lancé en **stdio** par Claude Code, qui expose un tableau Kanban stocké dans **SQLite**. Depuis Claude Code, on crée une carte Rapport, on la liste, on la lit, on la modifie, on la déplace et on la commente, en langage naturel. Les règles du tableau sont appliquées par le serveur : une valeur hors liste, un déplacement interdit ou une action sur une carte verrouillée reçoit un **refus** avec un message qui explique quoi faire, et rien n'est écrit.
 
-Aucun agent n'est déclenché à cette étape : on construit le tableau, ses règles et sa porte d'entrée.
+Le serveur stdio ne déclenche jamais d'agent : c'est un simple accès au tableau. Les agents tournent sur le serveur de production (voir [Les agents](#les-agents--orchestrateur-tri-et-agent-rapport-étape-3)).
 
 ### Les 6 outils
 
@@ -30,7 +161,7 @@ Aucun agent n'est déclenché à cette étape : on construit le tableau, ses rè
 | `list_cards(status?, role?)` | Liste les cartes, par identifiant croissant, avec filtres facultatifs sur le statut et le rôle (lecture seule). |
 | `get_card(id)` | Lit une carte et son fil de commentaires, dans l'ordre chronologique (lecture seule). |
 | `create_card(role, title, description, params, workflow_override?, max_budget_usd?)` | Crée une carte, placée « À faire ». |
-| `update_card(id, changes)` | Modification des champs éditables : `title`, `description`, `params` (fusionnés champ à champ puis revalidés), `workflow_override`, `max_budget_usd`. Jamais le statut. |
+| `update_card(id, changes)` | Modification des champs éditables : `title`, `description`, `params` (fusionnés champ à champ puis revalidés), `workflow_override`, `max_budget_usd`. Jamais le statut ni la phase. |
 | `move_card(id, status)` | Déplacement selon la machine à états ; un déplacement interdit renvoie les statuts possibles. |
 | `add_comment(id, body)` | Ajoute un commentaire, signé de l'acteur de la connexion. |
 
@@ -59,13 +190,14 @@ in_review    -> done                    approbation
 in_review    -> in_progress             rejet : une correction de plus
 ```
 
+- **Phase.** Une carte « En cours » porte une phase : `triage` à l'entrée par `user`, `work` après un tri « prête » ou un rejet. Hors de « En cours », elle n'en a pas.
 - **Rejet et Échec.** Chaque rejet (« En revue » → « En cours ») incrémente `revision_count`. Une carte admet deux corrections : le troisième rejet est accepté, mais il pose le badge **Échec** avec la raison `too_many_rejections`.
-- **Échec.** L'Échec est un badge, pas une colonne. Ses raisons sont codifiées : `error`, `budget_exceeded`, `max_turns`, `too_many_rejections`, `interrupted`. Une carte en Échec refuse tout déplacement sauf l'**acquittement** vers `todo` ou `in_progress`, qui efface le badge et remet le compteur à zéro. Avant d'acquitter, on peut relever son budget ou corriger ses paramètres.
+- **Échec.** L'Échec est un badge, pas une colonne. Ses raisons sont codifiées : `error`, `budget_exceeded`, `max_turns`, `timeout`, `too_many_rejections`, `interrupted`. Une carte en Échec refuse tout déplacement sauf l'**acquittement** vers `todo` ou `in_progress`, qui efface le badge et remet le compteur à zéro. Avant d'acquitter, on peut relever son budget ou corriger ses paramètres.
 - **Modification.** Permise seulement « À faire », « Besoin de précisions » ou en Échec.
-- **Verrou.** Une carte qui a une exécution en cours refuse tout déplacement et toute modification. Au démarrage, le serveur fait le **nettoyage** : toute exécution restée en cours passe en échec et sa carte prend le badge Échec `interrupted`, pour qu'aucune carte ne reste verrouillée pour toujours.
+- **Verrou.** Une carte qui a une exécution en cours refuse tout déplacement et toute modification, à une exception près : `user` peut la remettre « À faire », ce qui **annule** l'exécution. Au démarrage, le serveur fait le **nettoyage** : toute exécution restée en cours passe en échec et sa carte prend le badge Échec `interrupted` (ou, si son annulation était demandée, est close `cancelled`), pour qu'aucune carte ne reste verrouillée pour toujours.
 - `done` est terminal. Toute autre demande reçoit un refus.
 
-### Architecture : un cœur pur, deux adaptateurs minces
+### Architecture : un cœur pur, des adaptateurs minces
 
 ```
 Claude Code / MCP Inspector
@@ -74,18 +206,18 @@ Claude Code / MCP Inspector
 app/kanban/mcp_server.py      adaptateur MCP : identité lue au lancement, 6 outils, refus → erreurs d'outil
         │
         ▼
-app/kanban/board.py           cœur : Board (validation, machine à états, Échec, verrou, acteur)
+app/kanban/board.py           cœur : Board (validation, machine à états, phase, Échec, verrou, annulation, acteur)
 app/kanban/model.py           types : modèles Pydantic des cartes, commentaires, exécutions
 app/kanban/errors.py          erreurs métier, messages en français
         │  port Store / Transaction
         ▼
-app/kanban/sqlite_store.py    adaptateur SQLite : schéma, WAL, transactions, SQL paramétré
+app/kanban/sqlite_store.py    adaptateur SQLite : schéma, migration, WAL, transactions, SQL paramétré
         │
         ▼
 fichier SQLite (KANBAN_DB)
 ```
 
-Toutes les règles vivent dans le **cœur**, qui ne connaît ni MCP, ni SQLite, ni le système de fichiers. Les prochaines portes d'entrée (API HTTP, interface web, orchestrateurs d'agents) réutiliseront le même cœur, donc les mêmes règles et les mêmes messages.
+Toutes les règles vivent dans le **cœur**, qui ne connaît ni MCP, ni SQLite, ni le système de fichiers. Les portes d'entrée (MCP stdio, MCP HTTP, l'orchestrateur, demain l'interface web) réutilisent le même cœur, donc les mêmes règles et les mêmes messages.
 
 Garanties, et ce qui les vérifie :
 
@@ -93,7 +225,7 @@ Garanties, et ce qui les vérifie :
 |---|---|
 | Le cœur est pur : il n'importe ni `sqlite3`, ni `os`, ni `mcp`, ni aucun adaptateur. | Contrat import-linter (`make lint`). |
 | L'acteur vient de la connexion (`KANBAN_ACTOR`, fixé au lancement), jamais d'un argument : aucun outil n'accepte d'auteur. Sans acteur connu, le serveur refuse de démarrer. | Tests de l'adaptateur MCP. |
-| Toute règle qui vérifie puis écrit (verrou, transition, compteur) tient dans une seule transaction d'écriture (`BEGIN IMMEDIATE`) ; un refus n'écrit rien. Deux ouvertures d'exécution simultanées sur une carte n'en créent qu'une. | Tests sur base fichier, deux connexions concurrentes. |
+| Toute règle qui vérifie puis écrit (verrou, transition, compteur, annulation, clôture) tient dans une seule transaction d'écriture (`BEGIN IMMEDIATE`) ; un refus n'écrit rien. Deux ouvertures d'exécution simultanées sur une carte n'en créent qu'une. | Tests sur base fichier, deux connexions concurrentes. |
 | Requêtes SQL paramétrées uniquement ; contraintes `CHECK` et index unique en défense en profondeur. | Tests du cœur (titre piégé relu à l'identique). |
 | Les cartes et commentaires persistent entre deux lancements ; la base est en mode WAL. | Tests sur base fichier. |
 | Rien n'est écrit sur la sortie standard, qui porte le protocole ; seules les erreurs métier traversent vers le modèle, sans SQL ni chemin ni trace. | Revue de sécurité. |
@@ -102,7 +234,7 @@ Les tests passent par les interfaces publiques : `Board` sur une base en mémoir
 
 ### Lancer et tester
 
-Prérequis : Python 3.11 ou plus, [uv](https://docs.astral.sh/uv/), et pour `make check` [gitleaks](https://github.com/gitleaks/gitleaks). Depuis la racine du dépôt :
+Prérequis : Python 3.11 ou plus, [uv](https://docs.astral.sh/uv/), et pour `make check` [gitleaks](https://github.com/gitleaks/gitleaks), [pandoc](https://pandoc.org) et [Typst](https://typst.app) (tests de conversion). Depuis la racine du dépôt :
 
 ```bash
 uv sync                  # installe les dépendances
@@ -156,7 +288,7 @@ Vérifier : `claude mcp list` doit indiquer `kanban` connecté ; dans une sessio
 
 > Crée une carte benchmark « Hébergeurs VPS européens », au format PDF, pour choisir un hébergeur, à destination de l'équipe technique, en version résumée. Liste les cartes, passe-la en cours, ajoute le commentaire « Comparer aussi les prix IPv4 », puis passe-la en Terminé.
 
-Le dernier déplacement est refusé : depuis « En cours », seuls « Besoin de précisions » et « En revue » sont possibles, et Claude Code l'explique avec le message du serveur.
+Le dernier déplacement est refusé : depuis « En cours », seuls « Besoin de précisions » et « En revue » sont possibles, et Claude Code l'explique avec le message du serveur. En local, rien ne réalise la carte : seul le tableau de production a un orchestrateur.
 
 Chaque session Claude Code lance son propre processus serveur ; tous partagent le même fichier de base. Les fichiers `*.db` et leurs fichiers WAL sont ignorés par Git.
 
@@ -164,28 +296,29 @@ Chaque session Claude Code lance son propre processus serveur ; tous partagent l
 
 ## Le tableau en ligne : MCP HTTP et authentification (étape 2)
 
-Le même tableau, avec le même cœur et les mêmes six outils, est joignable en HTTPS à `https://2-29-182-174.sslip.io/mcp`. Il tourne sur le serveur Hetzner, dans le conteneur de l'API, derrière Caddy. Les agents de l'étape 3 tourneront sur ce serveur : il leur faut un tableau partagé, à une adresse réseau, et une identité **prouvée** plutôt que **déclarée**.
+Le même tableau, avec le même cœur et les mêmes six outils, est joignable en HTTPS à `https://2-29-182-174.sslip.io/mcp`. Il tourne sur le serveur Hetzner, derrière Caddy, dans le processus qui fait aussi tourner l'orchestrateur et ses agents. Il fallait un tableau partagé, à une adresse réseau, et une identité **prouvée** plutôt que **déclarée**.
 
 ```
 Claude Code (Mac) ──HTTPS──▶ Caddy :443 ──▶ agent :8000  app/server.py (un seul processus uvicorn)
+                                              ├─ /health                     {"ok": true}
                                               ├─ /mcp  ─▶ gardien (jeton → acteur, sinon 401)
                                               │            └─▶ SDK MCP (Host, Origin) ─▶ 6 outils ─▶ cœur ─▶ /data/kanban.db
-                                              └─ le reste ─▶ API agent (app/main.py), inchangée
-futurs agents (étape 3) ──http://127.0.0.1:8000/mcp──▶ même gardien, même règle
+                                              ├─ /cards/{id}/deliverable ─▶ même gardien ─▶ livrable de la carte
+                                              └─ orchestrateur (tâche de fond) ─▶ cœur, en direct, sans MCP ni jeton
 ```
 
 ### Le modèle d'authentification
 
-- **Un jeton par acteur.** Quatre jetons, rangés dans `.env` : `KANBAN_TOKEN_USER`, `KANBAN_TOKEN_TRIAGE`, `KANBAN_TOKEN_WORKER`, `KANBAN_TOKEN_REVIEWER`. Chaque requête envoie `Authorization: Bearer <jeton>`.
-- **L'acteur est déduit du jeton, et de rien d'autre.** Aucun outil n'a de paramètre d'auteur. Le serveur ne lit aucun en-tête maison ni aucun champ du corps pour savoir qui agit. Un commentaire ajouté avec le jeton `worker` est signé `worker`, et un client ne peut pas se faire passer pour un autre en le déclarant.
-- **Un gardien unique, avant le protocole.** Un middleware ASGI (`app/kanban/guard.py`) se place devant `/mcp`. Sans jeton, avec un jeton inconnu ou avec un autre schéma que `Bearer`, il répond lui-même `401 {"detail": "Jeton manquant ou invalide."}`. Il le fait sans lire le corps ni appeler le SDK MCP : un anonyme n'atteint jamais le code du protocole. Le jeton reçu est comparé en temps constant (`hmac.compare_digest`) à chacun des quatre, et chaque cause de refus reçoit la même réponse.
-- **Aucune exception pour localhost.** Une requête venue de `127.0.0.1` sans jeton valide reçoit 401, comme une autre. Le gardien ignore l'adresse d'origine et `X-Forwarded-For`. Ainsi, un processus du conteneur ou une requête piégée (SSRF) n'obtient aucun privilège : le serveur ne joue pas le « député confus ». Les agents de l'étape 3 passeront par `http://127.0.0.1:8000/mcp`, chacun avec son propre jeton.
+- **Un jeton, celui de l'utilisateur.** `KANBAN_TOKEN_USER`, rangé dans `.env`. Chaque requête envoie `Authorization: Bearer <jeton>`. Les agents n'en ont pas besoin : ils n'accèdent pas au tableau, et l'orchestrateur appelle le cœur dans le processus.
+- **L'acteur est déduit du jeton, et de rien d'autre.** Aucun outil n'a de paramètre d'auteur. Le serveur ne lit aucun en-tête maison ni aucun champ du corps pour savoir qui agit. Un commentaire ajouté par `/mcp` est signé `user`, et un client ne peut pas se faire passer pour un autre acteur en le déclarant.
+- **Un gardien unique, avant le protocole.** Un middleware ASGI (`app/kanban/guard.py`) se place devant `/mcp` et devant la route du livrable. Sans jeton, avec un jeton inconnu ou avec un autre schéma que `Bearer`, il répond lui-même `401 {"detail": "Jeton manquant ou invalide."}`. Il le fait sans lire le corps ni appeler le SDK MCP : un anonyme n'atteint jamais le code du protocole. Le jeton reçu est comparé en temps constant (`hmac.compare_digest`), et chaque cause de refus reçoit la même réponse.
+- **Aucune exception pour localhost.** Une requête venue de `127.0.0.1` sans jeton valide reçoit 401, comme une autre. Le gardien ignore l'adresse d'origine et `X-Forwarded-For`. Ainsi, un processus du conteneur ou une requête piégée (SSRF) n'obtient aucun privilège : le serveur ne joue pas le « député confus ».
 - **Protection du `Host` (DNS rebinding).** Pour une requête authentifiée, le SDK MCP n'accepte que deux en-têtes `Host` : la valeur de `DOMAIN` (ici `2-29-182-174.sslip.io`, transmise telle quelle par Caddy) et `127.0.0.1:8000`. Tout autre `Host` reçoit 421, y compris `localhost:8000`. Une `Origin` de navigateur autre que `https://<DOMAIN>` ou `http://127.0.0.1:8000` reçoit 403. Un site malveillant ne peut donc pas viser le serveur sous un autre nom.
 - **Sans état.** Le transport tourne en `stateless_http=True` : chaque requête est authentifiée seule, et aucune session n'est gardée côté serveur. Une identité ne peut pas déborder d'une requête sur la suivante.
-- **Refus de démarrer.** Le serveur refuse de démarrer si une configuration de jetons est dangereuse : un jeton manque ou est vide, fait moins de 32 caractères, ou est partagé par deux acteurs (un jeton désignerait alors deux identités). Le message nomme les variables en cause, jamais leur valeur :
+- **Refus de démarrer.** Le serveur refuse de démarrer si le jeton manque, est vide ou fait moins de 32 caractères. Le message nomme la variable, jamais sa valeur :
 
   ```
-  app.kanban.guard.TokenConfigError: Configuration des jetons refusée : KANBAN_TOKEN_WORKER fait moins de 32 caractères ; KANBAN_TOKEN_TRIAGE et KANBAN_TOKEN_REVIEWER ont la même valeur.
+  app.kanban.guard.TokenConfigError: Configuration des jetons refusée : KANBAN_TOKEN_USER fait moins de 32 caractères.
   ```
 
 Au démarrage, le serveur nettoie aussi les exécutions restées en cours, au nom de `user`. Les règles du tableau (machine à états, verrou, validation, messages) sont exactement celles du stdio : les deux modes partagent les mêmes outils, écrits une seule fois.
@@ -194,24 +327,15 @@ Au démarrage, le serveur nettoie aussi les exécutions restées en cours, au no
 
 | Option | Pourquoi non |
 |---|---|
-| OAuth 2.1 (prévu par la spécification MCP) | Il faudrait un serveur d'autorisation pour un seul utilisateur et quatre acteurs connus d'avance. Le `TokenVerifier` du SDK suppose OAuth, et son API n'est pas stable. |
+| OAuth 2.1 (prévu par la spécification MCP) | Il faudrait un serveur d'autorisation pour un seul utilisateur. Le `TokenVerifier` du SDK suppose OAuth, et son API n'est pas stable. |
 | Une identité déclarée (`KANBAN_ACTOR`, un en-tête `X-Actor`) | Sur un réseau, une identité déclarée peut être usurpée. Le stdio la garde parce que le processus appartient à l'utilisateur. |
-| Un jeton unique pour tous les acteurs | Le fil d'une carte ne dirait plus qui a écrit quoi. À l'étape 3, l'identité décidera de ce que font des agents payants. |
-| Une confiance accordée à localhost | Tout processus du conteneur, y compris l'agent `Bash` de `/run`, deviendrait `user` sans rien prouver. |
-| Des jetons en base, émis et révoqués en ligne | Cela ajoute une surface d'attaque, alors que quatre jetons fixes suffisent. La rotation passe par `.env` et un redémarrage. |
+| Un jeton par agent, les agents passant par `/mcp` | Un agent lit des pages web non fiables : avec un accès au tableau, une injection de consigne pourrait fausser les cartes. Les agents rendent un résultat structuré, et l'orchestrateur agit pour eux sous leur acteur. |
+| Une confiance accordée à localhost | Tout processus du conteneur, y compris un agent détourné, deviendrait `user` sans rien prouver. |
+| Des jetons en base, émis et révoqués en ligne | Cela ajoute une surface d'attaque, alors qu'un jeton fixe suffit. La rotation passe par `.env` et un redémarrage. |
 
-### Générer les jetons (sur le Mac, rangés dans GitHub)
+### Générer le jeton (sur le Mac, rangé dans GitHub)
 
-Le `.env` du serveur n'est jamais édité à la main : le workflow de déploiement le fabrique à partir des **secrets GitHub** du dépôt (voir [Mise en production](#mise-en-production-github-actions)). Chaque jeton est une valeur aléatoire de 64 caractères hexadécimaux, générée par `openssl rand -hex 32`, envoyée directement dans un secret sans être affichée :
-
-```bash
-# Mac : un jeton par acteur, chacun dans son secret GitHub
-for v in USER TRIAGE WORKER REVIEWER; do
-  openssl rand -hex 32 | gh secret set "KANBAN_TOKEN_$v"
-done
-```
-
-Un secret GitHub ne se relit pas. Le jeton `user` sert aussi à Claude Code sur le Mac : génère-le alors dans le trousseau macOS, puis copie-le vers GitHub, toujours sans l'afficher :
+Le `.env` du serveur n'est jamais édité à la main : le workflow de déploiement le fabrique à partir des **secrets GitHub** du dépôt (voir [Mise en production](#mise-en-production-github-actions)). Le jeton est une valeur aléatoire de 64 caractères hexadécimaux, générée par `openssl rand -hex 32`. Un secret GitHub ne se relit pas, et le jeton sert aussi à Claude Code sur le Mac : on le génère donc dans le trousseau macOS, puis on le copie vers GitHub, sans jamais l'afficher :
 
 ```bash
 # Mac : le jeton user, dans le trousseau puis dans le secret
@@ -219,21 +343,20 @@ security add-generic-password -U -s kanban-token-user -a "$USER" -w "$(openssl r
 security find-generic-password -s kanban-token-user -w | gh secret set KANBAN_TOKEN_USER
 ```
 
-Un `.env` aux jetons vides, trop courts ou en double fait refuser le démarrage : `/health` ne répond pas et le job de déploiement échoue.
+Un `.env` au jeton vide ou trop court fait refuser le démarrage : `/health` ne répond pas et le job de déploiement échoue.
 
-### Changer un jeton (rotation)
+### Changer le jeton (rotation)
 
-Si un jeton a fuité, remplace son secret, puis relance le dernier déploiement : le `.env` est réécrit et le conteneur recréé (les jetons ne sont lus qu'au démarrage).
+Si le jeton a fuité, régénère-le dans le trousseau et dans son secret (commandes ci-dessus), puis relance le dernier déploiement : le `.env` est réécrit et le conteneur recréé (le jeton n'est lu qu'au démarrage).
 
 ```bash
 # Mac
-openssl rand -hex 32 | gh secret set KANBAN_TOKEN_TRIAGE
 gh run rerun "$(gh run list --workflow deploy.yml --branch main --limit 1 --json databaseId -q '.[0].databaseId')"
 ```
 
 GitHub ne relance pas un run de plus de 30 jours : dans ce cas, déclenche un nouveau déploiement par un commit sur `main` (`git commit --allow-empty -m "chore: redéploiement"`, via une PR).
 
-Après le redémarrage, l'ancien jeton reçoit 401 et le nouveau est accepté. Mets ensuite à jour les clients qui utilisaient ce jeton : pour le jeton `user`, régénère-le dans le trousseau comme ci-dessus et refais le branchement de Claude Code ci-dessous.
+Après le redémarrage, l'ancien jeton reçoit 401 et le nouveau est accepté. Refais ensuite le branchement de Claude Code ci-dessous.
 
 ### Brancher Claude Code sur le tableau de production (sur le Mac)
 
@@ -254,7 +377,7 @@ claude mcp add --transport http --scope user kanban https://2-29-182-174.sslip.i
 
 Le shell remplace `$KANBAN_TOKEN_USER` par le jeton à l'enregistrement. On peut aussi taper le jeton à la place de `<jeton user>` dans `--header "Authorization: Bearer <jeton user>"`, mais il resterait dans l'historique du shell. `--scope user` range la configuration dans `~/.claude.json`, hors de tout dépôt, pour toutes les sessions Claude Code. Vérifier : `claude mcp list` doit indiquer `kanban` connecté, et `/mcp` dans une session montre les six outils. Les commentaires écrits par Claude Code sont signés `user`.
 
-Ce serveur porte le même nom (`kanban`) que le serveur stdio de l'étape 1. Pour passer de l'un à l'autre, retire d'abord l'ancien avec `claude mcp remove kanban --scope user`. Fais de même après une rotation du jeton `user`.
+Ce serveur porte le même nom (`kanban`) que le serveur stdio de l'étape 1. Pour passer de l'un à l'autre, retire d'abord l'ancien avec `claude mcp remove kanban --scope user`. Fais de même après une rotation du jeton.
 
 **Variante sans secret dans un fichier.** Le bloc ci-dessous décrit le même serveur pour un fichier `.mcp.json`, mais lit le jeton dans la variable d'environnement `KANBAN_TOKEN_USER` au lancement de Claude Code :
 
@@ -286,7 +409,7 @@ curl https://2-29-182-174.sslip.io/mcp \
 
 En production, la base vit dans `/data/kanban.db` (`KANBAN_DB`). `/data` est le volume Docker nommé `kanban-data`, qui appartient à l'utilisateur non-root `app` du conteneur. Elle survit à `docker compose up -d --build` et à `docker compose down`, mais pas à `docker compose down -v`. Elle est rangée hors de `/work`, le dossier où travaillent les agents.
 
-La sauvegarde est automatique : le workflow **Backup** (`.github/workflows/backup.yml`) tourne chaque nuit à 03:17 UTC, et à la demande (`gh workflow run backup.yml`). Il demande au serveur une copie par `.backup` de `sqlite3`, cohérente même en mode WAL et serveur démarré. Il vérifie que c'est bien une base SQLite, la **chiffre avec `age`**, puis la range comme artefact du run, gardé 90 jours.
+La sauvegarde est automatique : le workflow **Backup** (`.github/workflows/backup.yml`) tourne chaque nuit à 03:17 UTC, et à la demande (`gh workflow run backup.yml`). Il demande au serveur une copie par `.backup` de `sqlite3`, cohérente même en mode WAL et serveur démarré. Il vérifie que c'est bien une base SQLite, la **chiffre avec `age`**, puis la range comme artefact du run, gardé 90 jours. Lance-la à la main avant un déploiement qui change le schéma.
 
 Le chiffrement utilise la clé **publique** de la variable `BACKUP_AGE_RECIPIENT`. La clé **privée** n'est que dans le trousseau du Mac (`kanban-backup-age`) : GitHub conserve les sauvegardes sans pouvoir les lire, même si le compte est volé. Une sauvegarde contient tout le tableau, mais aucun jeton.
 
@@ -298,7 +421,7 @@ gh variable set BACKUP_AGE_RECIPIENT --body "$(security find-generic-password -s
 
 > ⚠️ Perdre la clé privée, c'est perdre toutes les sauvegardes. Garde-en une copie hors du Mac (gestionnaire de mots de passe).
 
-Pour restaurer (opération rare et volontairement manuelle) : télécharge l'artefact, déchiffre-le sur le Mac, copie-le sur le serveur, puis arrête le service, écrase la base avec `.restore` et relance. Au redémarrage, le serveur nettoie les exécutions restées en cours :
+Pour restaurer (opération rare et volontairement manuelle) : télécharge l'artefact, déchiffre-le sur le Mac, copie-le sur le serveur, puis arrête le service, écrase la base avec `.restore` et relance. Au redémarrage, le serveur met le schéma à niveau si besoin et nettoie les exécutions restées en cours :
 
 ```bash
 # Mac : télécharger et déchiffrer la sauvegarde d'un run Backup
@@ -319,50 +442,50 @@ docker compose up -d
 ### Lancer le serveur HTTP en local (sans Docker)
 
 ```bash
-export AGENT_TOKEN=... KANBAN_DB=/tmp/kanban-essai.db
-export KANBAN_TOKEN_USER=$(openssl rand -hex 32) KANBAN_TOKEN_TRIAGE=$(openssl rand -hex 32) \
-       KANBAN_TOKEN_WORKER=$(openssl rand -hex 32) KANBAN_TOKEN_REVIEWER=$(openssl rand -hex 32)
+export KANBAN_DB=/tmp/kanban-essai.db WORK_ROOT=/tmp/kanban-work DAILY_BUDGET_USD=1
+export KANBAN_TOKEN_USER=$(openssl rand -hex 32)
 uv run uvicorn app.server:create_app --factory --host 127.0.0.1 --port 8000
 ```
 
-Vise `http://127.0.0.1:8000/mcp`, et non `localhost:8000` : ce `Host` n'est pas autorisé. Les tests (`make check`, et la CI) couvrent le gardien seul, l'application composée (refus de démarrer, `Host`, rotation, nettoyage, routes de l'API inchangées) et un test de bout en bout. Ce dernier démarre un vrai uvicorn et s'y connecte avec le client MCP officiel et le jeton `worker`.
+Vise `http://127.0.0.1:8000/mcp`, et non `localhost:8000` : ce `Host` n'est pas autorisé. Attention : l'orchestrateur démarre avec le serveur, et passer une carte « En cours » lance de vrais agents, sur le compte Claude de ta session. D'où une base d'essai et un plafond quotidien bas ; pandoc et Typst doivent être installés pour les formats PDF et Word.
+
+Les tests (`make check`, et la CI) n'appellent jamais Claude : ils passent un faux runner à `create_app`. Ils couvrent le gardien seul, l'application composée (refus de démarrer, `Host`, route du livrable, nettoyage, routes retirées en 404) et un test de bout en bout, qui démarre un vrai uvicorn et s'y connecte avec le client MCP officiel et le jeton `user`.
 
 ### Risques acceptés à cette étape
 
-Le projet n'a qu'un utilisateur. Ces risques sont connus et assumés :
-
-- **L'agent `Bash` de `POST /run` voit les jetons.** Il tourne dans le même conteneur et sous le même utilisateur que le tableau. Il peut donc lire les quatre `KANBAN_TOKEN_*` dans son environnement, et lire ou écrire `/data/kanban.db` directement. Le volume séparé écarte la base du dossier de travail, sans l'interdire à un agent détourné. Le risque est de même nature que celui, déjà accepté, sur `ANTHROPIC_API_KEY` et `AGENT_TOKEN`. **Un ticket de durcissement est prévu avant l'étape 3** : il retirera `KANBAN_TOKEN_*` et `AGENT_TOKEN` de l'environnement de l'agent.
 - Le jeton `user` est rangé en clair dans `~/.claude.json` sur le Mac.
 - Rien ne limite le débit sur `/mcp` : un attaquant peut essayer des jetons sans frein. Avec 256 bits d'aléa par jeton, l'essai est vain.
 - Une `Origin` de navigateur non autorisée (MCP Inspector sur `http://localhost:6274`, par exemple) est refusée en 403. Claude Code n'envoie pas d'`Origin`.
 
+Les limites propres aux agents sont dans [Limites assumées](#limites-assumées).
+
 ---
 
-## Agent Claude sur Hetzner (Docker + GitHub Actions)
+## Déploiement sur Hetzner (Docker + GitHub Actions)
 
-Une petite API qui fait tourner un agent **Claude Agent SDK** dans un conteneur Docker, derrière
-**Caddy** (HTTPS automatique), déployée sur un serveur **Hetzner Cloud** par GitHub Actions.
+Le serveur tourne dans un conteneur Docker, derrière **Caddy** (HTTPS automatique), sur un serveur **Hetzner Cloud**, déployé par GitHub Actions.
 
 ```
-Internet ──HTTPS──▶ Caddy :443 ──réseau Docker interne──▶ agent :8000 (FastAPI + Agent SDK)
+Internet ──HTTPS──▶ Caddy :443 ──réseau Docker interne──▶ agent :8000 (Starlette : tableau, livrable, orchestrateur)
                                                               │
-                                                              ├─ /work/<job_id>/   fichiers créés par l'agent
-                                                              └─ appelle api.anthropic.com
+                                                              ├─ /data/kanban.db         base du tableau (volume kanban-data)
+                                                              ├─ /work/cards/<id>/       dossiers de cartes (volume agent-work)
+                                                              └─ appelle Claude (CLI du Claude Agent SDK)
 ```
 
 ### Contenu du projet
 
 | Fichier | Rôle |
 |---|---|
-| `app/main.py` | L'API : `POST /run` lance un agent dans un dossier isolé, `GET /health` |
-| `app/server.py` | La racine : l'API et le tableau (`/mcp`) dans un seul processus, lancé par `uvicorn app.server:create_app --factory` |
-| `Dockerfile` | Image Python, utilisateur non-root, healthcheck |
-| `docker-compose.yml` | L'agent (non exposé) + Caddy (seul à écouter sur 80/443) ; volume `kanban-data` pour la base du tableau |
+| `app/server.py` | La racine : `/health`, le tableau (`/mcp`), la route du livrable et l'orchestrateur, dans un seul processus lancé par `uvicorn app.server:create_app --factory` |
+| `app/kanban/` | Le tableau : cœur, stockage SQLite, adaptateurs MCP, gardien |
+| `app/orchestrator/` | L'orchestrateur, les profils et prompts des agents, l'adaptateur SDK, la conversion, la route du livrable |
+| `Dockerfile` | Image Python, pandoc et Typst épinglés, utilisateur non-root, healthcheck |
+| `docker-compose.yml` | L'agent (non exposé) + Caddy (seul à écouter sur 80/443) ; volumes `kanban-data` (base) et `agent-work` (dossiers de cartes) |
 | `Caddyfile` | Reverse proxy + certificat HTTPS automatique |
-| `.env.example` | Les variables à remplir (clé API, token, domaine, plafonds, jetons du tableau) |
+| `.env.example` | Les variables à remplir (identifiants Claude, domaine, plafonds, jeton du tableau) |
 
-Garde-fous déjà en place : token obligatoire sur `/run`, `max_turns` et `max_budget_usd` par tâche,
-un dossier de travail par tâche, conteneur non-root, limite de RAM/CPU, agent jamais exposé en direct.
+Garde-fous en place : jeton obligatoire sur `/mcp` et sur le livrable, limites de tours, de budget et de durée par agent, plafond quotidien, une exécution à la fois, un dossier par carte, agents sans `Bash`, conteneur non-root, limite de RAM/CPU, serveur jamais exposé en direct.
 
 ---
 
@@ -372,8 +495,8 @@ Prérequis : Docker Desktop (ou Docker Engine) installé.
 
 ```bash
 cp .env.example .env
-# Édite .env : ANTHROPIC_API_KEY, AGENT_TOKEN (openssl rand -hex 32), DOMAIN=localhost,
-# et les quatre KANBAN_TOKEN_* (openssl rand -hex 32 chacun, sinon le serveur refuse de démarrer)
+# Édite .env : ANTHROPIC_API_KEY ou CLAUDE_CODE_OAUTH_TOKEN (un seul des deux), DOMAIN=localhost,
+# et KANBAN_TOKEN_USER (openssl rand -hex 32, sinon le serveur refuse de démarrer)
 docker compose up --build
 ```
 
@@ -381,15 +504,10 @@ Dans un autre terminal (`-k` car en local Caddy utilise un certificat auto-sign�
 
 ```bash
 curl -k https://localhost/health
-
-curl -k https://localhost/run \
-  -H "Authorization: Bearer TON_AGENT_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"prompt": "Crée un fichier fizzbuzz.py et exécute-le"}'
+curl -k -i https://localhost/cards/1/deliverable
 ```
 
-Tu dois recevoir un JSON avec `status`, `result`, `cost_usd` et la liste `files`.
-Sans le bon token → `401`. C'est voulu.
+Le premier répond `{"ok": true}`. Le second répond `401` : sans le bon jeton, rien ne passe. C'est voulu.
 
 ---
 
@@ -420,7 +538,7 @@ Les choix, et pourquoi :
 
 Dans la console Hetzner Cloud → **Add Server** :
 
-1. **Location** : Falkenstein ou Nuremberg (Allemagne). **Image** : Ubuntu 24.04. **Type** : un petit serveur **x86** (2 vCPU / 4 Go de RAM). Préfère x86 : le binaire Claude Code embarqué par le SDK est plus sûr sur x86.
+1. **Location** : Falkenstein ou Nuremberg (Allemagne). **Image** : Ubuntu 24.04. **Type** : un petit serveur **x86** (2 vCPU / 4 Go de RAM). Choisis x86 : le binaire Claude Code embarqué par le SDK y est plus sûr, et pandoc et Typst sont épinglés pour x86_64.
 2. **Firewalls** : règles entrantes TCP 22, 80 et 443. Utilise le **firewall Hetzner** : Docker modifie iptables, et un port publié par Docker passe à travers `ufw`.
 3. **Cloud config** : colle le contenu de [`deploy/cloud-init.yml`](deploy/cloud-init.yml). Au premier démarrage, le serveur crée l'utilisateur `deploy`, installe Docker depuis le dépôt officiel, interdit root et les mots de passe en SSH, et n'autorise qu'une clé : celle de GitHub Actions, bridée.
 4. Crée le serveur et note son **adresse IPv4**.
@@ -434,20 +552,22 @@ Le fichier ne contient que du public (la clé **publique** de GitHub Actions). L
 | `DEPLOY_SSH_KEY` | secret | La clé privée de GitHub Actions (sa clé publique est dans `deploy/cloud-init.yml`) |
 | `DEPLOY_HOST` | secret | `deploy@IP_DU_SERVEUR` |
 | `DEPLOY_KNOWN_HOSTS` | secret | L'empreinte du serveur, une ligne `known_hosts` |
-| `ANTHROPIC_API_KEY` ou `CLAUDE_CODE_OAUTH_TOKEN` | secret | La clé de l'agent (un seul des deux) |
-| `AGENT_TOKEN` | secret | `openssl rand -hex 32` |
-| `KANBAN_TOKEN_USER`, `_TRIAGE`, `_WORKER`, `_REVIEWER` | secrets | Voir [Générer les jetons](#générer-les-jetons-sur-le-mac-rangés-dans-github) |
+| `ANTHROPIC_API_KEY` ou `CLAUDE_CODE_OAUTH_TOKEN` | secret | La clé API ou le jeton d'abonnement des agents (un seul des deux ; voir [Limites assumées](#limites-assumées)) |
+| `KANBAN_TOKEN_USER` | secret | Voir [Générer le jeton](#générer-le-jeton-sur-le-mac-rangé-dans-github) |
 | `DOMAIN` | variable | Ton domaine, ou l'IP avec des tirets + `.sslip.io` (ex. `203-0-113-42.sslip.io`) |
-| `MAX_TURNS`, `MAX_BUDGET_USD`, `MODEL` | variables | Les plafonds et le modèle de l'agent |
+| `MAX_TURNS`, `MAX_BUDGET_USD` | variables | Les plafonds des profils d'agent (20 tours et 0,50 $ par défaut) |
+| `DAILY_BUDGET_USD` | variable | Le plafond de dépense quotidien (3 $ par défaut) |
 
 ```bash
 # Mac : quelques exemples (les valeurs ne s'affichent pas)
-openssl rand -hex 32 | gh secret set AGENT_TOKEN
 gh variable set DOMAIN --body "203-0-113-42.sslip.io"
+gh variable set DAILY_BUDGET_USD --body "3"
 echo "deploy@203.0.113.42" | gh secret set DEPLOY_HOST
 ```
 
 L'empreinte du serveur (`DEPLOY_KNOWN_HOSTS`) : relève-la dans la **console web** Hetzner (bouton `>_`, `cat /etc/ssh/ssh_host_ed25519_key.pub`), et non par le réseau, pour être sûr de figer la bonne machine. Écris-la sous la forme `IP ssh-ed25519 AAAA…`.
+
+Les secrets et variables absents de ce tableau (ceux de l'ancienne API et des anciens jetons d'acteur) ne servent plus : `gh secret list` et `gh variable list` les montrent, `gh secret delete <nom>` les retire.
 
 #### Étape 4 — Premier déploiement
 
@@ -455,15 +575,13 @@ Pousse sur `main`, ou relance le dernier déploiement : `gh run rerun <id du der
 
 ```bash
 curl https://203-0-113-42.sslip.io/health
-curl https://203-0-113-42.sslip.io/run \
-  -H "Authorization: Bearer TON_AGENT_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"prompt": "Écris un script qui liste les 10 premiers nombres premiers"}'
 ```
+
+Pour vérifier la chaîne complète : crée une carte Rapport au format PDF depuis Claude Code, passe-la « En cours », attends qu'elle arrive « En revue » (une à quelques minutes), puis télécharge son PDF (voir [Télécharger le livrable](#télécharger-le-livrable-depuis-le-mac)).
 
 #### Changer de serveur
 
-Le workflow ne contient aucune adresse : un nouveau serveur se crée avec le même `deploy/cloud-init.yml` (étape 2), puis on met à jour `DEPLOY_HOST`, `DEPLOY_KNOWN_HOSTS` et, avec `sslip.io`, la variable `DOMAIN` (la nouvelle IP change l'URL : rebranche Claude Code). Les données ne suivent pas toutes seules : restaure la dernière sauvegarde de la base (voir plus haut) avant de supprimer l'ancien serveur. Le projet Compose porte un nom fixe (`name: agent-hetzner`) : les volumes ne dépendent pas du nom du dossier.
+Le workflow ne contient aucune adresse : un nouveau serveur se crée avec le même `deploy/cloud-init.yml` (étape 2), puis on met à jour `DEPLOY_HOST`, `DEPLOY_KNOWN_HOSTS` et, avec `sslip.io`, la variable `DOMAIN` (la nouvelle IP change l'URL : rebranche Claude Code). Les données ne suivent pas toutes seules : restaure la dernière sauvegarde de la base (voir plus haut) avant de supprimer l'ancien serveur. Les dossiers de cartes (`agent-work`) ne sont pas sauvegardés. Le projet Compose porte un nom fixe (`name: agent-hetzner`) : les volumes ne dépendent pas du nom du dossier.
 
 ---
 
@@ -473,11 +591,12 @@ Le workflow ne contient aucune adresse : un nouveau serveur se crée avec le mê
 |---|---|
 | Déployer une modification | fusionner dans `main` : la CI verte déclenche le déploiement |
 | Revenir à une version | `git revert <commit>` sur `main`, puis push |
-| Changer un secret ou un jeton | `gh secret set …`, puis relancer le dernier run Deploy |
+| Changer un secret, le jeton ou le plafond quotidien | `gh secret set …` ou `gh variable set …`, puis relancer le dernier run Deploy |
 | Suivre un déploiement | `gh run watch`, ou l'onglet Actions du dépôt |
 | Vérifier la prod | `curl https://<DOMAIN>/health` |
 | Lire les logs | `gh workflow run logs.yml`, puis `gh run view --log` |
 | Sauvegarder la base | automatique chaque nuit ; à la demande : `gh workflow run backup.yml` |
+| Récupérer un livrable | voir [Télécharger le livrable](#télécharger-le-livrable-depuis-le-mac) |
 
 Les volumes (`/work`, sessions, base du tableau, certificats) survivent aux déploiements.
 `docker compose down -v` les **supprime**, tableau compris.
@@ -486,22 +605,16 @@ Les volumes (`/work`, sessions, base du tableau, certificats) survivent aux dép
 
 ### Sécurité et coûts : à lire
 
-- **Limite de dépense** : fixe une limite mensuelle dans la console Anthropic. `MAX_BUDGET_USD`
-  plafonne chaque tâche, mais pas le nombre de tâches.
-- **Le token est ta seule protection** sur `/run` : long, aléatoire, jamais dans le code ni sur GitHub.
-- **L'agent a l'outil `Bash`** dans le conteneur. Il peut donc lire ses propres variables
-  d'environnement, y compris `ANTHROPIC_API_KEY` et les jetons `KANBAN_TOKEN_*` du tableau. Acceptable pour un projet perso avec toi comme
-  seul utilisateur ; pour ouvrir le service à d'autres, retire `Bash` de `allowed_tools` dans
-  `app/main.py`, ou passe au modèle « proxy qui injecte la clé » de la doc *Secure deployment*.
-- Le dossier `/work` grossit à chaque tâche : purge-le de temps en temps
-  (`docker compose exec agent sh -c 'rm -rf /work/*'`).
+- **Limite de dépense** : avec une clé API, fixe aussi une limite mensuelle dans la console Anthropic. Le plafond quotidien (`DAILY_BUDGET_USD`) borne la dépense par jour, `MAX_BUDGET_USD` celle de chaque agent.
+- **Le jeton `user` est ta seule protection** sur `/mcp` et sur les livrables : long, aléatoire, jamais dans le code ni affiché.
+- **Les agents n'ont pas `Bash`** et leurs outils de fichiers sont confinés au dossier de leur carte. Ils tournent toutefois dans le conteneur, sous le même utilisateur que le serveur, avec les identifiants Claude dans leur environnement : voir [Limites assumées](#limites-assumées).
+- Les dossiers de cartes (`/work/cards/`) sont conservés entre deux tentatives et grossissent avec le temps. Purge de temps en temps ceux des cartes terminées (`docker compose exec agent sh -c 'rm -rf /work/cards/<id>'`).
 
 ### Pour aller plus loin
 
-1. Une restauration testée régulièrement : une sauvegarde qu'on n'a jamais restaurée reste une hypothèse.
-2. Streaming : renvoyer les messages de l'agent au fil de l'eau (Server-Sent Events / WebSocket).
-3. Un conteneur **par tâche** (modèle éphémère) pour une isolation totale.
-4. Persister les sessions avec un `SessionStore` pour reprendre une conversation.
-5. Observabilité : variables OpenTelemetry (`CLAUDE_CODE_ENABLE_TELEMETRY=1`, etc.).
+1. Le relecteur (étape 4), puis l'interface web (étape 5) avec le suivi en direct des agents.
+2. Une restauration testée régulièrement : une sauvegarde qu'on n'a jamais restaurée reste une hypothèse.
+3. Un conteneur **par exécution** (modèle éphémère) pour une isolation par le système, nécessaire au futur rôle Dev.
+4. Observabilité : variables OpenTelemetry (`CLAUDE_CODE_ENABLE_TELEMETRY=1`, etc.).
 
 Doc de référence : <https://code.claude.com/docs/en/agent-sdk/hosting>

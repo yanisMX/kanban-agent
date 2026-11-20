@@ -61,20 +61,58 @@ forbidden_modules = [
     "claude_agent_sdk",
     "app.kanban.sqlite_store",
     "app.kanban.mcp_server",
-    "app.main",
 ]
 
 [[tool.importlinter.contracts]]
-name = "L API existante ignore le Kanban"
+name = "Le noyau de l orchestrateur est pur"
 type = "forbidden"
-source_modules = ["app.main"]
-forbidden_modules = ["app.kanban"]
+source_modules = [
+    "app.orchestrator.reconciler",
+    "app.orchestrator.ports",
+    "app.orchestrator.profiles",
+    "app.orchestrator.results",
+    "app.orchestrator.prompts",
+]
+forbidden_modules = [
+    "sqlite3",
+    "os",
+    "subprocess",
+    "socket",
+    "mcp",
+    "fastapi",
+    "starlette",
+    "claude_agent_sdk",
+    "app.kanban.sqlite_store",
+    "app.kanban.mcp_server",
+    "app.kanban.http_app",
+    "app.orchestrator.sdk_runner",
+    "app.orchestrator.card_files",
+    "app.orchestrator.conversion",
+    "app.orchestrator.deliverable_http",
+]
 
 [[tool.importlinter.contracts]]
-name = "Le Kanban ignore l API existante"
+name = "Seul l adaptateur SDK importe le SDK"
+type = "forbidden"
+source_modules = [
+    "app.kanban",
+    "app.orchestrator.reconciler",
+    "app.orchestrator.ports",
+    "app.orchestrator.profiles",
+    "app.orchestrator.results",
+    "app.orchestrator.prompts",
+    "app.orchestrator.path_guard",
+    "app.orchestrator.card_files",
+    "app.orchestrator.conversion",
+    "app.orchestrator.deliverable_http",
+]
+forbidden_modules = ["claude_agent_sdk"]
+
+[[tool.importlinter.contracts]]
+name = "Le tableau ignore l orchestrateur"
 type = "forbidden"
 source_modules = ["app.kanban"]
-forbidden_modules = ["app.main"]
+forbidden_modules = ["app.orchestrator"]
 
 [[tool.importlinter.contracts]]
 name = "L adaptateur SQLite n importe pas MCP"
@@ -92,11 +130,10 @@ forbidden_modules = [
     "app.kanban.mcp_server",
     "app.kanban.http_app",
     "app.kanban.sqlite_store",
-    "app.main",
 ]
 
 [[tool.importlinter.contracts]]
 name = "La racine de composition est au sommet"
 type = "forbidden"
-source_modules = ["app.main", "app.kanban"]
+source_modules = ["app.kanban", "app.orchestrator"]
 forbidden_modules = ["app.server"]

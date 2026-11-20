@@ -1,26 +1,85 @@
-"""Racine de composition : l'API existante et le tableau MCP dans une seule application."""
+"""Racine de composition : tableau MCP, route du livrable, /health et orchestrateur."""
 
+import asyncio
+import contextlib
 import os
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from starlette.applications import Starlette
-from starlette.routing import Mount, Route
+from starlette.requests import Request
+from starlette.responses import JSONResponse
+from starlette.routing import Route
 
+from app.kanban.guard import BearerGuard, load_tokens
 from app.kanban.http_app import create_kanban_app
+from app.orchestrator.card_files import LocalCardFiles
+from app.orchestrator.deliverable_http import deliverable_app
+from app.orchestrator.ports import AgentRunner, Clock
+from app.orchestrator.profiles import load_limits
+from app.orchestrator.prompts import load_prompts
+from app.orchestrator.reconciler import Orchestrator
+from app.orchestrator.sdk_runner import SdkRunner
+
+_ALL_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]
 
 
-def create_app(env: Mapping[str, str] | None = None) -> Starlette:
-    """L'API existante et le tableau dans une seule application ; env None = os.environ."""
-    kanban = create_kanban_app(os.environ if env is None else env)
-    from app.main import app as api  # import local : aucun effet de bord à l'import de la racine
+async def _health(_request: Request) -> JSONResponse:
+    return JSONResponse({"ok": True})
+
+
+async def _not_found(_request: Request) -> JSONResponse:
+    # Dernière route : pas de redirection de barre oblique, aucune autre route n'existe.
+    return JSONResponse({"detail": "Introuvable."}, status_code=404)
+
+
+def create_app(
+    env: Mapping[str, str] | None = None,
+    *,
+    runner: AgentRunner | None = None,
+    clock: Clock | None = None,
+) -> Starlette:
+    """Application composée ; env None = os.environ, runner None = SDK (production)."""
+    values = os.environ if env is None else env
+    tokens = load_tokens(values)
+    limits = load_limits(values)
+    prompts = load_prompts()
+    kanban = create_kanban_app(values, clock=clock)
+
+    board = kanban.state.board
+    work_root = Path(values.get("WORK_ROOT") or "/work")
+    files = LocalCardFiles(work_root / "cards")
+    orchestrator = Orchestrator(
+        board,
+        SdkRunner() if runner is None else runner,
+        files,
+        prompts=prompts,
+        limits=limits,
+        clock=clock,
+    )
 
     @asynccontextmanager
     async def lifespan(_app: Starlette) -> AsyncIterator[None]:
         async with kanban.router.lifespan_context(kanban):
-            yield
+            loop = asyncio.create_task(orchestrator.run_forever())
+            try:
+                yield
+            finally:
+                loop.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await loop
+                await orchestrator.shutdown()
 
     return Starlette(
-        routes=[Route("/mcp", endpoint=kanban), Mount("/", app=api)],
+        routes=[
+            Route("/health", endpoint=_health),
+            Route("/mcp", endpoint=kanban),
+            Route(
+                "/cards/{card_id:int}/deliverable",
+                endpoint=BearerGuard(deliverable_app(board, files), tokens),
+            ),
+            Route("/{path:path}", endpoint=_not_found, methods=_ALL_METHODS),
+        ],
         lifespan=lifespan,
     )

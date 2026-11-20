@@ -5,23 +5,20 @@ import json
 from collections.abc import Mapping
 from typing import Any
 
+import pytest
 from starlette.types import Message, Receive, Scope, Send
 
 from app.kanban.guard import BearerGuard, TokenConfigError, actor_of, load_tokens
 from app.kanban.model import Actor
 
-ACTORS: tuple[Actor, ...] = ("user", "triage", "worker", "reviewer")
-TOKENS: dict[Actor, str] = {
-    "user": "u" * 16 + "-user-token-" + "1" * 16,
-    "triage": "t" * 16 + "-triage-token-" + "2" * 16,
-    "worker": "w" * 16 + "-worker-token-" + "3" * 16,
-    "reviewer": "r" * 16 + "-reviewer-token-" + "4" * 16,
-}
-VARIABLES: dict[Actor, str] = {
-    "user": "KANBAN_TOKEN_USER",
-    "triage": "KANBAN_TOKEN_TRIAGE",
-    "worker": "KANBAN_TOKEN_WORKER",
-    "reviewer": "KANBAN_TOKEN_REVIEWER",
+ACTORS: tuple[Actor, ...] = ("user",)
+TOKENS: dict[Actor, str] = {"user": "u" * 16 + "-user-token-" + "1" * 16}
+VARIABLES: dict[Actor, str] = {"user": "KANBAN_TOKEN_USER"}
+RETIRED = {
+    "KANBAN_TOKEN_TRIAGE": "t" * 16 + "-triage-token-" + "2" * 16,
+    "KANBAN_TOKEN_WORKER": "w" * 16 + "-worker-token-" + "3" * 16,
+    "KANBAN_TOKEN_REVIEWER": "r" * 16 + "-reviewer-token-" + "4" * 16,
+    "AGENT_TOKEN": "a" * 16 + "-api-token-" + "9" * 16,
 }
 REFUSAL_BODY = {"detail": "Jeton manquant ou invalide."}
 
@@ -110,7 +107,15 @@ def assert_refused(headers: list[tuple[bytes, bytes]], client: tuple[str, int] |
 
 
 def valid_env() -> dict[str, str]:
-    return {VARIABLES[actor]: TOKENS[actor] for actor in ACTORS}
+    """Jeton user plus les anciens jetons, encore présents dans un .env non nettoyé."""
+    return {**{VARIABLES[actor]: TOKENS[actor] for actor in ACTORS}, **RETIRED}
+
+
+def loaded(env: Mapping[str, str]) -> dict[Actor, str]:
+    try:
+        return load_tokens(env)
+    except TokenConfigError as error:
+        raise AssertionError(f"load_tokens refuse une configuration valide : {error}") from None
 
 
 def refusal_message(env: Mapping[str, str]) -> str:
@@ -147,11 +152,14 @@ def test_bearer_without_token_is_refused() -> None:
     assert_refused([(b"authorization", b"Bearer ")])
 
 
+@pytest.mark.factory_green_ok(
+    reason="adapté au jeton user seul : la règle vérifiée existe déjà dans le code actuel"
+)
 def test_two_authorization_headers_are_refused_even_if_both_valid() -> None:
     assert_refused(
         [
             (b"authorization", f"Bearer {TOKENS['user']}".encode()),
-            (b"authorization", f"Bearer {TOKENS['worker']}".encode()),
+            (b"authorization", f"Bearer {TOKENS['user']}".encode()),
         ]
     )
 
@@ -205,32 +213,30 @@ def test_each_token_gives_its_actor() -> None:
         assert len(app.scopes) == 1
 
 
-def test_two_successive_requests_give_two_actors() -> None:
-    guard, _ = make_guard()
-    _, _, first = call(guard, http_scope(bearer(TOKENS["user"])))
-    _, _, second = call(guard, http_scope(bearer(TOKENS["worker"])))
-    assert json.loads(first) == {"actor": "user"}
-    assert json.loads(second) == {"actor": "worker"}
-
-
+@pytest.mark.factory_green_ok(
+    reason="adapté au jeton user seul : la règle vérifiée existe déjà dans le code actuel"
+)
 def test_bearer_scheme_is_case_insensitive() -> None:
     for scheme in ("bearer", "BEARER", "BeArEr"):
         guard, _ = make_guard()
-        headers = [(b"authorization", f"{scheme} {TOKENS['reviewer']}".encode())]
+        headers = [(b"authorization", f"{scheme} {TOKENS['user']}".encode())]
         status, _, body = call(guard, http_scope(headers))
         assert status == 200
-        assert json.loads(body) == {"actor": "reviewer"}
+        assert json.loads(body) == {"actor": "user"}
 
 
+@pytest.mark.factory_green_ok(
+    reason="adapté au jeton user seul : la règle vérifiée existe déjà dans le code actuel"
+)
 def test_declared_actor_in_headers_does_not_change_the_actor() -> None:
     guard, _ = make_guard()
-    headers = bearer(TOKENS["worker"]) + [
-        (b"x-actor", b"user"),
-        (b"x-kanban-actor", b"user"),
-        (b"kanban.actor", b"user"),
+    headers = bearer(TOKENS["user"]) + [
+        (b"x-actor", b"worker"),
+        (b"x-kanban-actor", b"worker"),
+        (b"kanban.actor", b"worker"),
     ]
     _, _, body = call(guard, http_scope(headers))
-    assert json.loads(body) == {"actor": "worker"}
+    assert json.loads(body) == {"actor": "user"}
 
 
 def test_guard_does_not_mutate_the_callers_scope() -> None:
@@ -266,14 +272,20 @@ def test_websocket_scope_is_refused_and_never_passed() -> None:
 # --- load_tokens --------------------------------------------------------------------
 
 
-def test_load_tokens_returns_each_actor_token_untouched() -> None:
-    assert load_tokens(valid_env()) == TOKENS
+@pytest.mark.factory_green_ok(
+    reason="adapté au jeton user seul : la règle vérifiée existe déjà dans le code actuel"
+)
+def test_load_tokens_returns_the_user_token_untouched() -> None:
+    assert load_tokens(valid_env())["user"] == TOKENS["user"]
 
 
+@pytest.mark.factory_green_ok(
+    reason="adapté au jeton user seul : la règle vérifiée existe déjà dans le code actuel"
+)
 def test_load_tokens_accepts_exactly_32_characters() -> None:
     env = valid_env()
-    env["KANBAN_TOKEN_TRIAGE"] = "a" * 32
-    assert load_tokens(env)["triage"] == "a" * 32
+    env["KANBAN_TOKEN_USER"] = "a" * 32
+    assert load_tokens(env)["user"] == "a" * 32
 
 
 def test_load_tokens_does_not_strip_values() -> None:
@@ -298,32 +310,14 @@ def test_load_tokens_refuses_each_empty_variable_and_names_it() -> None:
         assert VARIABLES[actor] in refusal_message(env)
 
 
+@pytest.mark.factory_green_ok(
+    reason="adapté au jeton user seul : la règle vérifiée existe déjà dans le code actuel"
+)
 def test_load_tokens_refuses_31_characters_without_leaking_it() -> None:
     env = valid_env()
-    env["KANBAN_TOKEN_WORKER"] = "s" * 31
-    message = refusal_message(env)
-    assert "KANBAN_TOKEN_WORKER" in message
-    assert_no_value_leaks(message, env)
-
-
-def test_load_tokens_refuses_duplicates_and_names_both_variables() -> None:
-    env = valid_env()
-    env["KANBAN_TOKEN_REVIEWER"] = env["KANBAN_TOKEN_USER"]
+    env["KANBAN_TOKEN_USER"] = "s" * 31
     message = refusal_message(env)
     assert "KANBAN_TOKEN_USER" in message
-    assert "KANBAN_TOKEN_REVIEWER" in message
-    assert "KANBAN_TOKEN_TRIAGE" not in message
-    assert_no_value_leaks(message, env)
-
-
-def test_load_tokens_reports_all_violations_at_once() -> None:
-    env = valid_env()
-    del env["KANBAN_TOKEN_TRIAGE"]
-    env["KANBAN_TOKEN_WORKER"] = "court"
-    env["KANBAN_TOKEN_REVIEWER"] = env["KANBAN_TOKEN_USER"]
-    message = refusal_message(env)
-    for name in VARIABLES.values():
-        assert name in message
     assert_no_value_leaks(message, env)
 
 
@@ -340,3 +334,44 @@ def test_load_tokens_error_has_no_chained_cause_and_no_env_in_args() -> None:
     assert captured.__cause__ is None
     assert captured.__suppress_context__ is True
     assert all(not isinstance(arg, Mapping) for arg in captured.args)
+
+
+# --- Ticket 09 : le jeton user est le seul ------------------------------------------
+
+
+def test_load_tokens_loads_only_the_user_token_and_ignores_retired_variables() -> None:
+    assert loaded(valid_env()) == TOKENS
+
+
+def test_load_tokens_accepts_the_user_token_alone() -> None:
+    assert loaded({"KANBAN_TOKEN_USER": TOKENS["user"]}) == TOKENS
+
+
+@pytest.mark.factory_green_ok(reason="caractérisation : sans KANBAN_TOKEN_USER le refus existe déjà")
+def test_load_tokens_refuses_to_start_without_the_user_token_even_with_retired_ones() -> None:
+    message = refusal_message(dict(RETIRED))
+    assert "KANBAN_TOKEN_USER" in message
+    assert_no_value_leaks(message, RETIRED)
+
+
+def test_load_tokens_does_not_validate_or_mention_retired_variables() -> None:
+    env = {name: "court" for name in RETIRED}
+    env["KANBAN_TOKEN_USER"] = "court"
+    message = refusal_message(env)
+    assert "KANBAN_TOKEN_USER" in message
+    for name in RETIRED:
+        assert name not in message
+
+
+def test_a_retired_actor_token_is_refused_by_the_guard_built_from_the_environment() -> None:
+    guard = BearerGuard(RecordingApp(), load_tokens(valid_env()))
+    for name, token in RETIRED.items():
+        status, _, body = call(guard, http_scope(bearer(token)))
+        assert status == 401, f"le jeton {name} est encore accepté"
+        assert json.loads(body) == REFUSAL_BODY
+
+
+def test_actor_of_knows_only_the_user() -> None:
+    guard = BearerGuard(RecordingApp(), {"triage": TOKENS["user"]})
+    _, _, body = call(guard, http_scope(bearer(TOKENS["user"])))
+    assert json.loads(body) == {"actor": None}

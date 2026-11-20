@@ -33,21 +33,17 @@ jobs:
           # Le .env du serveur. Même liste que .env.example (vérifié par les tests).
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          AGENT_TOKEN: ${{ secrets.AGENT_TOKEN }}
           DOMAIN: ${{ vars.DOMAIN }}
           MAX_TURNS: ${{ vars.MAX_TURNS }}
           MAX_BUDGET_USD: ${{ vars.MAX_BUDGET_USD }}
-          MODEL: ${{ vars.MODEL }}
+          DAILY_BUDGET_USD: ${{ vars.DAILY_BUDGET_USD }}
           KANBAN_TOKEN_USER: ${{ secrets.KANBAN_TOKEN_USER }}
-          KANBAN_TOKEN_TRIAGE: ${{ secrets.KANBAN_TOKEN_TRIAGE }}
-          KANBAN_TOKEN_WORKER: ${{ secrets.KANBAN_TOKEN_WORKER }}
-          KANBAN_TOKEN_REVIEWER: ${{ secrets.KANBAN_TOKEN_REVIEWER }}
         run: |
           install -m 700 -d ~/.ssh
           printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
-          ENV_NAMES="ANTHROPIC_API_KEY CLAUDE_CODE_OAUTH_TOKEN AGENT_TOKEN DOMAIN MAX_TURNS MAX_BUDGET_USD MODEL KANBAN_TOKEN_USER KANBAN_TOKEN_TRIAGE KANBAN_TOKEN_WORKER KANBAN_TOKEN_REVIEWER"
+          ENV_NAMES="ANTHROPIC_API_KEY CLAUDE_CODE_OAUTH_TOKEN DOMAIN MAX_TURNS MAX_BUDGET_USD DAILY_BUDGET_USD KANBAN_TOKEN_USER"
           # stdin : le jeton éphémère, puis le .env (seules les variables remplies).
           {
             printf '%s\n' "$REPO_TOKEN"

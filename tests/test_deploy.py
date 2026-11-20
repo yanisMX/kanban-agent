@@ -6,7 +6,6 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-TOKENS = ["USER", "TRIAGE", "WORKER", "REVIEWER"]
 
 
 def _read(relative: str) -> str:
@@ -122,10 +121,12 @@ def test_requirements_bound_pydantic() -> None:
     assert _requirement("pydantic") == "pydantic>=2"
 
 
-@pytest.mark.parametrize("actor", TOKENS)
-def test_env_example_lists_empty_token(actor: str) -> None:
+@pytest.mark.factory_green_ok(
+    reason="adapté au jeton user seul : la règle vérifiée existe déjà dans le code actuel"
+)
+def test_env_example_lists_empty_token() -> None:
     lines = [line.strip() for line in _read(".env.example").splitlines()]
-    assert f"KANBAN_TOKEN_{actor}=" in lines
+    assert "KANBAN_TOKEN_USER=" in lines
 
 
 def test_env_example_documents_token_generation_in_a_comment() -> None:
@@ -275,3 +276,62 @@ def test_an_older_commit_than_production_is_never_redeployed() -> None:
     assert hook.index('"$deployed" != "$sha"') < hook.index("printf '%s\\n' \"$env_content\"")
     server = _code("scripts/server-deploy.sh")
     assert 'mv "$HOME/.kanban-deployed.new" "$HOME/.kanban-deployed"' in server
+
+
+RETIRED_NAMES = [
+    "AGENT_TOKEN",
+    "MODEL",
+    "KANBAN_TOKEN_TRIAGE",
+    "KANBAN_TOKEN_WORKER",
+    "KANBAN_TOKEN_REVIEWER",
+]
+
+
+def test_env_example_has_the_daily_budget_with_its_default() -> None:
+    assert "DAILY_BUDGET_USD=3" in [line.strip() for line in _read(".env.example").splitlines()]
+
+
+@pytest.mark.parametrize("name", RETIRED_NAMES)
+def test_env_example_no_longer_lists_the_retired_variable(name: str) -> None:
+    assert name not in _env_example_names()
+
+
+def _workflow_env_names() -> list[str]:
+    lines = _workflow()
+    start = lines.index("        env:") + 1
+    names: list[str] = []
+    for line in lines[start:]:
+        match = re.match(r"^          ([A-Z][A-Z0-9_]*): ", line)
+        if not match:
+            break
+        names.append(match.group(1))
+    return names
+
+
+def test_deploy_workflow_reads_the_daily_budget_from_a_github_variable() -> None:
+    assert "          DAILY_BUDGET_USD: ${{ vars.DAILY_BUDGET_USD }}" in _workflow()
+
+
+@pytest.mark.parametrize("name", RETIRED_NAMES)
+def test_deploy_workflow_no_longer_sends_the_retired_variable(name: str) -> None:
+    code = "\n".join(_workflow())
+    assert name not in _workflow_env_names()
+    assert not re.search(rf"\b{name}\b", code), f"{name} subsiste dans deploy.yml"
+
+
+@pytest.mark.factory_green_ok(reason="caractérisation : l'env: du workflow couvre déjà ENV_NAMES")
+def test_deploy_workflow_env_block_matches_the_names_it_sends() -> None:
+    names_line = next(line for line in _workflow() if "ENV_NAMES=" in line)
+    sent = names_line.split("ENV_NAMES=", 1)[1].strip().strip('"').split()
+    assert set(sent) <= set(_workflow_env_names())
+
+
+@pytest.mark.factory_green_ok(reason="caractérisation : cloud-init ne porte aucune liste de noms")
+@pytest.mark.parametrize("name", RETIRED_NAMES)
+def test_cloud_init_names_no_retired_variable(name: str) -> None:
+    assert not re.search(rf"\b{name}\b", _read("deploy/cloud-init.yml"))
+
+
+def test_the_retired_api_and_its_page_are_gone() -> None:
+    assert not (ROOT / "app" / "main.py").exists()
+    assert not (ROOT / "app" / "static").exists()

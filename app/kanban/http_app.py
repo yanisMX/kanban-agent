@@ -1,7 +1,8 @@
 """Application ASGI du tableau en MCP HTTP, derrière le gardien."""
 
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import asynccontextmanager
+from datetime import datetime
 from pathlib import Path
 
 from mcp.server.mcpserver import Context
@@ -46,7 +47,7 @@ def _post_only(app: ASGIApp) -> ASGIApp:
     return wrapper
 
 
-def create_kanban_app(env: Mapping[str, str]) -> Starlette:
+def create_kanban_app(env: Mapping[str, str], clock: Callable[[], datetime] | None = None) -> Starlette:
     """Application ASGI du tableau : /mcp gardé, sans état ; lifespan = nettoyage + MCP."""
     tokens = load_tokens(env)
     domain = env.get("DOMAIN") or ""
@@ -55,7 +56,7 @@ def create_kanban_app(env: Mapping[str, str]) -> Starlette:
     security = TransportSecuritySettings(
         enable_dns_rebinding_protection=True, allowed_hosts=hosts, allowed_origins=origins
     )
-    board = open_board(env.get("KANBAN_DB") or _DEFAULT_DB)
+    board = open_board(env.get("KANBAN_DB") or _DEFAULT_DB, clock=clock)
     server = build_server(board, _http_actor)
     mcp_app = server.streamable_http_app(
         streamable_http_path="/mcp",
@@ -73,6 +74,8 @@ def create_kanban_app(env: Mapping[str, str]) -> Starlette:
         finally:
             board.close()
 
-    return Starlette(
+    app = Starlette(
         routes=[Route("/mcp", endpoint=BearerGuard(_post_only(mcp_app), tokens))], lifespan=lifespan
     )
+    app.state.board = board  # partagé avec l'orchestrateur et la route du livrable
+    return app

@@ -27,7 +27,6 @@ CORE_FORBIDDEN = [
     "claude_agent_sdk",
     "app.kanban.sqlite_store",
     "app.kanban.mcp_server",
-    "app.main",
 ]
 
 
@@ -85,18 +84,6 @@ def test_every_core_module_is_covered(tmp_path: Path, module: str) -> None:
     assert result.returncode != 0, f"import de sqlite3 accepté depuis {module}"
 
 
-def test_the_existing_api_cannot_import_the_kanban(tmp_path: Path) -> None:
-    result = _lint_with_import(
-        tmp_path, "app/main.py", "app.kanban.model", "from app.kanban import model as _model"
-    )
-    assert result.returncode != 0
-
-
-def test_the_kanban_cannot_import_the_existing_api(tmp_path: Path) -> None:
-    result = _lint_with_import(tmp_path, "app/kanban/mcp_server.py", "app.main")
-    assert result.returncode != 0
-
-
 def test_the_sqlite_adapter_cannot_import_mcp(tmp_path: Path) -> None:
     result = _lint_with_import(tmp_path, "app/kanban/sqlite_store.py", "mcp")
     assert result.returncode != 0
@@ -117,19 +104,12 @@ def test_the_guard_cannot_import(tmp_path: Path, forbidden: str) -> None:
     assert result.returncode != 0, f"import de {forbidden} accepté depuis le gardien"
 
 
-@pytest.mark.factory_green_ok(reason="le contrat « le Kanban ignore l'API » couvre déjà le gardien")
-def test_the_guard_cannot_import_the_existing_api(tmp_path: Path) -> None:
-    result = _lint_with_import(tmp_path, "app/kanban/guard.py", "app.main")
-    assert result.returncode != 0
-
-
 @pytest.mark.factory_green_ok(
     reason="les contrats existants refusent déjà la chaîne indirecte vers app.main"
 )
 @pytest.mark.parametrize(
     "relative",
     [
-        "app/main.py",
         "app/kanban/board.py",
         "app/kanban/http_app.py",
         "app/kanban/guard.py",
@@ -181,3 +161,99 @@ def test_sqlite_database_files_are_ignored_by_git(name: str) -> None:
         ["git", "check-ignore", "-q", name], cwd=ROOT, capture_output=True, text=True, check=False
     )
     assert result.returncode == 0, f"{name} n'est pas ignoré par Git"
+
+
+# --- Ticket 09 : contrats de l'orchestrateur ----------------------------------------
+
+ORCHESTRATOR_CORE = ["reconciler", "ports", "profiles", "results", "prompts"]
+ORCHESTRATOR_CORE_FORBIDDEN = [
+    "sqlite3",
+    "os",
+    "subprocess",
+    "socket",
+    "mcp",
+    "fastapi",
+    "starlette",
+    "claude_agent_sdk",
+    "app.kanban.sqlite_store",
+    "app.kanban.mcp_server",
+    "app.kanban.http_app",
+    "app.orchestrator.sdk_runner",
+    "app.orchestrator.card_files",
+    "app.orchestrator.conversion",
+    "app.orchestrator.deliverable_http",
+]
+
+
+@pytest.mark.parametrize("forbidden", ORCHESTRATOR_CORE_FORBIDDEN)
+def test_the_orchestrator_core_cannot_import(tmp_path: Path, forbidden: str) -> None:
+    result = _lint_with_import(tmp_path, "app/orchestrator/reconciler.py", forbidden)
+    assert result.returncode != 0, f"import de {forbidden} accepté depuis le noyau"
+
+
+@pytest.mark.parametrize("module", [m for m in ORCHESTRATOR_CORE if m != "reconciler"])
+def test_every_orchestrator_core_module_is_covered(tmp_path: Path, module: str) -> None:
+    result = _lint_with_import(tmp_path, f"app/orchestrator/{module}.py", "subprocess")
+    assert result.returncode != 0, f"import de subprocess accepté depuis {module}"
+
+
+@pytest.mark.parametrize(
+    "relative",
+    [
+        "app/kanban/guard.py",
+        "app/kanban/http_app.py",
+        "app/orchestrator/card_files.py",
+        "app/orchestrator/conversion.py",
+        "app/orchestrator/path_guard.py",
+        "app/orchestrator/deliverable_http.py",
+    ],
+)
+def test_only_the_sdk_adapter_imports_the_sdk(tmp_path: Path, relative: str) -> None:
+    result = _lint_with_import(tmp_path, relative, "claude_agent_sdk")
+    assert result.returncode != 0, f"import du SDK accepté depuis {relative}"
+
+
+@pytest.mark.factory_green_ok(reason="l'adaptateur SDK a le droit d'importer le SDK")
+def test_the_sdk_adapter_may_import_the_sdk(tmp_path: Path) -> None:
+    result = _lint_with_import(tmp_path, "app/orchestrator/sdk_runner.py", "claude_agent_sdk")
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize(
+    "relative",
+    [
+        "app/kanban/mcp_server.py",
+        "app/kanban/http_app.py",
+        "app/kanban/sqlite_store.py",
+        "app/kanban/guard.py",
+        "app/kanban/board.py",
+    ],
+)
+def test_the_board_cannot_import_the_orchestrator(tmp_path: Path, relative: str) -> None:
+    result = _lint_with_import(tmp_path, relative, "app.orchestrator.ports")
+    assert result.returncode != 0, f"import de l'orchestrateur accepté depuis {relative}"
+
+
+@pytest.mark.parametrize(
+    "relative",
+    [
+        "app/orchestrator/reconciler.py",
+        "app/orchestrator/sdk_runner.py",
+        "app/orchestrator/card_files.py",
+        "app/orchestrator/deliverable_http.py",
+    ],
+)
+def test_the_orchestrator_cannot_import_the_composition_root(tmp_path: Path, relative: str) -> None:
+    result = _lint_with_import(tmp_path, relative, "app.server")
+    assert result.returncode != 0, f"import de la racine accepté depuis {relative}"
+
+
+def test_no_contract_names_the_retired_api() -> None:
+    config = tomllib.loads((ROOT / "pyproject.toml").read_text())
+    contracts = config["tool"]["importlinter"]["contracts"]
+    cited = [
+        c["name"]
+        for c in contracts
+        if "app.main" in c.get("source_modules", []) + c.get("forbidden_modules", [])
+    ]
+    assert cited == []
