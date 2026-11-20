@@ -1,6 +1,6 @@
 # 02: Clôture avec issue, annulation et file d'attente dans le tableau
 
-Status: in-progress
+Status: done
 Blocked by: 01
 Spec stories: 8, 9, 10, 14, 45, 47, 48, 49, 50, 51, 54
 Security boundary: yes
