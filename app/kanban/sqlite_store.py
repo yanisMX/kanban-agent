@@ -328,11 +328,21 @@ def _migrate(conn: sqlite3.Connection, version: int) -> None:
     if version == _SCHEMA_VERSION:
         return
     has_tables = conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table'").fetchone()
+    if version == 0 and has_tables:
+        raise SchemaVersionError(
+            "Base sans version de schéma mais contenant déjà des tables : "
+            "ce n'est pas une base du Kanban, rien n'a été modifié."
+        )
     conn.execute("PRAGMA foreign_keys = OFF")
     try:
         conn.execute("BEGIN IMMEDIATE")
         try:
-            if has_tables:
+            # Relue sous verrou : un autre processus a pu migrer entre-temps.
+            current = int(conn.execute("PRAGMA user_version").fetchone()[0])
+            if current == _SCHEMA_VERSION:
+                conn.execute("ROLLBACK")
+                return
+            if current == 1:
                 _run_statements(conn, _MIGRATE_V1)
                 if conn.execute("PRAGMA foreign_key_check").fetchall():
                     raise sqlite3.IntegrityError("foreign_key_check non vide après migration")
@@ -340,7 +350,8 @@ def _migrate(conn: sqlite3.Connection, version: int) -> None:
                 _run_statements(conn, _SCHEMA)
             conn.execute(f"PRAGMA user_version = {_SCHEMA_VERSION}")
         except BaseException:
-            conn.execute("ROLLBACK")
+            if conn.in_transaction:
+                conn.execute("ROLLBACK")
             raise
         conn.execute("COMMIT")
     finally:
