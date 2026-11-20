@@ -11,3 +11,9 @@ end
 function RawInline()
   return {}
 end
+
+-- Aucune métadonnée : le front matter (`template`, `margin`, `mainfont`…) finirait dans le gabarit
+-- Typst en contexte de code, ce qui permettrait d'importer un fichier écrit par l'agent.
+function Meta()
+  return pandoc.Meta({})
+end

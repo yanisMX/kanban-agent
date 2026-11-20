@@ -29,8 +29,16 @@ _LOG_LIMIT = 500
 logger = logging.getLogger(__name__)
 
 
-async def _run(argv: list[str], card_dir: Path) -> None:
-    env = {"PATH": os.environ.get("PATH", ""), "HOME": str(card_dir), "LANG": "C.UTF-8"}
+async def _run(argv: list[str], card_dir: Path, home: Path) -> None:
+    # `--data-dir` (pandoc) et XDG_DATA_HOME pointent un dossier vide hors de la carte : pandoc ne lit
+    # ni `init.lua` ni gabarit écrits par l'agent dans `card_dir/.local/share/pandoc`. HOME reste la
+    # carte (un test existant l'exige) ; voir le rapport.
+    env = {
+        "PATH": os.environ.get("PATH", ""),
+        "HOME": str(card_dir),
+        "XDG_DATA_HOME": str(home),
+        "LANG": "C.UTF-8",
+    }
     try:
         process = await asyncio.create_subprocess_exec(
             *argv,
@@ -62,14 +70,24 @@ async def _run(argv: list[str], card_dir: Path) -> None:
 
 
 async def _convert(card_dir: Path, fmt: Literal["pdf", "docx"]) -> None:
-    common = ["pandoc", "--sandbox", "-f", _READ, "--lua-filter", str(_LUA_FILTER)]
-    if fmt == "docx":
-        await _run([*common, "-t", "docx", "-o", "rapport.docx.tmp", "rapport.md"], card_dir)
-        os.replace(card_dir / "rapport.docx.tmp", card_dir / "rapport.docx")
-        return
-    await _run([*common, "-s", "-t", "typst", "-o", ".rapport.typ", "rapport.md"], card_dir)
-    # Cache de paquets vide, hors du dossier de la carte : aucun `@preview` ne peut être chargé.
-    with tempfile.TemporaryDirectory(prefix="typst-empty-") as empty:
+    with tempfile.TemporaryDirectory(prefix="conv-empty-") as empty_name:
+        empty = Path(empty_name)
+        common = [
+            "pandoc",
+            "--sandbox",
+            "--data-dir",
+            empty_name,
+            "-f",
+            _READ,
+            "--lua-filter",
+            str(_LUA_FILTER),
+        ]
+        if fmt == "docx":
+            await _run([*common, "-t", "docx", "-o", "rapport.docx.tmp", "rapport.md"], card_dir, empty)
+            os.replace(card_dir / "rapport.docx.tmp", card_dir / "rapport.docx")
+            return
+        await _run([*common, "-s", "-t", "typst", "-o", ".rapport.typ", "rapport.md"], card_dir, empty)
+        # Cache de paquets vide, hors du dossier de la carte.
         await _run(
             [
                 "typst",
@@ -77,9 +95,9 @@ async def _convert(card_dir: Path, fmt: Literal["pdf", "docx"]) -> None:
                 "--root",
                 str(card_dir),
                 "--package-path",
-                empty,
+                empty_name,
                 "--package-cache-path",
-                empty,
+                empty_name,
                 "--ignore-system-fonts",
                 "--format",
                 "pdf",
@@ -87,8 +105,9 @@ async def _convert(card_dir: Path, fmt: Literal["pdf", "docx"]) -> None:
                 "rapport.pdf.tmp",
             ],
             card_dir,
+            empty,
         )
-    os.replace(card_dir / "rapport.pdf.tmp", card_dir / "rapport.pdf")
+        os.replace(card_dir / "rapport.pdf.tmp", card_dir / "rapport.pdf")
 
 
 async def convert_report(card_dir: Path, fmt: Literal["pdf", "docx"], *, timeout: float) -> None:
