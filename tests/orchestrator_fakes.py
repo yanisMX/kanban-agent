@@ -63,9 +63,14 @@ def needs_info_outcome(questions: list[str]) -> AgentOutcome:
 
 
 def report_outcome(summary: str = "Résumé du rapport.", **changes: Any) -> AgentOutcome:
-    return ready_outcome(
-        cost_usd=0.2, turns=5, session_id="s-work", structured_output={"summary": summary}, **changes
-    )
+    fields: dict[str, Any] = {
+        "cost_usd": 0.2,
+        "turns": 5,
+        "session_id": "s-work",
+        "structured_output": {"summary": summary},
+    }
+    fields.update(changes)
+    return ready_outcome(**fields)
 
 
 def write_report(request: AgentRequest, text: str = "# Rapport\n\nContenu.\n") -> None:

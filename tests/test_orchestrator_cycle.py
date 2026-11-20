@@ -398,6 +398,7 @@ def test_unknown_cost_is_the_budget_and_flagged_as_estimated(tmp_path: Path) -> 
     card_id = env.submit()
     asyncio_run(settle(env, 4))
     _, body = env.comments(card_id)[-1]
+    assert "Échec (max_turns)" in body
     assert "Coût : 0.50 $ (estimé)." in body
     assert "Tours : inconnus" in body
     assert env.spent() == 0.50
@@ -493,7 +494,9 @@ def test_unconvertible_cost_is_the_budget_flagged_as_estimated(tmp_path: Path) -
     env = make_env(tmp_path, FakeRunner(work=work))
     card_id = env.submit()
     asyncio_run(settle(env, 4))
-    assert "Coût : 0.50 $ (estimé)." in env.comments(card_id)[-1][1]
+    _, body = env.comments(card_id)[-1]
+    assert "Échec (max_turns)" in body
+    assert "Coût : 0.50 $ (estimé)." in body
     assert env.spent() == 0.50 + 0.01
 
 
