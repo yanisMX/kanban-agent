@@ -1,6 +1,6 @@
 # 07: Conversion isolée du rapport en PDF et Word
 
-Status: in-progress
+Status: done
 Blocked by: 05
 Spec stories: 33, 34, 35
 Security boundary: yes
