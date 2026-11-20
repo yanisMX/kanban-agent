@@ -1,7 +1,8 @@
 {
   "feature": "kanban-etape-3-agents",
-  "feature_phase": "acceptance",
+  "feature_phase": "integration",
   "final_cycles": 1,
+  "qa_cycles": 1,
   "tickets": {
     "00": {
       "phase": "done",
