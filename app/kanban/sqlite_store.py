@@ -331,7 +331,7 @@ def _migrate(conn: sqlite3.Connection, version: int) -> None:
     if version == 0 and has_tables:
         raise SchemaVersionError(
             "Base sans version de schéma mais contenant déjà des tables : "
-            "ce n'est pas une base du Kanban, rien n'a été modifié."
+            "ce n'est pas une base du Kanban, aucune table n'a été modifiée."
         )
     conn.execute("PRAGMA foreign_keys = OFF")
     try:

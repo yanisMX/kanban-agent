@@ -649,6 +649,11 @@ Ticket 00 (prep) :
 - `TriageResult` n'a pas encore le validateur « `needs_info` → 1 à 5 questions, `ready` → aucune » : c'est une règle, posée au ticket 03 avec ses tests. `output_schema` et `load_limits` sont des squelettes.
 - Effet visible du ticket 00 : les cartes renvoyées par les outils MCP portent une clé `stage`, `null` tant que le ticket 01 ne la pose pas (ajout seul : aucune clé existante ne change). Les exécutions, absentes des outils MCP, gagnent `budget_usd`, `cost_estimated`, `cancel_requested` à leurs valeurs par défaut.
 
+Ticket 01 (`sqlite_store`) :
+- La migration lit `user_version` une seconde fois sous `BEGIN IMMEDIATE` et choisit la branche sur cette valeur, non sur la présence de tables : si un autre processus a déjà migré, elle annule et rend la main ; `user_version = 1` donne la migration v1 → v2, `user_version = 0` donne le schéma v2 direct. Cela couvre deux processus qui ouvrent la même base en même temps.
+- `SchemaVersionError` couvre aussi une base en `user_version = 0` qui contient déjà des tables (ce n'est pas une base du Kanban) : refus net, sans migration, au lieu d'une `OperationalError` obscure. Le mode WAL peut déjà avoir été posé sur le fichier avant ce refus ; aucune table n'est modifiée.
+- Le `ROLLBACK` d'une migration n'est émis que si une transaction est encore active (`conn.in_transaction`), pour ne pas masquer l'erreur d'origine.
+
 ## Questions tranchées
 
 Réponses de l'utilisateur et recommandations retenues (2026-11-19) :
