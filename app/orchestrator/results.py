@@ -38,4 +38,4 @@ class ReportResult(BaseModel):
 
 def output_schema(model: type[BaseModel]) -> dict[str, Any]:
     """Schéma JSON du résultat structuré, passé au SDK."""
-    raise NotImplementedError
+    return model.model_json_schema()
