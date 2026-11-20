@@ -655,6 +655,13 @@ Ticket 05 (`reconciler`, `card_files`) :
 - `LocalCardFiles.listing` et `deliverable` ne créent pas le dossier de la carte (dossier absent : liste vide, `None`) ; seuls `workdir` et `deliver` le créent.
 - Une erreur disque (`OSError`) à la liste des fichiers du commentaire d'échec est journalisée et le commentaire écrit « Fichiers : illisibles ».
 
+Ticket 06 (`reconciler`, `profiles`) :
+- Un passage lit `Board.schedule` d'abord, traite les annulations (tâche annulée, ou exécution orpheline close `cancelled` au coût de son budget, estimé), puis la pause, la concurrence et le plafond : l'ordre de l'architecture, qui remplace la note du ticket 05 (concurrence avant `schedule`).
+- Une `Orchestrator` garde en mémoire la tâche de chaque exécution, les annulations vues, la reprise de pause et les commentaires de plafond déjà publiés (carte, jour UTC).
+- Une heure de reprise absente, naïve ou déjà passée donne une pause de 15 minutes (une heure naïve est lue comme UTC).
+- Toute clôture que le cœur rend `cancelled` ajoute le commentaire « Exécution annulée. Coût : x $ [(estimé)]. Fichiers : … » sous l'acteur du profil.
+- `load_limits` refuse `MAX_TURNS` et `MAX_CONCURRENT_RUNS` non entiers ou ≤ 0, `MAX_BUDGET_USD` et `DAILY_BUDGET_USD` non finis ou ≤ 0.
+
 Ticket 01 (`sqlite_store`) :
 - La migration lit `user_version` une seconde fois sous `BEGIN IMMEDIATE` et choisit la branche sur cette valeur, non sur la présence de tables : si un autre processus a déjà migré, elle annule et rend la main ; `user_version = 1` donne la migration v1 → v2, `user_version = 0` donne le schéma v2 direct. Cela couvre deux processus qui ouvrent la même base en même temps.
 - `SchemaVersionError` couvre aussi une base en `user_version = 0` qui contient déjà des tables (ce n'est pas une base du Kanban) : refus net, sans migration, au lieu d'une `OperationalError` obscure. Le mode WAL peut déjà avoir été posé sur le fichier avant ce refus ; aucune table n'est modifiée.

@@ -6,6 +6,7 @@ du serveur (variables d'environnement) les plafonnent.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TypedDict
@@ -78,4 +79,35 @@ class LimitsConfigError(Exception):
 
 def load_limits(env: Mapping[str, str]) -> ServerLimits:
     """Lit les limites ; variable absente ou vide = défaut ; non finie ou ≤ 0 → `LimitsConfigError`."""
-    raise NotImplementedError
+    return ServerLimits(
+        max_turns=_read_int(env, "MAX_TURNS", 20),
+        max_budget_usd=_read_amount(env, "MAX_BUDGET_USD", 0.5),
+        daily_budget_usd=_read_amount(env, "DAILY_BUDGET_USD", 3.0),
+        max_concurrent_runs=_read_int(env, "MAX_CONCURRENT_RUNS", 1),
+    )
+
+
+def _read_amount(env: Mapping[str, str], name: str, default: float) -> float:
+    raw = env.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = float(raw)
+    except ValueError:
+        value = math.nan
+    if not math.isfinite(value) or value <= 0:
+        raise LimitsConfigError(f"{name} : un nombre fini strictement positif est attendu.")
+    return value
+
+
+def _read_int(env: Mapping[str, str], name: str, default: int) -> int:
+    raw = env.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        value = 0
+    if value <= 0:
+        raise LimitsConfigError(f"{name} : un entier strictement positif est attendu.")
+    return value

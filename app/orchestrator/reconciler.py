@@ -9,7 +9,7 @@ import asyncio
 import logging
 import math
 from collections.abc import Mapping
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from app.kanban.board import Board
 from app.kanban.errors import KanbanError
@@ -33,6 +33,7 @@ _CAUSES = {
 }
 _INVALID_CAUSE = "résultat de l'agent invalide"
 _NO_DELIVERABLE_CAUSE = "livrable impossible à produire"
+_DEFAULT_PAUSE = timedelta(minutes=15)
 _REASONS = {"failed": "error", "budget_exceeded": "budget_exceeded", "max_turns": "max_turns"}
 
 
@@ -63,16 +64,25 @@ class Orchestrator:
         self._clock: Clock = clock if clock is not None else (lambda: datetime.now(UTC))
         self._profiles = profiles
         self._tasks: set[asyncio.Task[None]] = set()
+        self._run_tasks: dict[int, asyncio.Task[None]] = {}
+        self._cancel_seen: set[int] = set()
+        self._pause_until: datetime | None = None
+        self._cap_notified: set[tuple[int, str]] = set()
 
     def _in_flight(self) -> int:
         return sum(1 for task in self._tasks if not task.done())
 
     async def reconcile_once(self) -> None:
-        """Un passage : concurrence, puis au plus un lancement en tâche de fond. Ne lève pas sur un
-        refus du tableau. Annulations, pause et plafond journalier viennent au ticket 06."""
+        """Un passage : annulations, pause, concurrence, plafond, puis au plus un lancement en tâche
+        de fond. Ne lève pas sur un refus du tableau."""
+        now = self._clock()
+        view = self._board.schedule("worker", since=_midnight(now))
+        for cancelling in view.cancelling:
+            self._cancel(cancelling)
+        if self._pause_until is not None and now < self._pause_until:
+            return
         if self._in_flight() >= self._limits.max_concurrent_runs:
             return
-        view = self._board.schedule("worker", since=_midnight(self._clock()))
         card = view.next_card
         if card is None or card.stage is None:
             return
@@ -80,6 +90,9 @@ class Orchestrator:
         budget = min(profile["max_budget_usd"], self._limits.max_budget_usd)
         if profile["card_budget_applies"] and card.max_budget_usd is not None:
             budget = min(budget, card.max_budget_usd)
+        if view.spent_usd + budget > self._limits.daily_budget_usd + 1e-9:
+            self._notify_cap(card, profile, view.spent_usd, now)
+            return
         try:
             run = self._board.start_run(profile["actor"], card.id, profile["kind"], budget_usd=budget)
         except KanbanError as error:
@@ -87,7 +100,57 @@ class Orchestrator:
             return
         task = asyncio.create_task(self._execute(run, card, profile, budget))
         self._tasks.add(task)
+        self._run_tasks[run.id] = task
+
+        def forget(_: asyncio.Task[None], run_id: int = run.id) -> None:
+            self._run_tasks.pop(run_id, None)
+            self._cancel_seen.discard(run_id)
+
         task.add_done_callback(self._tasks.discard)
+        task.add_done_callback(forget)
+
+    def _cancel(self, run: Run) -> None:
+        task = self._run_tasks.get(run.id)
+        if task is not None:
+            if not task.done():
+                self._cancel_seen.add(run.id)
+                task.cancel()
+            return
+        profile = None if run.kind == "review" else self._profiles.get(run.kind)
+        if profile is None:
+            logger.error("Exécution orpheline %s de type inconnu.", run.id)
+            return
+        card = self._board.get_card("worker", run.card_id)
+        budget = run.budget_usd if run.budget_usd is not None else 0.0
+        self._close_cancelled(run, card.id, profile["actor"], budget)
+
+    def _notify_cap(self, card: Card, profile: AgentProfile, spent: float, now: datetime) -> None:
+        key = (card.id, now.astimezone(UTC).date().isoformat())
+        if key in self._cap_notified:
+            return
+        self._cap_notified.add(key)
+        self._comment(
+            profile["actor"],
+            card.id,
+            f"Budget du jour atteint ({spent:.2f} $ engagés sur "
+            f"{self._limits.daily_budget_usd:.2f} $) : la carte repartira après minuit UTC.",
+        )
+
+    def _comment(self, actor: str, card_id: int, text: str) -> None:
+        try:
+            self._board.add_comment(actor, card_id, text)
+        except KanbanError as error:
+            logger.warning("Commentaire refusé sur la carte %s : %s", card_id, error)
+
+    def _file_names(self, card_id: int) -> str:
+        try:
+            return ", ".join(self._files.listing(card_id)) or "aucun"
+        except OSError:
+            logger.exception("Liste des fichiers illisible pour la carte %s.", card_id)
+            return "illisibles"
+
+    def _close_cancelled(self, run: Run, card_id: int, actor: str, budget: float) -> None:
+        self._close(run, card_id, actor, budget, "cancelled", None, "")
 
     async def wait_idle(self) -> None:
         """Attend la fin des exécutions lancées."""
@@ -115,6 +178,7 @@ class Orchestrator:
     async def _execute(self, run: Run, card: Card, profile: AgentProfile, budget: float) -> None:
         actor = profile["actor"]
         outcome: AgentOutcome | None = None
+        guard = asyncio.timeout(profile["max_run_seconds"])
         try:
             detail = self._board.get_card(actor, card.id)
             request = AgentRequest(
@@ -131,43 +195,76 @@ class Orchestrator:
                 adaptive_thinking=profile["kind"] == "work" and card.params.depth == "in_depth",
                 output_schema=output_schema(profile["result_model"]),
             )
-            outcome = await self._runner.run(request)
+            async with guard:
+                outcome = await self._runner.run(request)
+        except asyncio.CancelledError:
+            if run.id in self._cancel_seen:
+                self._close(run, card.id, actor, budget, "cancelled", None, "")
+                return
+            raise
+        except TimeoutError:
+            if guard.expired():
+                self._close(run, card.id, actor, budget, "timeout", None, _CAUSES["timeout"])
+            else:
+                logger.exception("Plantage du lanceur sur la carte %s.", card.id)
+                self._close(run, card.id, actor, budget, "failed", None, _CAUSES["failed"])
+            return
         except Exception:
             logger.exception("Plantage du lanceur sur la carte %s.", card.id)
-            self._close(run, card, actor, budget, "failed", None, _CAUSES["failed"])
+            self._close(run, card.id, actor, budget, "failed", None, _CAUSES["failed"])
+            return
+        if outcome.status == "rate_limited":
+            closed = self._close(run, card.id, actor, budget, "rate_limited", outcome, "")
+            if closed is not None and closed.status == "rate_limited":
+                self._pause(outcome, actor, card.id)
             return
         if outcome.status != "success":
             self._close(
-                run, card, actor, budget, outcome.status, outcome, _CAUSES.get(outcome.status, "")
+                run, card.id, actor, budget, outcome.status, outcome, _CAUSES.get(outcome.status, "")
             )
             return
         try:
             result = profile["result_model"].model_validate(outcome.structured_output)
         except Exception:
-            self._close(run, card, actor, budget, "failed", outcome, _INVALID_CAUSE)
+            self._close(run, card.id, actor, budget, "failed", outcome, _INVALID_CAUSE)
             return
         if isinstance(result, TriageResult):
             if result.verdict == "ready":
-                self._close(run, card, actor, budget, "success", outcome, "", "ready")
+                self._close(run, card.id, actor, budget, "success", outcome, "", "ready")
             else:
                 questions = "\n".join(f"{n}. {text}" for n, text in enumerate(result.questions, 1))
-                self._close(run, card, actor, budget, "success", outcome, "", "needs_info", questions)
+                self._close(run, card.id, actor, budget, "success", outcome, "", "needs_info", questions)
             return
         if not isinstance(result, ReportResult):
-            self._close(run, card, actor, budget, "failed", outcome, _INVALID_CAUSE)
+            self._close(run, card.id, actor, budget, "failed", outcome, _INVALID_CAUSE)
             return
         try:
             await self._files.deliver(card.id, card.params.output_format)
         except Exception as error:
             logger.warning("Livrable impossible pour la carte %s : %s", card.id, error)
-            self._close(run, card, actor, budget, "failed", outcome, _NO_DELIVERABLE_CAUSE)
+            self._close(run, card.id, actor, budget, "failed", outcome, _NO_DELIVERABLE_CAUSE)
             return
-        self._close(run, card, actor, budget, "success", outcome, "", "delivered", result.summary)
+        self._close(run, card.id, actor, budget, "success", outcome, "", "delivered", result.summary)
+
+    def _pause(self, outcome: AgentOutcome, actor: str, card_id: int) -> None:
+        now = self._clock()
+        resets = outcome.resets_at
+        if isinstance(resets, datetime):
+            resets = resets if resets.tzinfo is not None else resets.replace(tzinfo=UTC)
+        if not isinstance(resets, datetime) or resets <= now:
+            resets = now + _DEFAULT_PAUSE
+        self._pause_until = resets
+        shown = resets.astimezone(UTC).strftime("%H:%M")
+        self._comment(
+            actor,
+            card_id,
+            f"Limite d'usage de l'abonnement atteinte : reprise vers {shown} UTC.",
+        )
 
     def _close(
         self,
         run: Run,
-        card: Card,
+        card_id: int,
         actor: str,
         budget: float,
         status: str,
@@ -175,11 +272,11 @@ class Orchestrator:
         cause: str,
         issue: RunOutcome | None = None,
         comment: str | None = None,
-    ) -> None:
+    ) -> Run | None:
         cost, estimated = self._cost(outcome, budget)
         turns = outcome.turns if outcome is not None else None
-        if status == "rate_limited":
-            pass
+        if status in ("rate_limited", "cancelled"):
+            comment = None
         elif status != "success":
             reason = _REASONS.get(status, status)
             shown = (
@@ -189,20 +286,16 @@ class Orchestrator:
                 and 0 <= turns <= _MAX_TURNS_SHOWN
                 else "inconnus"
             )
-            try:
-                names = ", ".join(self._files.listing(card.id)) or "aucun"
-            except OSError:
-                logger.exception("Liste des fichiers illisible pour la carte %s.", card.id)
-                names = "illisibles"
             comment = (
                 f"Échec ({reason}) : {cause}. Tours : {shown}. "
-                f"Coût : {cost:.2f} ${' (estimé)' if estimated else ''}. Fichiers : {names}."
+                f"Coût : {cost:.2f} ${' (estimé)' if estimated else ''}. "
+                f"Fichiers : {self._file_names(card_id)}."
             )
         session = outcome.session_id if outcome is not None else None
         if not isinstance(session, str) or len(session) > _MAX_SESSION_ID:
             session = None
         try:
-            self._board.finish_run(
+            done = self._board.finish_run(
                 actor,
                 run.id,
                 status=status,
@@ -215,6 +308,15 @@ class Orchestrator:
             )
         except KanbanError as error:
             logger.error("Clôture refusée pour l'exécution %s : %s", run.id, error)
+            return None
+        if done.status == "cancelled":
+            self._comment(
+                actor,
+                card_id,
+                f"Exécution annulée. Coût : {cost:.2f} ${' (estimé)' if estimated else ''}. "
+                f"Fichiers : {self._file_names(card_id)}.",
+            )
+        return done
 
     @staticmethod
     def _cost(outcome: AgentOutcome | None, budget: float) -> tuple[float, bool]:
