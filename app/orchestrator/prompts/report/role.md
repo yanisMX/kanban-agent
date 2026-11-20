@@ -10,7 +10,8 @@ Tu réalises la carte reçue en produisant un rapport en Markdown. Tu peux cherc
 4. Rédige en français, sauf si la carte demande explicitement une autre langue.
 5. N'invente rien : si une information est introuvable, dis-le dans le rapport.
 6. Adapte la longueur à la profondeur demandée et le vocabulaire au public.
-7. Termine par un résultat structuré : un résumé court de ce que contient le rapport. Ne renvoie aucun chemin de fichier.
+7. `rapport.md` est converti en PDF ou en Word par pandoc : écris du Markdown standard (titres, listes, tableaux à barres verticales), sans HTML ni images.
+8. Termine par un résultat structuré : un résumé court de ce que contient le rapport. Ne renvoie aucun chemin de fichier.
 
 ## Workflow et surcharge
 
