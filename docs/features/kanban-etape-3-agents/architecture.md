@@ -673,6 +673,11 @@ Ticket 07 (`conversion`, `Dockerfile`, CI) :
 - Sécurité 07-1 : pandoc reçoit `--data-dir`, `HOME` et `XDG_DATA_HOME` vers un dossier temporaire vide hors de la carte (sinon un `init.lua` ou un gabarit écrit par l'agent dans `.local/share/pandoc` s'exécutait) ; `no_images.lua` vide les métadonnées (sinon `template: x.typ` important un fichier de l'agent). Tests ajoutés au cycle 3 ; `HOME` est aussi ce dossier vide (review 07-3).
 - `Dockerfile` et `ci.yml` portent chacun `PANDOC_VERSION`, `PANDOC_SHA256`, `TYPST_VERSION`, `TYPST_SHA256` (x86_64, archives officielles, `sha256sum -c`) ; `tests/test_conversion.py` vérifie qu'ils concordent. Le `Dockerfile` installe `curl` et `xz-utils` le temps du téléchargement, puis les purge.
 
+Ticket 08 (`server`, `http_app`, `deliverable_http`) :
+- `create_kanban_app(env, clock=None)` transmet l'horloge au `Board` ; `create_app` ne rouvre pas de tableau : il lit `kanban.state.board`.
+- `deliverable_app` répond 401 à tout acteur autre que `user` (jeton valide d'un ancien acteur compris), tant que le gardien charge encore les quatre jetons (ticket 09) ; 405 `Allow: GET` ensuite.
+- Le lifespan lance `orchestrator.run_forever()` après le nettoyage du tableau ; à l'arrêt, boucle annulée puis `shutdown()` avant la fermeture du tableau. L'ancienne API reste montée en dernier (`Mount("/")`, import local) jusqu'au ticket 09.
+
 ## Questions tranchées
 
 Réponses de l'utilisateur et recommandations retenues (2026-11-19) :
