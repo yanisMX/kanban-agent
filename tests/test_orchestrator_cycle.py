@@ -57,9 +57,18 @@ def test_cycle_triage_then_work_then_in_review(tmp_path: Path) -> None:
     assert env.running_card_ids() == []
 
 
+@pytest.mark.factory_green_ok(
+    reason="orchestrateur neuf après le déplacement : comportement existant, test resserré"
+)
 def test_card_already_in_progress_at_startup_is_processed(tmp_path: Path) -> None:
     env = make_env(tmp_path)
-    card_id = env.submit()  # passée « En cours » avant tout passage de l'orchestrateur
+    card_id = env.submit()
+    # Un orchestrateur neuf démarre après le déplacement : la carte est déjà « En cours ».
+    env.orch = Orchestrator(
+        env.board, env.runner, env.files, prompts=load_prompts(), limits=LIMITS, clock=env.clock
+    )
+    assert card_of(env, card_id).status == "in_progress"
+    assert env.runner.requests == []
     asyncio_run(settle(env, 2))
     assert card_of(env, card_id).status == "in_review"
 
@@ -270,12 +279,15 @@ def test_invalid_triage_output_fails_the_card_without_moving_it(tmp_path: Path) 
         assert [r.kind for r in env.runner.requests] == ["triage"]
 
 
+@pytest.mark.factory_green_ok(
+    reason="phrase de cause déjà produite : assertion resserrée, validation atteinte"
+)
 def test_invalid_report_output_fails_the_card_without_delivery(tmp_path: Path) -> None:
     for index, bad in enumerate([None, {"summary": ""}, {"summary": "ok", "path": "/x"}, {"x": 1}]):
 
         def work(request: AgentRequest, bad: Any = bad) -> AgentOutcome:
             write_report(request)
-            return report_outcome(structured_output=bad)
+            return ready_outcome(cost_usd=0.2, turns=5, session_id="s-work", structured_output=bad)
 
         env = make_env(tmp_path / str(index), FakeRunner(work=work))
         card_id = env.submit()
@@ -288,8 +300,10 @@ def test_invalid_report_output_fails_the_card_without_delivery(tmp_path: Path) -
             "error",
         ), bad
         assert env.comments(card_id)[-1][0] == "worker"
+        assert "Échec (error) : résultat de l'agent invalide." in env.comments(card_id)[-1][1], bad
 
 
+@pytest.mark.factory_green_ok(reason="phrase de cause déjà produite : assertion resserrée")
 def test_missing_report_fails_with_error_and_no_move(tmp_path: Path) -> None:
     env = make_env(tmp_path, FakeRunner(work=report_outcome()))
     card_id = env.submit()
@@ -297,8 +311,10 @@ def test_missing_report_fails_with_error_and_no_move(tmp_path: Path) -> None:
     card = card_of(env, card_id)
     assert (card.status, card.failed, card.failure_reason) == ("in_progress", True, "error")
     assert env.files.deliverable(card_id, "md") is None
+    assert "Échec (error) : livrable impossible à produire." in env.comments(card_id)[-1][1]
 
 
+@pytest.mark.factory_green_ok(reason="phrase de cause déjà produite : assertion resserrée")
 def test_failed_conversion_fails_with_error(tmp_path: Path) -> None:
     async def broken(card_dir: Path, fmt: str, *, timeout: float) -> None:
         raise DeliveryError("conversion en échec")
@@ -308,6 +324,7 @@ def test_failed_conversion_fails_with_error(tmp_path: Path) -> None:
     asyncio_run(settle(env, 4))
     card = card_of(env, card_id)
     assert (card.status, card.failed, card.failure_reason) == ("in_progress", True, "error")
+    assert "Échec (error) : livrable impossible à produire." in env.comments(card_id)[-1][1]
 
 
 def test_conversion_is_asked_for_the_card_format_and_card_goes_in_review(tmp_path: Path) -> None:
@@ -437,8 +454,12 @@ def test_refusals_of_the_board_never_raise_a_pass(tmp_path: Path) -> None:
     assert env.running_card_ids() == [card_id]
 
 
-@pytest.mark.factory_green_ok(reason="refus de clôture déjà géré : le test fixe le comportement")
-def test_close_refused_by_the_board_never_raises_and_leaves_the_run_open(tmp_path: Path) -> None:
+@pytest.mark.factory_green_ok(
+    reason="refus de clôture déjà journalisé : le journal est le seul effet observable"
+)
+def test_close_refused_by_the_board_never_raises_and_is_logged(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     def invalid_status(request: AgentRequest) -> AgentOutcome:
         return ready_outcome(status="statut-invalide", structured_output=None)
 
@@ -449,10 +470,48 @@ def test_close_refused_by_the_board_never_raises_and_leaves_the_run_open(tmp_pat
         await env.orch.reconcile_once()
         await env.orch.wait_idle()
 
-    asyncio_run(scenario())
+    with caplog.at_level("ERROR", logger="app.orchestrator.reconciler"):
+        asyncio_run(scenario())
     assert [r.kind for r in env.runner.requests] == ["triage"]
     assert env.running_card_ids() == [card_id]
     assert not card_of(env, card_id).failed
+    refusals = [
+        r
+        for r in caplog.records
+        if r.name == "app.orchestrator.reconciler"
+        and r.levelname == "ERROR"
+        and "Clôture refusée" in r.getMessage()
+    ]
+    assert len(refusals) == 1
+
+
+@pytest.mark.factory_green_ok(reason="coût hors bornes déjà ramené au budget estimé : cas ajouté")
+def test_unconvertible_cost_is_the_budget_flagged_as_estimated(tmp_path: Path) -> None:
+    def work(request: AgentRequest) -> AgentOutcome:
+        return report_outcome(status="max_turns", cost_usd=10**400)
+
+    env = make_env(tmp_path, FakeRunner(work=work))
+    card_id = env.submit()
+    asyncio_run(settle(env, 4))
+    assert "Coût : 0.50 $ (estimé)." in env.comments(card_id)[-1][1]
+    assert env.spent() == 0.50 + 0.01
+
+
+@pytest.mark.factory_green_ok(reason="liste illisible déjà gérée : cas ajouté")
+def test_unreadable_file_list_does_not_prevent_the_failure_comment(tmp_path: Path) -> None:
+    def unreadable(card_id: int) -> list[str]:
+        raise PermissionError("secret /data/x")
+
+    env = make_env(tmp_path, FakeRunner(work=report_outcome(status="max_turns")))
+    env.files.listing = unreadable  # type: ignore[method-assign]
+    card_id = env.submit()
+    asyncio_run(settle(env, 4))
+    card = card_of(env, card_id)
+    assert (card.failed, card.failure_reason) == (True, "max_turns")
+    assert env.running_card_ids() == []
+    body = env.comments(card_id)[-1][1]
+    assert "Fichiers : illisibles." in body
+    assert "secret" not in body
 
 
 @pytest.mark.factory_green_ok(reason="refus d'ouverture déjà géré : le test fixe le comportement")

@@ -8,6 +8,8 @@ import stat
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from app.orchestrator.card_files import LocalCardFiles
 from app.orchestrator.ports import DeliveryError
 
@@ -136,3 +138,11 @@ def test_deliverable_is_none_when_absent_or_a_link_out_of_the_folder(tmp_path: P
     outside.write_bytes(b"x")
     (folder / "rapport.pdf").symlink_to(outside)
     assert files.deliverable(1, "pdf") is None
+
+
+@pytest.mark.factory_green_ok(reason="lecture sans création déjà produite par le code vert : cas ajouté")
+def test_reading_a_deliverable_never_creates_the_card_folder(tmp_path: Path) -> None:
+    files = LocalCardFiles(tmp_path / "cards")
+    assert files.deliverable(9, "md") is None
+    assert files.listing(9) == []
+    assert not (tmp_path / "cards" / "9").exists()
