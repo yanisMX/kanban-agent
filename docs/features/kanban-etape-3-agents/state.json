@@ -58,9 +58,9 @@
       "attempts": 0
     },
     "08": {
-      "phase": "review",
+      "phase": "tests-fix",
       "security_boundary": true,
-      "review_cycles": 0,
+      "review_cycles": 1,
       "security_cycles": 0,
       "attempts": 0
     },
