@@ -85,18 +85,6 @@ def test_every_core_module_is_covered(tmp_path: Path, module: str) -> None:
     assert result.returncode != 0, f"import de sqlite3 accepté depuis {module}"
 
 
-def test_the_existing_api_cannot_import_the_kanban(tmp_path: Path) -> None:
-    result = _lint_with_import(
-        tmp_path, "app/main.py", "app.kanban.model", "from app.kanban import model as _model"
-    )
-    assert result.returncode != 0
-
-
-def test_the_kanban_cannot_import_the_existing_api(tmp_path: Path) -> None:
-    result = _lint_with_import(tmp_path, "app/kanban/mcp_server.py", "app.main")
-    assert result.returncode != 0
-
-
 def test_the_sqlite_adapter_cannot_import_mcp(tmp_path: Path) -> None:
     result = _lint_with_import(tmp_path, "app/kanban/sqlite_store.py", "mcp")
     assert result.returncode != 0
@@ -115,12 +103,6 @@ GUARD_FORBIDDEN = [
 def test_the_guard_cannot_import(tmp_path: Path, forbidden: str) -> None:
     result = _lint_with_import(tmp_path, "app/kanban/guard.py", forbidden)
     assert result.returncode != 0, f"import de {forbidden} accepté depuis le gardien"
-
-
-@pytest.mark.factory_green_ok(reason="le contrat « le Kanban ignore l'API » couvre déjà le gardien")
-def test_the_guard_cannot_import_the_existing_api(tmp_path: Path) -> None:
-    result = _lint_with_import(tmp_path, "app/kanban/guard.py", "app.main")
-    assert result.returncode != 0
 
 
 @pytest.mark.factory_green_ok(

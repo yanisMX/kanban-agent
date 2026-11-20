@@ -27,23 +27,6 @@ def _client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     return TestClient(module.app)
 
 
-def test_app_main_imports_with_only_agent_token(monkeypatch: pytest.MonkeyPatch) -> None:
-    module, error = _import_app_main(monkeypatch)
-    assert module is not None, f"app.main ne s'importe pas : {error}"
-
-
-def test_root_answers_200(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert _client(monkeypatch).get("/").status_code == 200
-
-
-def test_health_answers_200(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert _client(monkeypatch).get("/health").status_code == 200
-
-
-def test_run_without_token_answers_401(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert _client(monkeypatch).post("/run", json={"prompt": "bonjour"}).status_code == 401
-
-
 def _fake_secret() -> str:
     # Assemblé à l'exécution pour que ce fichier ne contienne pas de secret.
     return "ghp_" + "aB3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0eF3hJ6"

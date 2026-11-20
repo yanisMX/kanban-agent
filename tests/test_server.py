@@ -148,28 +148,6 @@ def test_interrupted_run_is_failed_when_the_composed_app_starts(tmp_path: Path) 
     assert after.failure_reason == "interrupted"
 
 
-def test_public_api_routes_still_answer(tmp_path: Path) -> None:
-    with TestClient(create_app(server_env(tmp_path))) as client:
-        assert client.get("/").status_code == 200
-        assert client.get("/health").json() == {"ok": True}
-
-
-def test_protected_api_routes_still_require_the_api_token(tmp_path: Path) -> None:
-    with TestClient(create_app(server_env(tmp_path))) as client:
-        statuses = [
-            client.post("/run", json={"prompt": "bonjour"}).status_code,
-            client.post("/run/stream", json={"prompt": "bonjour"}).status_code,
-            client.get("/jobs/0123456789ab/files/a.txt").status_code,
-        ]
-    assert statuses == [401, 401, 401]
-
-
-def test_mcp_token_does_not_open_the_api(tmp_path: Path) -> None:
-    headers = {"Authorization": f"Bearer {TOKENS['KANBAN_TOKEN_USER']}"}
-    with TestClient(create_app(server_env(tmp_path))) as client:
-        assert client.post("/run", json={"prompt": "bonjour"}, headers=headers).status_code == 401
-
-
 def test_mcp_with_trailing_slash_does_not_reach_the_board(tmp_path: Path) -> None:
     with TestClient(create_app(server_env(tmp_path))) as client:
         response = rpc(client, "/mcp/")

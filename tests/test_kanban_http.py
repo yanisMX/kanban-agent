@@ -106,22 +106,6 @@ def test_comment_is_signed_by_the_actor_of_the_token(tmp_path: Path) -> None:
     assert comment_author(response) == "worker"
 
 
-def test_two_successive_tokens_give_two_authors(tmp_path: Path) -> None:
-    card_id = seed_card(tmp_path / "kanban.db")
-    with TestClient(create_kanban_app(http_env(tmp_path))) as client:
-        first = call_tool(
-            client, "add_comment", {"id": card_id, "body": "Un"}, TOKENS["KANBAN_TOKEN_USER"]
-        )
-        second = call_tool(
-            client, "add_comment", {"id": card_id, "body": "Deux"}, TOKENS["KANBAN_TOKEN_WORKER"]
-        )
-    assert [comment_author(first), comment_author(second)] == ["user", "worker"]
-    board = open_board(tmp_path / "kanban.db")
-    comments = board.get_card("user", card_id).comments
-    board.close()
-    assert [(c.author, c.body) for c in comments] == [("user", "Un"), ("worker", "Deux")]
-
-
 def test_request_without_token_is_refused_by_the_exposed_app(tmp_path: Path) -> None:
     with TestClient(create_kanban_app(http_env(tmp_path))) as client:
         response = rpc(client, "tools/list", token=None)

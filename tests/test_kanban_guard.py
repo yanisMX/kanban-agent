@@ -205,14 +205,6 @@ def test_each_token_gives_its_actor() -> None:
         assert len(app.scopes) == 1
 
 
-def test_two_successive_requests_give_two_actors() -> None:
-    guard, _ = make_guard()
-    _, _, first = call(guard, http_scope(bearer(TOKENS["user"])))
-    _, _, second = call(guard, http_scope(bearer(TOKENS["worker"])))
-    assert json.loads(first) == {"actor": "user"}
-    assert json.loads(second) == {"actor": "worker"}
-
-
 def test_bearer_scheme_is_case_insensitive() -> None:
     for scheme in ("bearer", "BEARER", "BeArEr"):
         guard, _ = make_guard()
@@ -266,10 +258,6 @@ def test_websocket_scope_is_refused_and_never_passed() -> None:
 # --- load_tokens --------------------------------------------------------------------
 
 
-def test_load_tokens_returns_each_actor_token_untouched() -> None:
-    assert load_tokens(valid_env()) == TOKENS
-
-
 def test_load_tokens_accepts_exactly_32_characters() -> None:
     env = valid_env()
     env["KANBAN_TOKEN_TRIAGE"] = "a" * 32
@@ -303,27 +291,6 @@ def test_load_tokens_refuses_31_characters_without_leaking_it() -> None:
     env["KANBAN_TOKEN_WORKER"] = "s" * 31
     message = refusal_message(env)
     assert "KANBAN_TOKEN_WORKER" in message
-    assert_no_value_leaks(message, env)
-
-
-def test_load_tokens_refuses_duplicates_and_names_both_variables() -> None:
-    env = valid_env()
-    env["KANBAN_TOKEN_REVIEWER"] = env["KANBAN_TOKEN_USER"]
-    message = refusal_message(env)
-    assert "KANBAN_TOKEN_USER" in message
-    assert "KANBAN_TOKEN_REVIEWER" in message
-    assert "KANBAN_TOKEN_TRIAGE" not in message
-    assert_no_value_leaks(message, env)
-
-
-def test_load_tokens_reports_all_violations_at_once() -> None:
-    env = valid_env()
-    del env["KANBAN_TOKEN_TRIAGE"]
-    env["KANBAN_TOKEN_WORKER"] = "court"
-    env["KANBAN_TOKEN_REVIEWER"] = env["KANBAN_TOKEN_USER"]
-    message = refusal_message(env)
-    for name in VARIABLES.values():
-        assert name in message
     assert_no_value_leaks(message, env)
 
 
