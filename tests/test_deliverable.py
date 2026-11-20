@@ -1,0 +1,185 @@
+"""Ticket 08 : la route du livrable par l'application composée (seam 7), entrée exposée (F-014)."""
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+from orchestrator_fakes import FakeClock, FakeRunner
+from starlette.testclient import TestClient
+
+from app.kanban.sqlite_store import open_board
+from app.server import create_app
+
+PUBLIC_HOST = "2-29-182-174.sslip.io"
+TOKENS = {
+    "KANBAN_TOKEN_USER": "u" * 16 + "-user-token-" + "1" * 16,
+    "KANBAN_TOKEN_TRIAGE": "t" * 16 + "-triage-token-" + "2" * 16,
+    "KANBAN_TOKEN_WORKER": "w" * 16 + "-worker-token-" + "3" * 16,
+    "KANBAN_TOKEN_REVIEWER": "r" * 16 + "-reviewer-token-" + "4" * 16,
+}
+PARAMS = {
+    "task_type": "benchmark",
+    "subject": "Hébergeurs VPS européens",
+    "goal": "Choisir un hébergeur",
+    "audience": "Équipe technique",
+    "depth": "summary",
+    "output_format": "pdf",
+}
+CONTENT_TYPES = {
+    "md": "text/markdown; charset=utf-8",
+    "pdf": "application/pdf",
+    "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+}
+USER = {"Authorization": f"Bearer {TOKENS['KANBAN_TOKEN_USER']}", "Host": PUBLIC_HOST}
+
+
+@pytest.fixture(autouse=True)
+def agent_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AGENT_TOKEN", "jeton-api-de-test")
+
+
+def server_env(tmp_path: Path) -> dict[str, str]:
+    return {
+        **TOKENS,
+        "KANBAN_DB": str(tmp_path / "kanban.db"),
+        "DOMAIN": PUBLIC_HOST,
+        "WORK_ROOT": str(tmp_path / "work"),
+    }
+
+
+def build_app(tmp_path: Path) -> Any:
+    """Application composée avec faux lanceur et horloge ; un refus d'argument = test rouge."""
+    options: dict[str, Any] = {"runner": FakeRunner(), "clock": FakeClock()}
+    try:
+        return create_app(server_env(tmp_path), **options)
+    except TypeError as exc:
+        raise AssertionError(f"create_app n'accepte pas encore runner et clock : {exc}") from None
+
+
+def seed_card(tmp_path: Path, output_format: str = "pdf") -> int:
+    board = open_board(tmp_path / "kanban.db")
+    card = board.create_card(
+        "user",
+        {
+            "role": "report",
+            "title": "Carte",
+            "description": "D",
+            "params": {**PARAMS, "output_format": output_format},
+        },
+    )
+    board.close()
+    return card.id
+
+
+def write_deliverable(tmp_path: Path, card_id: int, name: str, content: bytes) -> Path:
+    folder = tmp_path / "work" / "cards" / str(card_id)
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / name
+    path.write_bytes(content)
+    return path
+
+
+@pytest.mark.parametrize("path", ["/cards/1/deliverable", "/cards/999/deliverable"])
+def test_deliverable_without_token_is_401_even_for_an_unknown_card(tmp_path: Path, path: str) -> None:
+    seed_card(tmp_path)
+    with TestClient(build_app(tmp_path)) as client:
+        response = client.get(path, headers={"Host": PUBLIC_HOST})
+    assert response.status_code == 401
+
+
+def test_deliverable_with_a_retired_actor_token_is_401(tmp_path: Path) -> None:
+    card_id = seed_card(tmp_path)
+    write_deliverable(tmp_path, card_id, "rapport.pdf", b"%PDF-1.7 contenu")
+    with TestClient(build_app(tmp_path)) as client:
+        statuses = [
+            client.get(
+                f"/cards/{card_id}/deliverable",
+                headers={"Authorization": f"Bearer {TOKENS[name]}", "Host": PUBLIC_HOST},
+            ).status_code
+            for name in ("KANBAN_TOKEN_TRIAGE", "KANBAN_TOKEN_WORKER", "KANBAN_TOKEN_REVIEWER")
+        ]
+    assert statuses == [401, 401, 401]
+
+
+def test_post_without_token_is_401_before_405(tmp_path: Path) -> None:
+    card_id = seed_card(tmp_path)
+    with TestClient(build_app(tmp_path)) as client:
+        response = client.post(f"/cards/{card_id}/deliverable", headers={"Host": PUBLIC_HOST})
+    assert response.status_code == 401
+
+
+@pytest.mark.parametrize("method", ["post", "put", "delete", "patch"])
+def test_other_methods_with_token_are_405_with_allow_get(tmp_path: Path, method: str) -> None:
+    card_id = seed_card(tmp_path)
+    write_deliverable(tmp_path, card_id, "rapport.pdf", b"%PDF-1.7 contenu")
+    with TestClient(build_app(tmp_path)) as client:
+        response = client.request(method, f"/cards/{card_id}/deliverable", headers=USER)
+    assert response.status_code == 405
+    assert response.headers.get("allow") == "GET"
+
+
+@pytest.mark.parametrize("fmt", ["md", "pdf", "docx"])
+def test_deliverable_is_served_as_an_attachment_with_its_type(tmp_path: Path, fmt: str) -> None:
+    card_id = seed_card(tmp_path, fmt)
+    content = b"contenu du livrable \x00\x01 binaire"
+    write_deliverable(tmp_path, card_id, f"rapport.{fmt}", content)
+    with TestClient(build_app(tmp_path)) as client:
+        response = client.get(f"/cards/{card_id}/deliverable", headers=USER)
+    assert response.status_code == 200
+    assert response.content == content
+    assert response.headers["content-type"] == CONTENT_TYPES[fmt]
+    assert response.headers["content-disposition"] == f'attachment; filename="carte-{card_id}.{fmt}"'
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["cache-control"] == "no-store"
+
+
+def test_unknown_card_is_404(tmp_path: Path) -> None:
+    seed_card(tmp_path)
+    with TestClient(build_app(tmp_path)) as client:
+        response = client.get("/cards/999/deliverable", headers=USER)
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Livrable introuvable."}
+
+
+def test_card_without_deliverable_is_404(tmp_path: Path) -> None:
+    card_id = seed_card(tmp_path)
+    with TestClient(build_app(tmp_path)) as client:
+        response = client.get(f"/cards/{card_id}/deliverable", headers=USER)
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Livrable introuvable."}
+
+
+def test_a_deliverable_of_another_format_is_not_served(tmp_path: Path) -> None:
+    card_id = seed_card(tmp_path, "pdf")
+    write_deliverable(tmp_path, card_id, "rapport.md", b"# autre format")
+    with TestClient(build_app(tmp_path)) as client:
+        response = client.get(f"/cards/{card_id}/deliverable", headers=USER)
+    assert response.status_code == 404
+
+
+def test_no_query_parameter_changes_what_is_served(tmp_path: Path) -> None:
+    card_id = seed_card(tmp_path, "md")
+    write_deliverable(tmp_path, card_id, "rapport.md", b"# le livrable")
+    secret = tmp_path / "secret.txt"
+    secret.write_text("marqueur-secret", encoding="utf-8")
+    with TestClient(build_app(tmp_path)) as client:
+        response = client.get(
+            f"/cards/{card_id}/deliverable",
+            params={"path": str(secret), "file": "../../secret.txt", "fmt": "pdf"},
+            headers=USER,
+        )
+    assert response.status_code == 200
+    assert response.content == b"# le livrable"
+
+
+def test_a_symlinked_deliverable_pointing_outside_is_404(tmp_path: Path) -> None:
+    card_id = seed_card(tmp_path, "md")
+    secret = tmp_path / "secret.txt"
+    secret.write_text("marqueur-secret", encoding="utf-8")
+    folder = tmp_path / "work" / "cards" / str(card_id)
+    folder.mkdir(parents=True)
+    (folder / "rapport.md").symlink_to(secret)
+    with TestClient(build_app(tmp_path)) as client:
+        response = client.get(f"/cards/{card_id}/deliverable", headers=USER)
+    assert response.status_code == 404
+    assert "marqueur-secret" not in response.text

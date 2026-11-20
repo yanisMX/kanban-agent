@@ -1,6 +1,6 @@
 # 08: Route du livrable et orchestrateur démarré avec le serveur
 
-Status: ready
+Status: in-progress
 Blocked by: 04, 07
 Spec stories: 2, 36, 37, 55
 Security boundary: yes
