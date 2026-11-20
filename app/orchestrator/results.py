@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class TriageResult(BaseModel):
@@ -18,6 +18,14 @@ class TriageResult(BaseModel):
 
     verdict: Literal["ready", "needs_info"]
     questions: list[Annotated[str, Field(min_length=1, max_length=500)]] = Field(max_length=5)
+
+    @model_validator(mode="after")
+    def _questions_match_verdict(self) -> TriageResult:
+        if self.verdict == "needs_info" and not self.questions:
+            raise ValueError("needs_info exige de 1 à 5 questions")
+        if self.verdict == "ready" and self.questions:
+            raise ValueError("ready n'a aucune question")
+        return self
 
 
 class ReportResult(BaseModel):
