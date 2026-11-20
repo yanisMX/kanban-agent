@@ -31,11 +31,12 @@ logger = logging.getLogger(__name__)
 
 async def _run(argv: list[str], card_dir: Path, home: Path) -> None:
     # `--data-dir` (pandoc) et XDG_DATA_HOME pointent un dossier vide hors de la carte : pandoc ne lit
-    # ni `init.lua` ni gabarit écrits par l'agent dans `card_dir/.local/share/pandoc`. HOME reste la
-    # carte (un test existant l'exige) ; voir le rapport.
+    # ni `init.lua` ni gabarit écrits par l'agent. HOME est ce même dossier vide, jamais la carte :
+    # `--data-dir` fait ignorer à pandoc les dossiers de données basés sur HOME, et aucun autre
+    # outil ne doit lire de configuration dans un dossier que l'agent peut écrire.
     env = {
         "PATH": os.environ.get("PATH", ""),
-        "HOME": str(card_dir),
+        "HOME": str(home),
         "XDG_DATA_HOME": str(home),
         "LANG": "C.UTF-8",
     }
