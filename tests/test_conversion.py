@@ -134,7 +134,7 @@ def test_healthy_markdown_gives_a_pdf(card_dir: Path) -> None:
 def test_conversion_leaves_no_temporary_file(card_dir: Path, fmt: Fmt) -> None:
     (card_dir / "rapport.md").write_text(HEALTHY)
     convert(card_dir, fmt)
-    assert sorted(p.name for p in card_dir.iterdir()) == ["rapport.md", f"rapport.{fmt}"]
+    assert sorted(p.name for p in card_dir.iterdir()) == sorted(["rapport.md", f"rapport.{fmt}"])
 
 
 def test_hostile_markdown_gives_a_docx_without_the_targeted_content(
