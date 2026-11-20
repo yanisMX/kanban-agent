@@ -10,6 +10,26 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends git ca-certificates sqlite3 \
     && rm -rf /var/lib/apt/lists/*
 
+# pandoc et Typst : versions et empreintes épinglées (x86_64), les mêmes que dans la CI
+# (.github/workflows/ci.yml ; tests/test_conversion.py vérifie la concordance).
+ARG PANDOC_VERSION=3.14
+ARG PANDOC_SHA256=c5f4720cdefb3f7bdc5d07202ef579feef0d1370773c873804dd8fdaa8c4f1b8
+ARG TYPST_VERSION=0.15.1
+ARG TYPST_SHA256=a6d077d0a95eed5a2eba715b2dae06be954f624ccbf85758a03f389ded33118c
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl xz-utils \
+    && curl -sSfL -o /tmp/pandoc.tar.gz \
+       "https://github.com/jgm/pandoc/releases/download/${PANDOC_VERSION}/pandoc-${PANDOC_VERSION}-linux-amd64.tar.gz" \
+    && echo "${PANDOC_SHA256}  /tmp/pandoc.tar.gz" | sha256sum -c - \
+    && tar -xzf /tmp/pandoc.tar.gz -C /usr/local --strip-components=1 "pandoc-${PANDOC_VERSION}/bin/pandoc" \
+    && curl -sSfL -o /tmp/typst.tar.xz \
+       "https://github.com/typst/typst/releases/download/v${TYPST_VERSION}/typst-x86_64-unknown-linux-musl.tar.xz" \
+    && echo "${TYPST_SHA256}  /tmp/typst.tar.xz" | sha256sum -c - \
+    && tar -xJf /tmp/typst.tar.xz -C /usr/local/bin --strip-components=1 typst-x86_64-unknown-linux-musl/typst \
+    && rm -f /tmp/pandoc.tar.gz /tmp/typst.tar.xz \
+    && apt-get purge -y curl xz-utils && apt-get autoremove -y \
+    && rm -rf /var/lib/apt/lists/*
+
 # Utilisateur non-root. Les dossiers montés en volume sont créés ici avec le bon
 # propriétaire, sinon Docker les crée en root et l'agent ne peut pas y écrire.
 RUN useradd -m -u 1000 app \

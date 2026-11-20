@@ -453,7 +453,7 @@ async def convert_report(card_dir: Path, fmt: Literal["pdf", "docx"], *, timeout
 ```
 
 - `asyncio.create_subprocess_exec` (jamais de shell), argv fixes, `cwd=card_dir`, environnement réduit à `PATH`, `HOME=card_dir`, `LANG=C.UTF-8` (aucun jeton, aucune clé), sortie standard ignorée, erreurs tronquées au journal.
-- Lecture commune : `pandoc --sandbox -f markdown-raw_html-raw_tex-raw_attribute --lua-filter <app/orchestrator/no_images.lua> rapport.md` ; le filtre remplace chaque image par son texte alternatif (pas d'images en v1). `--sandbox` interdit à pandoc de lire un autre fichier que ceux de la ligne de commande et le réseau ; il ne couvre pas la production du PDF, d'où l'étape Typst séparée.
+- Lecture commune : `pandoc --sandbox -f markdown --lua-filter <app/orchestrator/no_images.lua> rapport.md` ; le filtre remplace chaque image par son texte alternatif (pas d'images en v1) et retire tout contenu brut (`RawBlock`, `RawInline`) ; voir « Changements d'architecture », ticket 07. `--sandbox` interdit à pandoc de lire un autre fichier que ceux de la ligne de commande et le réseau ; il ne couvre pas la production du PDF, d'où l'étape Typst séparée.
 - `docx` : `-t docx -o rapport.docx.tmp`, puis renommage atomique en `rapport.docx`.
 - `pdf` : `-s -t typst -o .rapport.typ`, puis `typst compile --root <card_dir> --ignore-system-fonts .rapport.typ rapport.pdf.tmp` (et `--package-path`/`--package-cache-path` vers un dossier vide si la version épinglée les accepte), puis renommage en `rapport.pdf` ; `.rapport.typ` supprimé.
 - Durée totale bornée par `timeout` ; dépassement → processus tué (`kill` puis `wait`), `ConversionError` ; code de sortie non nul → `ConversionError`. L'annulation de la tâche tue aussi le processus.
@@ -666,6 +666,11 @@ Ticket 01 (`sqlite_store`) :
 - La migration lit `user_version` une seconde fois sous `BEGIN IMMEDIATE` et choisit la branche sur cette valeur, non sur la présence de tables : si un autre processus a déjà migré, elle annule et rend la main ; `user_version = 1` donne la migration v1 → v2, `user_version = 0` donne le schéma v2 direct. Cela couvre deux processus qui ouvrent la même base en même temps.
 - `SchemaVersionError` couvre aussi une base en `user_version = 0` qui contient déjà des tables (ce n'est pas une base du Kanban) : refus net, sans migration, au lieu d'une `OperationalError` obscure. Le mode WAL peut déjà avoir été posé sur le fichier avant ce refus ; aucune table n'est modifiée.
 - Le `ROLLBACK` d'une migration n'est émis que si une transaction est encore active (`conn.in_transaction`), pour ne pas masquer l'erreur d'origine.
+
+Ticket 07 (`conversion`, `Dockerfile`, CI) :
+- Les extensions `raw_*` ne sont plus retirées à la lecture : avec `-raw_html`, un `<script>alert(…)</script>` ou un bloc ```` ```{=typst} ```` devenait du texte visible dans le livrable. Le filtre `no_images.lua` supprime désormais tout `RawBlock` et `RawInline`, ce qui retire le contenu visé (critère 2) au lieu de l'afficher.
+- Typst reçoit `--format pdf` (le suffixe `.tmp` de sortie empêche de deviner le format). Les fichiers temporaires (`.rapport.typ`, `*.tmp`) sont supprimés en `finally`, succès ou échec.
+- `Dockerfile` et `ci.yml` portent chacun `PANDOC_VERSION`, `PANDOC_SHA256`, `TYPST_VERSION`, `TYPST_SHA256` (x86_64, archives officielles, `sha256sum -c`) ; `tests/test_conversion.py` vérifie qu'ils concordent. Le `Dockerfile` installe `curl` et `xz-utils` le temps du téléchargement, puis les purge.
 
 ## Questions tranchées
 
