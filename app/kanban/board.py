@@ -16,6 +16,7 @@ from typing import Any, Protocol, get_args
 from pydantic import ValidationError
 
 from app.kanban.errors import (
+    ActorNotAllowed,
     CardFailed,
     CardLocked,
     CardNotFound,
@@ -36,6 +37,8 @@ from app.kanban.model import (
     Role,
     Run,
     RunKind,
+    RunOutcome,
+    Schedule,
     Status,
 )
 
@@ -45,12 +48,24 @@ _ROLES: tuple[str, ...] = get_args(Role)
 
 _RUN_KINDS: tuple[str, ...] = get_args(RunKind)
 _MAX_SESSION_ID_LENGTH = 200
-_FINAL_RUN_STATUSES: tuple[str, ...] = ("success", "failed", "budget_exceeded", "max_turns")
+_OUTCOMES: tuple[str, ...] = get_args(RunOutcome)
+_FINAL_RUN_STATUSES: tuple[str, ...] = (
+    "success",
+    "failed",
+    "budget_exceeded",
+    "max_turns",
+    "timeout",
+    "cancelled",
+    "rate_limited",
+)
 _FAILURE_OF_RUN: dict[str, str] = {
     "failed": "error",
     "budget_exceeded": "budget_exceeded",
     "max_turns": "max_turns",
+    "timeout": "timeout",
 }
+_OUTCOME_ACTOR: dict[str, str] = {"ready": "triage", "needs_info": "triage", "delivered": "worker"}
+_OUTCOME_KIND: dict[str, str] = {"ready": "triage", "needs_info": "triage", "delivered": "work"}
 
 _TRANSITIONS: dict[str, tuple[str, ...]] = {
     "todo": ("in_progress",),
@@ -126,7 +141,15 @@ class Transaction(Protocol):
 
     def running_runs(self) -> list[Run]: ...
 
-    def insert_run(self, card_id: int, kind: RunKind, at: datetime) -> Run: ...
+    def insert_run(
+        self, card_id: int, kind: RunKind, at: datetime, budget_usd: float | None = None
+    ) -> Run: ...
+
+    def next_card_to_run(self) -> Card | None: ...
+
+    def cancelling_runs(self) -> list[Run]: ...
+
+    def spent_since(self, since: datetime) -> float: ...
 
     def save_run(self, run: Run) -> None: ...
 
@@ -272,6 +295,13 @@ class Board:
                 raise CardNotFound(f"Carte inconnue : {card_id}.")
             run = tx.running_run(card_id)
             if run is not None:
+                if actor == "user" and card.status == "in_progress" and status == "todo":
+                    cancelled = card.model_copy(
+                        update={"status": "todo", "stage": None, "updated_at": self._clock()}
+                    )
+                    tx.save_card(cancelled)
+                    tx.save_run(run.model_copy(update={"cancel_requested": True}))
+                    return cancelled
                 raise CardLocked(f"Carte verrouillée par l'exécution n° {run.id}.")
             allowed = _ACKNOWLEDGE if card.failed else _TRANSITIONS[card.status]
             if status not in allowed:
@@ -309,13 +339,27 @@ class Board:
                 raise CardNotFound(f"Carte inconnue : {card_id}.")
             return tx.insert_comment(card_id, author, text, self._clock())
 
-    def start_run(self, actor: str, card_id: int, kind: str) -> Run:
-        """Ouvre une exécution `running` ; `CardLocked` si une autre tourne, `CardFailed` si Échec."""
+    def start_run(self, actor: str, card_id: int, kind: str, *, budget_usd: float | None = None) -> Run:
+        """Ouvre une exécution `running` ; `CardLocked` si une autre tourne, `CardFailed` si Échec.
+
+        `budget_usd`, s'il est donné, est un nombre fini de 0 (exclu) à 1 000, enregistré.
+        """
         parse_actor(actor)
         if kind not in _RUN_KINDS:
             raise InvalidInput(
                 f"Type d'exécution (kind) invalide : {_clip(kind)!r}. Valeurs permises : "
                 f"{', '.join(_RUN_KINDS)}."
+            )
+        if budget_usd is not None and (
+            isinstance(budget_usd, bool)
+            or not isinstance(budget_usd, int | float)
+            or (isinstance(budget_usd, float) and not math.isfinite(budget_usd))
+            or budget_usd <= 0
+            or budget_usd > _MAX_COST_USD
+        ):
+            raise InvalidInput(
+                f"Budget invalide : {_clip(budget_usd)!r}. Un nombre de plus de 0 à {_MAX_COST_USD} "
+                "est attendu."
             )
         with self._store.transaction(write=True) as tx:
             card = tx.get_card(card_id)
@@ -329,7 +373,7 @@ class Board:
                     f"Ouverture refusée : la carte est en Échec ({card.failure_reason}). "
                     "Acquittez l'Échec en déplaçant la carte vers todo ou in_progress."
                 )
-            return tx.insert_run(card_id, kind, self._clock())  # type: ignore[arg-type]
+            return tx.insert_run(card_id, kind, self._clock(), budget_usd)  # type: ignore[arg-type]
 
     def finish_run(
         self,
@@ -340,8 +384,16 @@ class Board:
         cost_usd: float,
         duration_ms: int,
         session_id: str | None = None,
+        cost_estimated: bool = False,
+        outcome: str | None = None,
+        comment: str | None = None,
     ) -> Run:
-        """Clôture l'exécution, lève le verrou ; un statut d'échec pose le badge correspondant."""
+        """Clôture l'exécution, lève le verrou ; un statut d'échec pose le badge correspondant.
+
+        `outcome` (`ready`, `needs_info`, `delivered`) exige `status == "success"` et le bon acteur ;
+        `comment` est ajouté sous `actor`. Si l'annulation a été demandée, la clôture devient
+        `cancelled`, sans badge, issue ni commentaire.
+        """
         parse_actor(actor)
         if status not in _FINAL_RUN_STATUSES:
             raise InvalidInput(
@@ -376,26 +428,71 @@ class Board:
             raise InvalidInput(
                 f"Identifiant de session invalide : {_MAX_SESSION_ID_LENGTH} caractères au plus."
             )
+        if not isinstance(cost_estimated, bool):
+            raise InvalidInput("Coût estimé invalide : un booléen est attendu.")
+        text: str | None = None
+        if comment is not None:
+            text = comment.strip() if isinstance(comment, str) else ""
+            if not text or len(text) > _MAX_COMMENT:
+                raise InvalidInput(
+                    f"Commentaire invalide : de 1 à {_MAX_COMMENT} caractères après retrait des espaces."
+                )
+        if outcome is not None:
+            if outcome not in _OUTCOMES:
+                raise InvalidInput(
+                    f"Issue invalide : {_clip(outcome)!r}. Valeurs permises : {', '.join(_OUTCOMES)}."
+                )
+            if status != "success":
+                raise InvalidInput("Une issue exige le statut de clôture success.")
+            if outcome != "ready" and text is None:
+                raise InvalidInput(f"L'issue {outcome} exige un commentaire.")
+            if actor != _OUTCOME_ACTOR[outcome]:
+                raise ActorNotAllowed(
+                    f"L'issue {outcome} est réservée à l'acteur {_OUTCOME_ACTOR[outcome]}."
+                )
         with self._store.transaction(write=True) as tx:
             run = tx.get_run(run_id)
             if run is None:
                 raise RunNotFound(f"Exécution inconnue : {run_id}.")
             if run.status != "running":
                 raise RunNotRunning(f"Exécution {run_id} déjà clôturée (statut {run.status}).")
+            if outcome is not None and run.kind != _OUTCOME_KIND[outcome]:
+                raise InvalidInput(
+                    f"L'issue {outcome} exige une exécution de type {_OUTCOME_KIND[outcome]}."
+                )
             now = self._clock()
+            downgraded = run.cancel_requested and status != "cancelled"
+            final = "cancelled" if downgraded else status
             done = run.model_copy(
                 update={
-                    "status": status,
+                    "status": final,
                     "cost_usd": cost_usd,
                     "duration_ms": duration_ms,
                     "session_id": session_id,
                     "ended_at": now,
+                    "cost_estimated": cost_estimated,
                 }
             )
             tx.save_run(done)
-            reason = _FAILURE_OF_RUN.get(status)
+            if downgraded:
+                return done
+            reason = _FAILURE_OF_RUN.get(final)
             if reason is not None:
                 self._mark_failed(tx, run.card_id, reason, now)
+            if outcome is not None:
+                card = tx.get_card(run.card_id)
+                if card is not None:
+                    update: dict[str, Any] = {"updated_at": now}
+                    if outcome == "ready":
+                        update["stage"] = "work"
+                    else:
+                        update.update(
+                            status="needs_info" if outcome == "needs_info" else "in_review",
+                            stage=None,
+                        )
+                    tx.save_card(card.model_copy(update=update))
+            if text is not None and tx.get_card(run.card_id) is not None:
+                tx.insert_comment(run.card_id, parse_actor(actor), text, now)
             return done
 
     def recover_interrupted_runs(self, actor: str) -> list[Run]:
@@ -411,16 +508,29 @@ class Board:
                     elapsed = int((now - run.started_at).total_seconds() * 1000)
                 done = run.model_copy(
                     update={
-                        "status": "failed",
-                        "cost_usd": 0.0,
+                        "status": "cancelled" if run.cancel_requested else "failed",
+                        "cost_usd": 0.0 if run.budget_usd is None else run.budget_usd,
+                        "cost_estimated": run.budget_usd is not None,
                         "duration_ms": max(elapsed, 0),
                         "ended_at": now,
                     }
                 )
                 tx.save_run(done)
-                self._mark_failed(tx, run.card_id, "interrupted", now)
+                if not run.cancel_requested:
+                    self._mark_failed(tx, run.card_id, "interrupted", now)
                 recovered.append(done)
         return recovered
+
+    def schedule(self, actor: str, *, since: datetime) -> Schedule:
+        """Vue de la file en une lecture : carte suivante, annulations, exécutions, dépense."""
+        parse_actor(actor)
+        with self._store.transaction(write=False) as tx:
+            return Schedule(
+                next_card=tx.next_card_to_run(),
+                cancelling=tx.cancelling_runs(),
+                running=tx.running_runs(),
+                spent_usd=tx.spent_since(since.astimezone(UTC)),
+            )
 
     @staticmethod
     def _mark_failed(tx: Transaction, card_id: int, reason: str, now: datetime) -> None:

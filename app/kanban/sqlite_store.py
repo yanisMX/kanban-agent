@@ -258,11 +258,36 @@ class _SqliteTransaction:
         rows = self._conn.execute("SELECT * FROM runs WHERE status = 'running' ORDER BY id")
         return [_run(r) for r in rows.fetchall()]
 
-    def insert_run(self, card_id: int, kind: RunKind, at: datetime) -> Run:
+    def next_card_to_run(self) -> Card | None:
+        row = self._conn.execute(
+            "SELECT * FROM cards c WHERE c.status = 'in_progress' AND c.failed = 0 AND NOT EXISTS "
+            "(SELECT 1 FROM runs r WHERE r.card_id = c.id AND r.status = 'running') "
+            "ORDER BY c.id LIMIT 1"
+        ).fetchone()
+        return _card(row) if row else None
+
+    def cancelling_runs(self) -> list[Run]:
+        rows = self._conn.execute(
+            "SELECT * FROM runs WHERE status = 'running' AND cancel_requested = 1 ORDER BY id"
+        )
+        return [_run(r) for r in rows.fetchall()]
+
+    def spent_since(self, since: datetime) -> float:
+        row = self._conn.execute(
+            "SELECT COALESCE(SUM(CASE WHEN status = 'running' THEN COALESCE(budget_usd, 0) "
+            "ELSE COALESCE(cost_usd, 0) END), 0) FROM runs WHERE started_at >= ?",
+            (_iso(since),),
+        ).fetchone()
+        return float(row[0])
+
+    def insert_run(
+        self, card_id: int, kind: RunKind, at: datetime, budget_usd: float | None = None
+    ) -> Run:
         try:
             cursor = self._conn.execute(
-                "INSERT INTO runs (card_id, kind, status, started_at) VALUES (?, ?, 'running', ?)",
-                (card_id, kind, _iso(at)),
+                "INSERT INTO runs (card_id, kind, status, started_at, budget_usd) "
+                "VALUES (?, ?, 'running', ?, ?)",
+                (card_id, kind, _iso(at), budget_usd),
             )
         except sqlite3.IntegrityError:
             raise CardLocked(f"La carte {card_id} est verrouillée par une exécution en cours.") from None
@@ -276,6 +301,7 @@ class _SqliteTransaction:
             session_id=None,
             started_at=at,
             ended_at=None,
+            budget_usd=budget_usd,
         )
 
     def save_run(self, run: Run) -> None:
