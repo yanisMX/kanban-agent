@@ -9,9 +9,9 @@
       "attempts": 0
     },
     "01": {
-      "phase": "review",
+      "phase": "code",
       "security_boundary": true,
-      "review_cycles": 0,
+      "review_cycles": 1,
       "security_cycles": 1,
       "attempts": 0
     },
