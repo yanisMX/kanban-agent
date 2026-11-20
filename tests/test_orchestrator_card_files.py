@@ -50,7 +50,7 @@ def test_listing_is_bounded_and_names_are_truncated(tmp_path: Path) -> None:
     folder = files.workdir(1)
     for index in range(25):
         (folder / f"f{index:02d}.md").write_text("x", encoding="utf-8")
-    (folder / ("z" * 300)).write_text("x", encoding="utf-8")
+    (folder / ("z" * 200)).write_text("x", encoding="utf-8")
     names = files.listing(1)
     assert names[:20] == [f"f{index:02d}.md" for index in range(20)]
     assert len(names) == 21
