@@ -1,6 +1,6 @@
 # 03: Prompts versionnés et résultats structurés revalidés
 
-Status: in-progress
+Status: done
 Blocked by: 00
 Spec stories: 11, 16, 17, 20, 25, 26, 27, 28, 29, 31
 Security boundary: yes
