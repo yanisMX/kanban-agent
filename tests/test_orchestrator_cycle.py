@@ -10,6 +10,7 @@ import asyncio
 from pathlib import Path
 from typing import Any
 
+import pytest
 from orchestrator_fakes import (
     LIMITS,
     MIDNIGHT,
@@ -27,7 +28,9 @@ from orchestrator_fakes import (
 
 from app.kanban.model import Run
 from app.orchestrator.ports import AgentOutcome, AgentRequest, DeliveryError
-from app.orchestrator.profiles import ServerLimits
+from app.orchestrator.profiles import PROFILES, ServerLimits
+from app.orchestrator.prompts import load_prompts
+from app.orchestrator.reconciler import Orchestrator
 
 
 def card_of(env: Env, card_id: int) -> Any:
@@ -322,11 +325,16 @@ def test_conversion_is_asked_for_the_card_format_and_card_goes_in_review(tmp_pat
     assert env.files.deliverable(card_id, "pdf") is not None
 
 
-FAILURES = [("failed", "error"), ("max_turns", "max_turns"), ("budget_exceeded", "budget_exceeded")]
+FAILURES = [
+    ("failed", "error", "l'agent a échoué"),
+    ("max_turns", "max_turns", "nombre de tours maximal atteint"),
+    ("budget_exceeded", "budget_exceeded", "budget de l'agent dépassé"),
+]
 
 
+@pytest.mark.factory_green_ok(reason="cause et coût déjà produits : assertions resserrées")
 def test_runner_failure_sets_the_badge_and_leaves_an_automatic_comment(tmp_path: Path) -> None:
-    for status, reason in FAILURES:
+    for status, reason, cause in FAILURES:
 
         def work(request: AgentRequest, status: Any = status) -> AgentOutcome:
             write_report(request)
@@ -346,8 +354,9 @@ def test_runner_failure_sets_the_badge_and_leaves_an_automatic_comment(tmp_path:
         assert (card.status, card.failed, card.failure_reason) == ("in_progress", True, reason)
         author, body = env.comments(card_id)[-1]
         assert author == "worker"
-        assert f"Échec ({reason})" in body
+        assert f"Échec ({reason}) : {cause}." in body
         assert "Tours : 7" in body
+        assert "Coût : 0.12 $." in body
         assert "rapport.md" in body
         assert "(estimé)" not in body
 
@@ -363,6 +372,7 @@ def test_triage_failure_comment_is_signed_triage(tmp_path: Path) -> None:
     assert "Échec (max_turns)" in body
 
 
+@pytest.mark.factory_green_ok(reason="coût estimé déjà produit : assertion resserrée")
 def test_unknown_cost_is_the_budget_and_flagged_as_estimated(tmp_path: Path) -> None:
     def work(request: AgentRequest) -> AgentOutcome:
         return report_outcome(status="max_turns", cost_usd=None, turns=None)
@@ -371,7 +381,7 @@ def test_unknown_cost_is_the_budget_and_flagged_as_estimated(tmp_path: Path) -> 
     card_id = env.submit()
     asyncio_run(settle(env, 4))
     _, body = env.comments(card_id)[-1]
-    assert "(estimé)" in body
+    assert "Coût : 0.50 $ (estimé)." in body
     assert "Tours : inconnus" in body
     assert env.spent() == 0.50
 
@@ -425,6 +435,51 @@ def test_refusals_of_the_board_never_raise_a_pass(tmp_path: Path) -> None:
     asyncio_run(scenario())
     assert env.runner.requests == []
     assert env.running_card_ids() == [card_id]
+
+
+@pytest.mark.factory_green_ok(reason="refus de clôture déjà géré : le test fixe le comportement")
+def test_close_refused_by_the_board_never_raises_and_leaves_the_run_open(tmp_path: Path) -> None:
+    def invalid_status(request: AgentRequest) -> AgentOutcome:
+        return ready_outcome(status="statut-invalide", structured_output=None)
+
+    env = make_env(tmp_path, FakeRunner(triage=invalid_status))
+    card_id = env.submit()
+
+    async def scenario() -> None:
+        await env.orch.reconcile_once()
+        await env.orch.wait_idle()
+
+    asyncio_run(scenario())
+    assert [r.kind for r in env.runner.requests] == ["triage"]
+    assert env.running_card_ids() == [card_id]
+    assert not card_of(env, card_id).failed
+
+
+@pytest.mark.factory_green_ok(reason="refus d'ouverture déjà géré : le test fixe le comportement")
+def test_open_refused_by_the_board_never_raises_and_opens_no_run(tmp_path: Path) -> None:
+    env = make_env(tmp_path)
+    card_id = env.submit()
+    greedy = {**PROFILES, "triage": {**PROFILES["triage"], "max_budget_usd": 5000.0}}
+    big = ServerLimits(max_turns=20, max_budget_usd=5000.0, daily_budget_usd=3.0, max_concurrent_runs=1)
+    orch = Orchestrator(
+        env.board,
+        env.runner,
+        env.files,
+        prompts=load_prompts(),
+        limits=big,
+        clock=env.clock,
+        profiles=greedy,  # type: ignore[arg-type]
+    )
+
+    async def scenario() -> None:
+        for _ in range(3):
+            await orch.reconcile_once()
+        await orch.wait_idle()
+
+    asyncio_run(scenario())
+    assert env.runner.requests == []
+    assert env.running_card_ids() == []
+    assert not card_of(env, card_id).failed
 
 
 def test_outliers_from_the_runner_are_bounded_before_closing(tmp_path: Path) -> None:
