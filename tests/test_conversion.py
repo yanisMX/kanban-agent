@@ -200,7 +200,75 @@ def test_conversion_environment_holds_no_secret(
     convert(card_dir, "docx")
     environment = seen.read_text()
     assert MARKER not in environment
-    assert f"HOME={card_dir}" in environment
+    assert f"HOME={card_dir}" not in environment, "HOME ne doit pas être le dossier écrit par l'agent"
+
+
+DATA_DIRS = (".pandoc", ".local/share/pandoc")
+GREEN_REASON = (
+    "régression du correctif sécurité 07-security-1 ({fix}), déjà appliqué ; "
+    "rouge vérifié en retirant le correctif"
+)
+
+
+def plant_pandoc_data(card_dir: Path, side_effect: Path) -> None:
+    for relative in DATA_DIRS:
+        data = card_dir / relative
+        (data / "templates").mkdir(parents=True)
+        (data / "init.lua").write_text(f'os.execute("touch {side_effect}")\n')
+        (data / "templates" / "default.typst").write_text(f"{MARKER}\n$body$\n")
+        (data / "templates" / "default.openxml").write_text(f"{MARKER}\n")
+
+
+@pytest.mark.factory_green_ok(reason=GREEN_REASON.format(fix="--data-dir"))
+def test_pandoc_data_planted_in_the_card_has_no_effect_on_a_docx(tmp_path: Path, card_dir: Path) -> None:
+    side_effect = tmp_path / "init-ran"
+    plant_pandoc_data(card_dir, side_effect)
+    (card_dir / "rapport.md").write_text(HEALTHY)
+    convert(card_dir, "docx")
+    assert not side_effect.exists(), "un init.lua écrit dans la carte a été exécuté par pandoc"
+    assert MARKER not in docx_text(card_dir / "rapport.docx")
+
+
+@pytest.mark.factory_green_ok(reason=GREEN_REASON.format(fix="--data-dir"))
+def test_pandoc_data_planted_in_the_card_has_no_effect_on_a_pdf(
+    tmp_path: Path, card_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    capture = tmp_path / "captured.typ"
+    wrap_tool(
+        tmp_path,
+        monkeypatch,
+        "typst",
+        f'for a in "$@"; do case "$a" in *.typ) cp "$a" "{capture}";; esac; done',
+    )
+    side_effect = tmp_path / "init-ran"
+    plant_pandoc_data(card_dir, side_effect)
+    (card_dir / "rapport.md").write_text(HEALTHY)
+    convert(card_dir, "pdf")
+    assert not side_effect.exists(), "un init.lua écrit dans la carte a été exécuté par pandoc"
+    source = capture.read_text()
+    assert MARKER not in source
+    assert "Titre du rapport" in source
+
+
+@pytest.mark.factory_green_ok(reason=GREEN_REASON.format(fix="Meta vide"))
+def test_template_front_matter_does_not_import_a_card_file(
+    tmp_path: Path, card_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    capture = tmp_path / "captured.typ"
+    wrap_tool(
+        tmp_path,
+        monkeypatch,
+        "typst",
+        f'for a in "$@"; do case "$a" in *.typ) cp "$a" "{capture}";; esac; done',
+    )
+    (card_dir / "x.typ").write_text(f"#let conf(doc) = [{MARKER} #doc]\n")
+    (card_dir / "rapport.md").write_text(f'---\ntemplate: "x.typ"\n---\n\n{HEALTHY}')
+    convert(card_dir, "pdf")
+    source = capture.read_text()
+    assert "x.typ" not in source
+    assert "#import" not in source
+    assert MARKER not in source
+    assert "Titre du rapport" in source
 
 
 @pytest.mark.parametrize("fmt", ["docx", "pdf"])
