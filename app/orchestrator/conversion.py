@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import logging
 import os
+import tempfile
 from pathlib import Path
 from typing import Literal, Protocol
 
@@ -67,20 +68,26 @@ async def _convert(card_dir: Path, fmt: Literal["pdf", "docx"]) -> None:
         os.replace(card_dir / "rapport.docx.tmp", card_dir / "rapport.docx")
         return
     await _run([*common, "-s", "-t", "typst", "-o", ".rapport.typ", "rapport.md"], card_dir)
-    await _run(
-        [
-            "typst",
-            "compile",
-            "--root",
-            str(card_dir),
-            "--ignore-system-fonts",
-            "--format",
-            "pdf",
-            ".rapport.typ",
-            "rapport.pdf.tmp",
-        ],
-        card_dir,
-    )
+    # Cache de paquets vide, hors du dossier de la carte : aucun `@preview` ne peut être chargé.
+    with tempfile.TemporaryDirectory(prefix="typst-empty-") as empty:
+        await _run(
+            [
+                "typst",
+                "compile",
+                "--root",
+                str(card_dir),
+                "--package-path",
+                empty,
+                "--package-cache-path",
+                empty,
+                "--ignore-system-fonts",
+                "--format",
+                "pdf",
+                ".rapport.typ",
+                "rapport.pdf.tmp",
+            ],
+            card_dir,
+        )
     os.replace(card_dir / "rapport.pdf.tmp", card_dir / "rapport.pdf")
 
 
