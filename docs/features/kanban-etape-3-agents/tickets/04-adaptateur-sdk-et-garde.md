@@ -1,6 +1,6 @@
 # 04: Adaptateur du Claude Agent SDK et garde de chemins
 
-Status: ready
+Status: in-progress
 Blocked by: 00
 Spec stories: 15, 18, 19, 21, 22
 Security boundary: yes
