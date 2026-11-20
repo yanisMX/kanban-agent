@@ -14,6 +14,7 @@ from starlette.testclient import TestClient
 from app.kanban.errors import SchemaVersionError
 from app.kanban.sqlite_store import open_board
 from app.orchestrator.profiles import LimitsConfigError
+from app.orchestrator.prompts import PromptsMissing
 from app.server import create_app
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -133,6 +134,23 @@ def test_invalid_limits_refuse_startup_without_secret_values(
             assert secret not in message
         return
     raise AssertionError("une limite invalide aurait dû empêcher le démarrage")
+
+
+@pytest.mark.factory_green_ok(reason="caractérisation : create_app lit déjà les prompts au démarrage")
+def test_missing_prompts_refuse_startup_without_secret_values(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken_prompts(*_args: Any, **_kwargs: Any) -> Any:
+        raise PromptsMissing("Fichier de prompt manquant ou illisible : triage.md")
+
+    monkeypatch.setattr("app.server.load_prompts", broken_prompts)
+    try:
+        build_app(server_env(tmp_path))
+    except PromptsMissing as exc:
+        for secret in TOKENS.values():
+            assert secret not in str(exc)
+        return
+    raise AssertionError("des prompts manquants auraient dû empêcher le démarrage")
 
 
 @pytest.mark.factory_green_ok(reason="caractérisation : une base d'une version future est déjà refusée")

@@ -141,6 +141,15 @@ def test_unknown_card_is_404(tmp_path: Path) -> None:
     assert response.json() == {"detail": "Livrable introuvable."}
 
 
+@pytest.mark.parametrize("card_id", [2**63, 99999999999999999999999])
+def test_a_card_id_out_of_range_is_404_not_500(tmp_path: Path, card_id: int) -> None:
+    seed_card(tmp_path)
+    with TestClient(build_app(tmp_path), raise_server_exceptions=False) as client:
+        response = client.get(f"/cards/{card_id}/deliverable", headers=USER)
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Livrable introuvable."}
+
+
 def test_card_without_deliverable_is_404(tmp_path: Path) -> None:
     card_id = seed_card(tmp_path)
     with TestClient(build_app(tmp_path)) as client:
