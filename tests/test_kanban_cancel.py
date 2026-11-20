@@ -156,7 +156,7 @@ def test_in_progress_to_todo_is_refused_without_a_running_run() -> None:
     board = open_board(":memory:")
     card_id = in_progress_card(board)
 
-    refused(TransitionRefused, lambda: ask_cancel(board, card_id))
+    refused(TransitionRefused, lambda: board.move_card("user", card_id, "todo"))
 
     assert board.get_card("user", card_id).status == "in_progress"
 
