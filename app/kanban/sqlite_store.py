@@ -174,6 +174,8 @@ class _SqliteTransaction:
         self._conn = conn
 
     def get_card(self, card_id: int) -> Card | None:
+        if not 0 < card_id < 2**63:  # hors des entiers SQLite : aucune carte ne peut exister
+            return None
         row = self._conn.execute("SELECT * FROM cards WHERE id = ?", (card_id,)).fetchone()
         return _card(row) if row else None
 
