@@ -1,6 +1,6 @@
 # 09: Retrait de l'ancienne API et des jetons sans usage
 
-Status: ready
+Status: in-progress
 Blocked by: 08
 Spec stories: 43, 52, 53
 Security boundary: yes

@@ -1,30 +1,11 @@
-"""Démarrage de l'API (ticket 02) : TestClient et gitleaks sur des dossiers temporaires."""
+"""Outillage gitleaks (ticket 02 du socle), sur des dossiers temporaires."""
 
-import importlib
 import subprocess
-import sys
 from pathlib import Path
-from types import ModuleType
 
 import pytest
-from fastapi.testclient import TestClient
 
 ROOT = Path(__file__).resolve().parent.parent
-
-
-def _import_app_main(monkeypatch: pytest.MonkeyPatch) -> tuple[ModuleType | None, str]:
-    monkeypatch.setenv("AGENT_TOKEN", "jeton-factice-de-test")
-    monkeypatch.delitem(sys.modules, "app.main", raising=False)
-    try:
-        return importlib.import_module("app.main"), ""
-    except Exception as e:  # noqa: BLE001
-        return None, f"{type(e).__name__}: {e}"
-
-
-def _client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    module, error = _import_app_main(monkeypatch)
-    assert module is not None, f"app.main ne s'importe pas : {error}"
-    return TestClient(module.app)
 
 
 def _fake_secret() -> str:

@@ -1,4 +1,4 @@
-"""Ticket 02 : l'agent /run ne voit aucun jeton, l'image reste non-root."""
+"""L'image reste non-root."""
 
 import re
 from pathlib import Path
@@ -6,13 +6,6 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-TOKEN_NAMES = [
-    "AGENT_TOKEN",
-    "KANBAN_TOKEN_USER",
-    "KANBAN_TOKEN_TRIAGE",
-    "KANBAN_TOKEN_WORKER",
-    "KANBAN_TOKEN_REVIEWER",
-]
 
 
 def _last_user(text: str) -> str | None:
