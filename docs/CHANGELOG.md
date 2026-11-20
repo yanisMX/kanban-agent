@@ -45,3 +45,12 @@
 - `/mcp` n'accepte que `POST` (405 et `Allow: POST` sinon, après le 401) ; 403 sur `Origin` inconnu désormais testé.
 - Erreur imprévue d'un outil MCP : message générique `Erreur interne du serveur.`, détail et pile dans les journaux (`ERROR`).
 - 415 tests. Reste ouvert (mineur) : test comparant les listes de noms de jetons, épinglage de `claude_agent_sdk` et `mcp`, `HEAD`/`OPTIONS` non testés, isolation réelle de l'agent (étape 3).
+
+## 2026-11-20 : Kanban étape 3 (orchestrateur et agents)
+
+- Nouveau paquet `app/orchestrator/` : `Orchestrator` (`reconcile_once`, file par `id`, une exécution à la fois) lance un agent de tri (`triage`, sans outils) puis un agent de réalisation (`work`, fichiers et web) pour les cartes « En cours » ; prompts versionnés, résultats structurés revalidés, livrable `rapport.md` déposé par le serveur, conversion PDF (pandoc puis Typst) et Word isolée.
+- Garde de chemins (`PreToolUse`), agents sans `Bash`, sans MCP et sans jeton ; garde-fous : durée, budget par exécution, plafond quotidien `DAILY_BUDGET_USD` (3 $), pause sur limite d'usage, annulation par l'utilisateur.
+- Tableau : schéma v2 (migration automatique depuis v1), phase `stage`, issues d'exécution, `Board.schedule`, horloge injectée.
+- Nouvelle route `GET /cards/{id}/deliverable` ; l'orchestrateur démarre et s'arrête avec le lifespan de `app.server`.
+- Retraits : `app/main.py` (API `/run`), la page web, `AGENT_TOKEN`, `MODEL` et les jetons `triage`/`worker`/`reviewer` ; un seul jeton `KANBAN_TOKEN_USER`. pandoc et Typst épinglés dans le `Dockerfile` et la CI.
+- 859 tests. Reste ouvert (mineur) : épingler `claude-agent-sdk`, accolades du garde de chemins, SSRF par `WebFetch`, borne de `resets_at`. Critère 32 (rapport PDF de bout en bout) à vérifier après déploiement ; sauvegarder `/data/kanban.db` avant, supprimer ensuite les anciens secrets GitHub.
