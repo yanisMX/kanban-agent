@@ -1,6 +1,6 @@
 # 05: L'orchestrateur fait avancer les cartes « En cours » (le cycle)
 
-Status: in-progress
+Status: done
 Blocked by: 02, 03
 Spec stories: 1, 3, 4, 6, 7, 8, 9, 10, 12, 13, 23, 24, 30, 32, 38, 39, 46, 54
 Security boundary: yes
