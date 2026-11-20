@@ -1,6 +1,6 @@
 # 06: Les garde-fous de l'orchestrateur : durée, plafond, limite d'usage, annulation
 
-Status: ready
+Status: in-progress
 Blocked by: 05
 Spec stories: 40, 41, 42, 43, 44, 45, 50
 Security boundary: yes
