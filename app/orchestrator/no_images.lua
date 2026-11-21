@@ -12,6 +12,28 @@ function RawInline()
   return {}
 end
 
+-- Les attributs `typst:*` (et `tex:`, `latex:`, `html:`) sont recopiés tels quels par l'écrivain Typst
+-- en code évalué (`fill: read(...)`) : ils sont du contenu brut déguisé, retirés de chaque élément.
+local function clean_attr(element)
+  local attr = element.attr
+  if attr == nil then
+    return nil
+  end
+  local kept, changed = {}, false
+  for key, value in pairs(attr.attributes) do
+    if key:match("^typst:") or key:match("^tex:") or key:match("^latex:") or key:match("^html:") then
+      changed = true
+    else
+      kept[#kept + 1] = { key, value }
+    end
+  end
+  if not changed then
+    return nil
+  end
+  element.attr = pandoc.Attr(attr.identifier, attr.classes, kept)
+  return element
+end
+
 -- Aucune métadonnée : le front matter (`template`, `margin`, `mainfont`…) finirait dans le gabarit
 -- Typst en contexte de code, ce qui permettrait d'importer un fichier écrit par l'agent.
 function Meta()
@@ -51,6 +73,7 @@ local function measure(tbl, count)
 end
 
 function Table(tbl)
+  clean_attr(tbl)
   local count = #tbl.colspecs
   local longest, word = measure(tbl, count)
   local total, word_total = 0, 0
@@ -80,6 +103,23 @@ local function allow_table_breaks(doc)
 end
 
 return {
-  { Image = Image, RawBlock = RawBlock, RawInline = RawInline, Meta = Meta, Table = Table },
+  {
+    Image = Image,
+    RawBlock = RawBlock,
+    RawInline = RawInline,
+    Meta = Meta,
+    Table = Table,
+    Div = clean_attr,
+    Span = clean_attr,
+    Figure = clean_attr,
+    Header = clean_attr,
+    Code = clean_attr,
+    CodeBlock = clean_attr,
+    Link = clean_attr,
+    Cell = clean_attr,
+    Row = clean_attr,
+    TableHead = clean_attr,
+    TableFoot = clean_attr,
+  },
   { Pandoc = allow_table_breaks },
 }
