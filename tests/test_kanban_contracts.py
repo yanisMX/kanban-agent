@@ -257,3 +257,22 @@ def test_no_contract_names_the_retired_api() -> None:
         if "app.main" in c.get("source_modules", []) + c.get("forbidden_modules", [])
     ]
     assert cited == []
+
+
+@pytest.mark.factory_green_ok(reason="le contrat couvre déjà chaque module")
+def test_every_orchestrator_module_but_the_sdk_adapter_is_under_the_sdk_contract() -> None:
+    import pkgutil
+
+    import app.orchestrator
+
+    config = tomllib.loads((ROOT / "pyproject.toml").read_text())
+    contracts = [
+        c
+        for c in config["tool"]["importlinter"]["contracts"]
+        if c.get("forbidden_modules") == ["claude_agent_sdk"]
+    ]
+    assert len(contracts) == 1
+    sources = set(contracts[0]["source_modules"])
+    modules = {f"app.orchestrator.{m.name}" for m in pkgutil.iter_modules(app.orchestrator.__path__)}
+    missing = sorted(modules - {"app.orchestrator.sdk_runner"} - sources)
+    assert missing == [], f"modules hors du contrat du SDK : {missing}"

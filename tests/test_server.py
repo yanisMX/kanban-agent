@@ -32,11 +32,6 @@ PARAMS = {
 }
 
 
-@pytest.fixture(autouse=True)
-def agent_token(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("AGENT_TOKEN", "jeton-api-de-test")
-
-
 def server_env(tmp_path: Path) -> dict[str, str]:
     return {**TOKENS, "KANBAN_DB": str(tmp_path / "kanban.db"), "DOMAIN": PUBLIC_HOST}
 

@@ -33,11 +33,6 @@ CONTENT_TYPES = {
 USER = {"Authorization": f"Bearer {TOKENS['KANBAN_TOKEN_USER']}", "Host": PUBLIC_HOST}
 
 
-@pytest.fixture(autouse=True)
-def agent_token(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("AGENT_TOKEN", "jeton-api-de-test")
-
-
 def server_env(tmp_path: Path) -> dict[str, str]:
     return {
         **TOKENS,

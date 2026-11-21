@@ -30,12 +30,6 @@ PARAMS = {
 }
 
 
-@pytest.fixture(autouse=True)
-def agent_token(monkeypatch: pytest.MonkeyPatch) -> None:
-    # L'ancienne API lit AGENT_TOKEN à l'import : sans lui, ces tests rougiraient à tort.
-    monkeypatch.setenv("AGENT_TOKEN", RETIRED["AGENT_TOKEN"])
-
-
 def env_of(tmp_path: Path, **extra: str) -> dict[str, str]:
     return {
         "KANBAN_TOKEN_USER": USER_TOKEN,

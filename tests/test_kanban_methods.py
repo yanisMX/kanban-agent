@@ -12,7 +12,6 @@ from starlette.testclient import TestClient
 from app.server import create_app
 
 PUBLIC_HOST = "2-29-182-174.sslip.io"
-AGENT_TOKEN = "a" * 16 + "-api-token-" + "9" * 16
 USER_TOKEN = "u" * 16 + "-user-token-" + "1" * 16
 TOKENS = {
     "KANBAN_TOKEN_USER": USER_TOKEN,
@@ -22,11 +21,6 @@ TOKENS = {
 }
 UNKNOWN_TOKEN = "x" * 16 + "-unknown-token-" + "0" * 16
 WAIT_SECONDS = 3.0
-
-
-@pytest.fixture(autouse=True)
-def agent_token(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("AGENT_TOKEN", AGENT_TOKEN)
 
 
 def make_app(tmp_path: Path) -> Any:

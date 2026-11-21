@@ -55,10 +55,7 @@ async def comment_through_the_client(port: int, card_id: int) -> str:
 @pytest.mark.factory_green_ok(
     reason="adapté au jeton user seul : la règle vérifiée existe déjà dans le code actuel"
 )
-def test_user_comment_is_signed_user_through_a_real_server(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("AGENT_TOKEN", "jeton-api-de-test")
+def test_user_comment_is_signed_user_through_a_real_server(tmp_path: Path) -> None:
     db = tmp_path / "kanban.db"
     board = open_board(db)
     card = board.create_card(
