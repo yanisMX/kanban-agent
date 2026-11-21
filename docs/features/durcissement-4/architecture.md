@@ -172,6 +172,8 @@ Risques acceptés, nouveaux ou précisés :
 
 Écarts entre ce plan et le code, notés par le développeur à chaque ticket.
 
+- **Ticket 02 : largeurs proportionnelles avec plancher, pas `pandoc.ColWidthDefault`.** Le filtre `app/orchestrator/no_images.lua` fixe lui-même les largeurs (PDF et Word) au lieu de laisser des colonnes `auto`. Raison : avec `auto`, l'en-tête « Numéro » rend la colonne 1 aussi large que la colonne 2 (54,2 contre 53,4 pt), ce qui fait échouer le critère 3. Chaque colonne reçoit une part proportionnelle à sa cellule la plus longue, avec un plancher (son mot le plus long, en-tête compris, plus 2 caractères) puis renormalisation, pour qu'une colonne de texte long n'écrase pas les colonnes courtes. Le bloc Typst constant de sécabilité est ajouté par un second filtre, après le nettoyage des blocs bruts (D8).
+
 ## Décisions (validées par l'utilisateur le 2026-11-21)
 
 1. **`fastapi` dans les contrats et leurs tests** : il reste dans les listes d'interdits (contrats de `pyproject.toml` et listes paramétrées de `tests/test_kanban_contracts.py`) ; il ne quitte que les dépendances. Aucun cas de test n'est retiré (le garde de l'étape tests refuse toute suppression).

@@ -20,18 +20,26 @@ end
 
 -- Largeurs de colonnes proportionnelles au texte le plus long de chaque colonne : pandoc tire sinon
 -- des largeurs égales des tirets de la ligne de séparation, ce qui donne autant de place à une
--- colonne de numéros qu'à une colonne de texte.
-local function longest_cells(tbl, count)
-  local longest = {}
+-- colonne de numéros qu'à une colonne de texte. Chaque colonne garde un plancher : son mot le plus
+-- long (en-tête compris) doit tenir, sinon une colonne courte est écrasée par une colonne de texte.
+local function measure(tbl, count)
+  local longest, word = {}, {}
   for i = 1, count do
     longest[i] = 1
+    word[i] = 1
   end
   local function scan(rows)
     for _, row in ipairs(rows) do
-      for i, cell in ipairs(row.cells) do
-        if longest[i] then
-          longest[i] = math.max(longest[i], utf8.len(pandoc.utils.stringify(cell.contents)) or 1)
+      local column = 1
+      for _, cell in ipairs(row.cells) do
+        local text = pandoc.utils.stringify(cell.contents)
+        if column <= count then
+          longest[column] = math.max(longest[column], utf8.len(text) or 1)
+          for piece in text:gmatch("%S+") do
+            word[column] = math.max(word[column], utf8.len(piece) or 1)
+          end
         end
+        column = column + (cell.col_span or 1)
       end
     end
   end
@@ -39,18 +47,24 @@ local function longest_cells(tbl, count)
   for _, body in ipairs(tbl.bodies) do
     scan(body.body)
   end
-  return longest
+  return longest, word
 end
 
 function Table(tbl)
   local count = #tbl.colspecs
-  local longest = longest_cells(tbl, count)
-  local total = 0
-  for _, n in ipairs(longest) do
-    total = total + n
+  local longest, word = measure(tbl, count)
+  local total, word_total = 0, 0
+  for i = 1, count do
+    total = total + longest[i]
+    word_total = word_total + word[i] + 2
+  end
+  local widths, sum = {}, 0
+  for i = 1, count do
+    widths[i] = math.max(longest[i] / total, 0.9 * (word[i] + 2) / word_total)
+    sum = sum + widths[i]
   end
   for i, spec in ipairs(tbl.colspecs) do
-    spec[2] = longest[i] / total
+    spec[2] = widths[i] / sum
   end
   return tbl
 end
