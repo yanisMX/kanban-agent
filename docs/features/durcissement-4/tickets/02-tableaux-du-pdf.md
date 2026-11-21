@@ -1,6 +1,6 @@
 # 02: tableaux du PDF sécables, colonnes à largeur automatique
 
-Status: ready
+Status: in-progress
 Blocked by: 01
 Spec stories: 1, 2
 Security boundary: yes

@@ -331,3 +331,83 @@ def test_versions_and_hashes_agree_between_image_and_ci(name: str) -> None:
         assert re.fullmatch(r"[0-9a-f]{64}", in_image)
     else:
         assert re.fullmatch(r"\d+(\.\d+)+", in_image)
+
+
+# --- durcissement-4, ticket 02 : tableaux du PDF sécables, colonnes automatiques ---
+
+
+def pdf_pages(path: Path) -> list[str]:
+    from pypdf import PdfReader
+
+    return [page.extract_text() for page in PdfReader(str(path)).pages]
+
+
+def page_of(pages: list[str], needle: str) -> int:
+    for index, text in enumerate(pages):
+        if needle in text:
+            return index
+    raise AssertionError(f"{needle!r} absent du PDF")
+
+
+def long_table(rows: int) -> str:
+    lines = ["# Rapport", "", "| Numéro | Libellé | Détail |", "|---|---|---|"]
+    lines += [f"| {n:02d} | libelle-{n:02d} | detail-{n:02d} |" for n in range(1, rows + 1)]
+    return "\n".join(lines) + "\n"
+
+
+def test_a_long_table_continues_on_the_next_page(card_dir: Path) -> None:
+    (card_dir / "rapport.md").write_text(long_table(80))
+    convert(card_dir, "pdf")
+    pages = pdf_pages(card_dir / "rapport.pdf")
+    assert page_of(pages, "libelle-01") != page_of(pages, "libelle-80")
+
+
+def test_every_row_of_a_long_table_is_printed_intact(card_dir: Path) -> None:
+    """Chaque ligne est dans la zone imprimable de sa page ; aucune ne recouvre une autre."""
+    from pypdf import PdfReader
+
+    (card_dir / "rapport.md").write_text(long_table(80))
+    convert(card_dir, "pdf")
+    positions: dict[int, list[tuple[int, float]]] = {}
+    for page_number, page in enumerate(PdfReader(str(card_dir / "rapport.pdf")).pages):
+        height = float(page.mediabox.height)
+
+        def visit(
+            text: str,
+            cm: list[float],
+            tm: list[float],
+            _font: object,
+            _size: float,
+            page_number: int = page_number,
+            height: float = height,
+        ) -> None:
+            found = re.fullmatch(r"libelle-(\d\d)", text.strip())
+            if found:
+                y = cm[5] + tm[5] * cm[3]
+                positions.setdefault(page_number, []).append((int(found.group(1)), y))
+                # Ni hors de la page, ni sous la marge du bas (36 pt), ni au-dessus de la marge du haut.
+                assert 36 <= y <= height - 36, f"ligne {found.group(1)} hors zone (y={y})"
+
+        page.extract_text(visitor_text=visit)
+    assert sorted(n for rows in positions.values() for n, _ in rows) == list(range(1, 81))
+    for page_number, rows in positions.items():
+        ys = sorted(y for _, y in rows)
+        for low, high in zip(ys, ys[1:], strict=False):
+            assert high - low > 3, f"deux lignes superposées page {page_number + 1}"
+
+
+def test_a_column_of_short_numbers_is_narrower_than_the_text_columns(card_dir: Path) -> None:
+    from pypdf import PdfReader
+
+    (card_dir / "rapport.md").write_text(long_table(5))
+    convert(card_dir, "pdf")
+    starts: dict[str, float] = {}
+
+    def visit(text: str, cm: list[float], tm: list[float], _font: object, _size: float) -> None:
+        for word in ("Numéro", "Libellé", "Détail"):
+            if text.strip() == word:
+                starts[word] = cm[4] * tm[0] + tm[4]
+
+    PdfReader(str(card_dir / "rapport.pdf")).pages[0].extract_text(visitor_text=visit)
+    assert set(starts) == {"Numéro", "Libellé", "Détail"}, starts
+    assert starts["Libellé"] - starts["Numéro"] < starts["Détail"] - starts["Libellé"]
