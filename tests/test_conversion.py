@@ -436,3 +436,42 @@ def test_short_columns_stay_readable_next_to_a_long_text_column(card_dir: Path) 
     assert set(start) == {"N", "Nom", "Description"}, start
     assert start["Nom"] - start["N"] > 0
     assert start["Description"] - start["Nom"] > 0
+
+
+TYPST_PROBE = "SONDE-ATTRIBUT-TYPST-9c1e"
+
+TYPST_ATTRIBUTES = f"""# Attributs pandoc propres à Typst
+
+Texte [mot]{{typst:text:fill="if \\"{TYPST_PROBE}\\" == \\"\\" {{red}} else {{black}}"}} visible.
+
+::: {{typst:inset="if read(\\"interne.txt\\") == \\"\\" {{1pt}} else {{2pt}}"}}
+Bloc encadré.
+:::
+
+| A | B |
+|---|---|
+| 1 | 2 |
+
+: Légende {{typst:fill="if \\"{TYPST_PROBE}\\" == \\"\\" {{red}} else {{black}}"}}
+"""
+
+
+def test_typst_attributes_never_reach_the_typst_source(
+    tmp_path: Path, card_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """02-security-1 : pandoc recopie tel quel tout attribut `typst:*` en code Typst évalué."""
+    capture = tmp_path / "captured.typ"
+    wrap_tool(
+        tmp_path,
+        monkeypatch,
+        "typst",
+        f'for a in "$@"; do case "$a" in *.typ) cp "$a" "{capture}";; esac; done',
+    )
+    (card_dir / "interne.txt").write_text("contenu interne")
+    (card_dir / "rapport.md").write_text(TYPST_ATTRIBUTES)
+    convert(card_dir, "pdf")
+    assert (card_dir / "rapport.pdf").read_bytes().startswith(b"%PDF")
+    source = capture.read_text()
+    assert "Bloc encadré" in source
+    assert TYPST_PROBE not in source
+    assert "read(" not in source
