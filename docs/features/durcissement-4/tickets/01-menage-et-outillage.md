@@ -1,6 +1,6 @@
 # 01: ménage de l'ancienne API et outillage des tests
 
-Status: in-progress
+Status: done
 Blocked by: None
 Spec stories: 10, 11
 Security boundary: no
