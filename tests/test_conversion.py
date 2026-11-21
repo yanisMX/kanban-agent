@@ -411,3 +411,28 @@ def test_a_column_of_short_numbers_is_narrower_than_the_text_columns(card_dir: P
     PdfReader(str(card_dir / "rapport.pdf")).pages[0].extract_text(visitor_text=visit)
     assert set(starts) == {"Numéro", "Libellé", "Détail"}, starts
     assert starts["Libellé"] - starts["Numéro"] < starts["Détail"] - starts["Libellé"]
+
+
+def test_short_columns_stay_readable_next_to_a_long_text_column(card_dir: Path) -> None:
+    from pypdf import PdfReader
+
+    long_text = " ".join(f"mot{n}" for n in range(150))
+    rows = [f"| {n} | Entreprise-{n} | {long_text} |" for n in (1, 2, 3)]
+    (card_dir / "rapport.md").write_text(
+        "\n".join(["| N | Nom | Description |", "|---|---|---|", *rows]) + "\n"
+    )
+    convert(card_dir, "pdf")
+    pieces: list[tuple[str, float, float]] = []
+
+    def visit(text: str, cm: list[float], tm: list[float], _font: object, size: float) -> None:
+        if text.strip():
+            pieces.append((text.strip(), cm[4] * tm[0] + tm[4], size))
+
+    PdfReader(str(card_dir / "rapport.pdf")).pages[0].extract_text(visitor_text=visit)
+    words = [text for text, _, _ in pieces]
+    for expected in ("N", "Nom", "Entreprise-1"):
+        assert expected in words, f"{expected!r} n'est pas extrait en un seul morceau : {words[:12]}"
+    start = {text: x for text, x, _ in pieces if text in ("N", "Nom", "Description")}
+    assert set(start) == {"N", "Nom", "Description"}, start
+    assert start["Nom"] - start["N"] > 0
+    assert start["Description"] - start["Nom"] > 0
