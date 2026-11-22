@@ -1,6 +1,6 @@
 # 05: livrable ouvert sans suivre de lien symbolique
 
-Status: in-progress
+Status: done
 Blocked by: None
 Spec stories: 9
 Security boundary: yes
