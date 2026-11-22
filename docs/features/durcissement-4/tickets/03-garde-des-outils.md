@@ -1,6 +1,6 @@
 # 03: garde des outils de l'agent : motifs, URL de WebFetch, configuration du dossier ignorée
 
-Status: in-progress
+Status: done
 Blocked by: None
 Spec stories: 3, 4, 5, 6
 Security boundary: yes
