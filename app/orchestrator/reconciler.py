@@ -34,6 +34,7 @@ _CAUSES = {
 _INVALID_CAUSE = "résultat de l'agent invalide"
 _NO_DELIVERABLE_CAUSE = "livrable impossible à produire"
 _DEFAULT_PAUSE = timedelta(minutes=15)
+_MAX_PAUSE = timedelta(hours=24)
 _REASONS = {"failed": "error", "budget_exceeded": "budget_exceeded", "max_turns": "max_turns"}
 
 
@@ -120,9 +121,8 @@ class Orchestrator:
         if profile is None:
             logger.error("Exécution orpheline %s de type inconnu.", run.id)
             return
-        card = self._board.get_card("worker", run.card_id)
         budget = run.budget_usd if run.budget_usd is not None else 0.0
-        self._close_cancelled(run, card.id, profile["actor"], budget)
+        self._close_cancelled(run, run.card_id, profile["actor"], budget)
 
     def _notify_cap(self, card: Card, profile: AgentProfile, spent: float, now: datetime) -> None:
         key = (card.id, now.astimezone(UTC).date().isoformat())
@@ -253,6 +253,7 @@ class Orchestrator:
             resets = resets if resets.tzinfo is not None else resets.replace(tzinfo=UTC)
         if not isinstance(resets, datetime) or resets <= now:
             resets = now + _DEFAULT_PAUSE
+        resets = min(resets, now + _MAX_PAUSE)
         self._pause_until = resets
         shown = resets.astimezone(UTC).strftime("%H:%M")
         self._comment(
