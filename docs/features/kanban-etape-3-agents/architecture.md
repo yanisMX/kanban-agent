@@ -617,10 +617,11 @@ Modèle de menaces de la fonctionnalité (skill security-threat-model). Il compl
 | M13 | Usurpation d'acteur dans le fil | F3 | Acteurs de l'orchestrateur fixés en code par profil ; `/mcp` réservé à `user` ; issues réservées à `triage`/`worker` | Seam 1, seam 7 |
 | M14 | Fuite de secret par un commentaire ou un journal (texte d'erreur du SDK, stderr du CLI) | F3 | Commentaires d'échec faits de phrases fixes ; détails au journal seulement, tronqués ; jetons jamais journalisés | Seam 3 (le commentaire d'un plantage dont l'exception contient un faux secret ne le contient pas) |
 | M15 | Perte ou corruption de la base à la migration | F6 | Transaction unique, `foreign_key_check`, refus d'une version future ; sauvegarde existante (`backup.yml`) à lancer avant le déploiement | Seam 2 (critère 31) |
-| M16 | Surface résiduelle de l'ancienne API (`/run` avec `Bash`, `AGENT_TOKEN`) | — | Module et page supprimés, variable retirée, contrat qui interdit de recréer `app.main` sans le signaler | Seam 7 (critère 28) |
+| M16 | Surface résiduelle de l'ancienne API (`/run` avec `Bash`, `AGENT_TOKEN`) | — | Module et page supprimés, variable retirée ; routes en 404 (seam 7) : `app.server` ne monte que `/health`, `/mcp` et la route du livrable, toute autre route (dont `/run` et `/jobs/…`) répond 404 | Seam 7 (critère 28) |
 
 **Risques acceptés** :
 - `WebFetch` peut faire sortir le contenu du dossier de la carte vers une URL choisie par une page piégée (Q3) ; le dossier ne contient que le travail de la carte.
+- SSRF par résolution DNS : `WebFetch` refuse les adresses littérales non publiques et les noms sans point (contrôle d'URL du ticket 03 de [durcissement-4](../durcissement-4/architecture.md), menaces D2 et D3), mais un nom public qui résout vers une adresse privée passe ; remède hors code : pare-feu de sortie du conteneur, absent. Les autres limites de ce contrôle (redirections, IPv6 globale qui route vers l'intérieur) sont listées dans les risques acceptés de durcissement-4.
 - L'agent tourne sous l'utilisateur `app`, comme le serveur : la protection des fichiers repose sur le hook du SDK, pas sur le système. Une faille du CLI qui contourne les hooks donnerait accès à la base et au jeton. Le rôle Dev demandera une isolation par le système.
 - `CLAUDE_CODE_OAUTH_TOKEN` est dans l'environnement du CLI ; sans `Bash` ni lecture de `/proc`, aucun outil ne l'atteint.
 - État en mémoire perdu au redémarrage : pause de limite d'usage (une nouvelle tentative), dédoublonnage des commentaires de plafond (un commentaire de plus possible le même jour).

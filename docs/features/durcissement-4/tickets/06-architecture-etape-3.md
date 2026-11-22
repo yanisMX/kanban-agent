@@ -1,6 +1,6 @@
 # 06: l'architecture de l'étape 3 décrit les protections réelles
 
-Status: ready
+Status: done
 Blocked by: 03
 Spec stories: 12
 Security boundary: no
