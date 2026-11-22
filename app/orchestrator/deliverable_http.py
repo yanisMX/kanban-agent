@@ -2,8 +2,14 @@
 
 from __future__ import annotations
 
+import os
+import stat
+from collections.abc import Iterator
+from typing import BinaryIO
+
+from starlette.background import BackgroundTask
 from starlette.requests import Request
-from starlette.responses import FileResponse, JSONResponse, Response
+from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app.kanban.board import Board
@@ -17,6 +23,8 @@ _TYPES = {
     "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 }
 _NOT_FOUND = {"detail": "Livrable introuvable."}
+_CHUNK = 64 * 1024
+_OPEN_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
 
 
 def deliverable_app(board: Board, files: CardFiles) -> ASGIApp:
@@ -51,10 +59,35 @@ def _serve(board: Board, files: CardFiles, card_id: int) -> Response:
     path = files.deliverable(card_id, fmt)
     if path is None:
         return JSONResponse(_NOT_FOUND, status_code=404)
-    return FileResponse(
-        path,
+    try:  # O_NOFOLLOW : un lien posé après le contrôle donne ELOOP, jamais la lecture de sa cible (D7)
+        fd = os.open(path, _OPEN_FLAGS)
+    except OSError:
+        return JSONResponse(_NOT_FOUND, status_code=404)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            os.close(fd)
+            return JSONResponse(_NOT_FOUND, status_code=404)
+    except OSError:
+        os.close(fd)
+        return JSONResponse(_NOT_FOUND, status_code=404)
+    stream = os.fdopen(fd, "rb", buffering=0)  # prend le descripteur ; close() est idempotent
+    return StreamingResponse(
+        _chunks(stream),
         media_type=_TYPES[fmt],
-        filename=f"carte-{card_id}.{fmt}",
-        content_disposition_type="attachment",
-        headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"},
+        headers={
+            "Content-Length": str(info.st_size),
+            "Content-Disposition": f'attachment; filename="carte-{card_id}.{fmt}"',
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-store",
+        },
+        background=BackgroundTask(stream.close),
     )
+
+
+def _chunks(stream: BinaryIO) -> Iterator[bytes]:
+    try:
+        while chunk := stream.read(_CHUNK):
+            yield chunk
+    finally:
+        stream.close()
