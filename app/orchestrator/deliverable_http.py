@@ -81,6 +81,7 @@ def _serve(board: Board, files: CardFiles, card_id: int) -> Response:
             "X-Content-Type-Options": "nosniff",
             "Cache-Control": "no-store",
         },
+        # Si le client coupe en cours de flux, le descripteur se ferme à la collecte du générateur.
         background=BackgroundTask(stream.close),
     )
 
