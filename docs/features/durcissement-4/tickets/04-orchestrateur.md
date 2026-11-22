@@ -1,6 +1,6 @@
 # 04: orchestrateur : pause plafonnée à 24 h, annulation d'un orphelin sans relire la carte
 
-Status: ready
+Status: in-progress
 Blocked by: None
 Spec stories: 7, 8
 Security boundary: no
