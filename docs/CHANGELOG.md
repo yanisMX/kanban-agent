@@ -54,3 +54,12 @@
 - Nouvelle route `GET /cards/{id}/deliverable` ; l'orchestrateur démarre et s'arrête avec le lifespan de `app.server`.
 - Retraits : `app/main.py` (API `/run`), la page web, `AGENT_TOKEN`, `MODEL` et les jetons `triage`/`worker`/`reviewer` ; un seul jeton `KANBAN_TOKEN_USER`. pandoc et Typst épinglés dans le `Dockerfile` et la CI.
 - 859 tests. Reste ouvert (mineur) : épingler `claude-agent-sdk`, accolades du garde de chemins, SSRF par `WebFetch`, borne de `resets_at`. Critère 32 (rapport PDF de bout en bout) à vérifier après déploiement ; sauvegarder `/data/kanban.db` avant, supprimer ensuite les anciens secrets GitHub.
+
+## 2026-11-22 : durcissement 4 (après l'étape 3)
+
+- Tableaux du PDF sécables, en-tête répétée, largeurs de colonnes proportionnelles au contenu ; attributs `typst:*` et apparentés retirés par le filtre (M7).
+- `path_guard` garde tous les outils : motifs à `{`, `}` ou `..` refusés ; `WebFetch` limité aux URL `https` publiques (IP littérales non globales, formes entières, octales, hexadécimales, IPv6 embarquées, `\`, identifiants, noms sans point ou `.localhost`), messages sans l'URL.
+- Orchestrateur : pause de limite d'usage plafonnée à 24 h ; annulation d'une exécution orpheline sans relire la carte.
+- Livrable ouvert en `O_NOFOLLOW` et servi depuis le descripteur (course lien symbolique).
+- Ménage : `fastapi` retiré des dépendances (gardé dans les contrats), `pypdf` en dépendance de dev, commentaire du `Caddyfile`, `AGENT_TOKEN` hors des tests ; test de couverture du contrat SDK ; test du vrai CLI (`setting_sources=[]`, témoin positif et négatif). Architecture de l'étape 3 : M16 et SSRF par DNS.
+- 958 tests. Reste ouvert (mineur, un ticket recommandé) : `[.][.]/*` et `.\./*`, formes IPv6 SIIT et site-local, liste de refus des attributs Lua, dossier de carte lié. Pare-feu de sortie du conteneur (SSRF par DNS) : ticket tooling à part.
