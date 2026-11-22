@@ -1,5 +1,7 @@
 """Ticket 08 : la route du livrable par l'application composée (seam 7), entrée exposée (F-014)."""
 
+import os
+import threading
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -238,6 +240,42 @@ def test_a_deliverable_replaced_by_a_directory_after_the_check_is_404(
     swap_after_check(monkeypatch, swap)
     with TestClient(build_app(tmp_path), raise_server_exceptions=False) as client:
         response = client.get(f"/cards/{card_id}/deliverable", headers=USER)
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Livrable introuvable."}
+
+
+@pytest.mark.factory_green_ok(
+    reason="le code livré ouvre déjà avec O_NONBLOCK ; le test garde ce drapeau contre un blocage"
+)
+def test_a_deliverable_replaced_by_a_fifo_after_the_check_is_404_without_blocking(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    card_id = seed_card(tmp_path, "md")
+    write_deliverable(tmp_path, card_id, "rapport.md", b"contenu regulier")
+    fifo_paths: list[Path] = []
+
+    def swap(path: Path) -> None:
+        path.unlink()
+        os.mkfifo(path)
+        fifo_paths.append(path)
+
+    swap_after_check(monkeypatch, swap)
+    outcome: list[Any] = []
+
+    def request() -> None:
+        with TestClient(build_app(tmp_path), raise_server_exceptions=False) as client:
+            outcome.append(client.get(f"/cards/{card_id}/deliverable", headers=USER))
+
+    worker = threading.Thread(target=request, daemon=True)
+    worker.start()
+    worker.join(timeout=5)
+    if worker.is_alive():
+        # Libère l'ouverture bloquée pour que le fil se termine, puis échoue.
+        release = os.open(fifo_paths[0], os.O_RDWR | os.O_NONBLOCK)
+        os.close(release)
+        worker.join(timeout=5)
+        raise AssertionError("la route reste bloquée sur un FIFO")
+    response = outcome[0]
     assert response.status_code == 404
     assert response.json() == {"detail": "Livrable introuvable."}
 
