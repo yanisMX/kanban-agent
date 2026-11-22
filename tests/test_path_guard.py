@@ -237,10 +237,19 @@ _PRIVATE_HOSTS = [
     "0177.0.0.1",
     "127.1",
     "127%2e0%2e0%2e1",
+    "127.0.0.%31",
+    "127.0.0.1%2e",
     "１２７．０．０．１",
 ]
 
 
+@pytest.mark.factory_green_ok(
+    reason=(
+        "cas ajoutés après la review 03-1, déjà refusés par le code ; "
+        "retirer le contrôle d'alphabet de l'hôte (_check_host) "
+        "rend 127.0.0.%31 et 127.0.0.1%2e rouges"
+    )
+)
 @pytest.mark.parametrize("host", _PRIVATE_HOSTS)
 def test_garde_refuse_webfetch_vers_une_adresse_non_publique(root: Path, host: str) -> None:
     reason = check_tool_call("WebFetch", _fetch(f"https://{host}/"), root)
@@ -250,6 +259,13 @@ def test_garde_refuse_webfetch_vers_une_adresse_non_publique(root: Path, host: s
     assert "https://" not in reason
 
 
+@pytest.mark.factory_green_ok(
+    reason=(
+        "cas ajouté après la review 03-1, déjà refusé par le code ; "
+        "retirer le contrôle de l'antislash dans _check_url "
+        "rend https://example.com/a\\b rouge"
+    )
+)
 @pytest.mark.parametrize(
     "url",
     [
@@ -267,6 +283,7 @@ def test_garde_refuse_webfetch_vers_une_adresse_non_publique(root: Path, host: s
         "https://agent.:8000/",
         "https://caddy/",
         "https://127.0.0.1\\.evil.com/",
+        "https://example.com/a\\b",
         "https://example.com/a b",
         "https://example.com/\x07",
         "https://example.com:99999/",
