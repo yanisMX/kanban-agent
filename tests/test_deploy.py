@@ -2,6 +2,7 @@
 
 import re
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -335,3 +336,46 @@ def test_cloud_init_names_no_retired_variable(name: str) -> None:
 def test_the_retired_api_and_its_page_are_gone() -> None:
     assert not (ROOT / "app" / "main.py").exists()
     assert not (ROOT / "app" / "static").exists()
+
+
+def _pyproject() -> dict[str, Any]:
+    import tomllib
+
+    return tomllib.loads(_read("pyproject.toml"))
+
+
+def _names(requirements: list[str]) -> list[str]:
+    return [re.split(r"[\s<>=!~\[;]", r.strip(), maxsplit=1)[0].lower() for r in requirements]
+
+
+def test_fastapi_is_not_in_requirements_txt() -> None:
+    assert "fastapi" not in _names(_code_lines(_read("requirements.txt")))
+
+
+def test_fastapi_is_not_a_project_dependency() -> None:
+    data = _pyproject()
+    dependencies = data["project"]["dependencies"] + data["dependency-groups"]["dev"]
+    assert "fastapi" not in _names([str(d) for d in dependencies])
+
+
+def test_pypdf_is_a_dev_dependency() -> None:
+    assert "pypdf" in _names([str(d) for d in _pyproject()["dependency-groups"]["dev"]])
+
+
+def test_caddyfile_comments_do_not_describe_the_retired_api() -> None:
+    comments = [line.strip().lower() for line in _read("Caddyfile").splitlines() if "#" in line]
+    assert comments, "le read_timeout garde un commentaire"
+    assert not any("tâches d'agent" in c or "/run" in c for c in comments)
+
+
+@pytest.mark.factory_green_ok(reason="la valeur du read_timeout ne change pas")
+def test_caddyfile_read_timeout_value_is_unchanged() -> None:
+    assert "read_timeout 15m" in _read("Caddyfile")
+
+
+@pytest.mark.factory_green_ok(reason="les fixtures sont retirées dans le même commit")
+def test_no_test_sets_agent_token_in_the_process_environment() -> None:
+    needle = "setenv(" + '"AGENT_TOKEN"'
+    root = Path(__file__).resolve().parent
+    offenders = [p.name for p in sorted(root.glob("*.py")) if needle in p.read_text()]
+    assert offenders == []

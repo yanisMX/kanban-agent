@@ -1,5 +1,8 @@
 """Ticket 08 : la route du livrable par l'application composée (seam 7), entrée exposée (F-014)."""
 
+import os
+import threading
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -8,6 +11,7 @@ from orchestrator_fakes import FakeClock, FakeRunner
 from starlette.testclient import TestClient
 
 from app.kanban.sqlite_store import open_board
+from app.orchestrator.card_files import LocalCardFiles
 from app.server import create_app
 
 PUBLIC_HOST = "2-29-182-174.sslip.io"
@@ -31,11 +35,6 @@ CONTENT_TYPES = {
     "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 }
 USER = {"Authorization": f"Bearer {TOKENS['KANBAN_TOKEN_USER']}", "Host": PUBLIC_HOST}
-
-
-@pytest.fixture(autouse=True)
-def agent_token(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("AGENT_TOKEN", "jeton-api-de-test")
 
 
 def server_env(tmp_path: Path) -> dict[str, str]:
@@ -192,3 +191,114 @@ def test_a_symlinked_deliverable_pointing_outside_is_404(tmp_path: Path) -> None
         response = client.get(f"/cards/{card_id}/deliverable", headers=USER)
     assert response.status_code == 404
     assert "marqueur-secret" not in response.text
+
+
+def swap_after_check(monkeypatch: pytest.MonkeyPatch, swap: Callable[[Path], None]) -> None:
+    """Le contrôle de `deliverable` passe sur le fichier régulier, puis `swap` le remplace."""
+    original = LocalCardFiles.deliverable
+
+    def checked_then_swapped(self: LocalCardFiles, card_id: int, fmt: Any) -> Path | None:
+        path = original(self, card_id, fmt)
+        if path is not None:
+            swap(path)
+        return path
+
+    monkeypatch.setattr(LocalCardFiles, "deliverable", checked_then_swapped)
+
+
+@pytest.mark.parametrize("fmt", ["md", "pdf", "docx"])
+def test_a_deliverable_replaced_by_a_link_after_the_check_is_404(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fmt: str
+) -> None:
+    card_id = seed_card(tmp_path, fmt)
+    write_deliverable(tmp_path, card_id, f"rapport.{fmt}", b"contenu regulier")
+    secret = tmp_path / "secret.txt"
+    secret.write_text("marqueur-course", encoding="utf-8")
+
+    def swap(path: Path) -> None:
+        path.unlink()
+        path.symlink_to(secret)
+
+    swap_after_check(monkeypatch, swap)
+    with TestClient(build_app(tmp_path), raise_server_exceptions=False) as client:
+        response = client.get(f"/cards/{card_id}/deliverable", headers=USER)
+    assert response.status_code == 404
+    assert "marqueur-course" not in response.text
+    assert response.json() == {"detail": "Livrable introuvable."}
+
+
+def test_a_deliverable_replaced_by_a_directory_after_the_check_is_404(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    card_id = seed_card(tmp_path, "md")
+    write_deliverable(tmp_path, card_id, "rapport.md", b"contenu regulier")
+
+    def swap(path: Path) -> None:
+        path.unlink()
+        path.mkdir()
+
+    swap_after_check(monkeypatch, swap)
+    with TestClient(build_app(tmp_path), raise_server_exceptions=False) as client:
+        response = client.get(f"/cards/{card_id}/deliverable", headers=USER)
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Livrable introuvable."}
+
+
+@pytest.mark.factory_green_ok(
+    reason="le code livré ouvre déjà avec O_NONBLOCK ; le test garde ce drapeau contre un blocage"
+)
+def test_a_deliverable_replaced_by_a_fifo_after_the_check_is_404_without_blocking(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    card_id = seed_card(tmp_path, "md")
+    write_deliverable(tmp_path, card_id, "rapport.md", b"contenu regulier")
+    fifo_paths: list[Path] = []
+
+    def swap(path: Path) -> None:
+        path.unlink()
+        os.mkfifo(path)
+        fifo_paths.append(path)
+
+    swap_after_check(monkeypatch, swap)
+    outcome: list[Any] = []
+
+    def request() -> None:
+        with TestClient(build_app(tmp_path), raise_server_exceptions=False) as client:
+            outcome.append(client.get(f"/cards/{card_id}/deliverable", headers=USER))
+
+    worker = threading.Thread(target=request, daemon=True)
+    worker.start()
+    worker.join(timeout=5)
+    if worker.is_alive():
+        # Libère l'ouverture bloquée pour que le fil se termine, puis échoue.
+        release = os.open(fifo_paths[0], os.O_RDWR | os.O_NONBLOCK)
+        os.close(release)
+        worker.join(timeout=5)
+        raise AssertionError("la route reste bloquée sur un FIFO")
+    response = outcome[0]
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Livrable introuvable."}
+
+
+@pytest.mark.factory_green_ok(
+    reason="FileResponse sert déjà un gros fichier entier ; garde le flux par morceaux"
+)
+def test_a_large_deliverable_is_served_whole_with_its_length(tmp_path: Path) -> None:
+    card_id = seed_card(tmp_path, "pdf")
+    content = bytes(range(256)) * 1200  # plus de 64 Kio : plusieurs morceaux
+    write_deliverable(tmp_path, card_id, "rapport.pdf", content)
+    with TestClient(build_app(tmp_path)) as client:
+        response = client.get(f"/cards/{card_id}/deliverable", headers=USER)
+    assert response.status_code == 200
+    assert response.content == content
+    assert response.headers["content-length"] == str(len(content))
+
+
+@pytest.mark.factory_green_ok(reason="un livrable vide est déjà servi tel quel ; garde la longueur 0")
+def test_an_empty_deliverable_is_served_empty(tmp_path: Path) -> None:
+    card_id = seed_card(tmp_path, "md")
+    write_deliverable(tmp_path, card_id, "rapport.md", b"")
+    with TestClient(build_app(tmp_path)) as client:
+        response = client.get(f"/cards/{card_id}/deliverable", headers=USER)
+    assert response.status_code == 200
+    assert response.content == b""

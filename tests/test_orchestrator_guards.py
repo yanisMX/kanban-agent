@@ -10,7 +10,7 @@ import asyncio
 import sqlite3
 from collections.abc import Awaitable, Callable, Mapping
 from contextlib import closing
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +31,7 @@ from orchestrator_fakes import (
     write_report,
 )
 
+from app.kanban.errors import KanbanError
 from app.kanban.model import Stage
 from app.orchestrator.ports import AgentOutcome, AgentRequest
 from app.orchestrator.profiles import (
@@ -445,3 +446,89 @@ def test_an_agent_finishing_during_the_cancellation_does_not_move_the_card(
     assert author == ACTORS[kind]
     assert body.startswith("Exécution annulée")
     assert all("Résumé du rapport." not in text for _, text in comments)
+
+
+# --- durcissement 4 : pause plafonnée à 24 h -----------------------------------------------------
+
+
+def _is_paused_until_cap(tmp_path: Path, resets_at: datetime) -> None:
+    env = make_env(tmp_path, FakeRunner(work=limited(resets_at=resets_at)))
+    env.submit()
+
+    async def passes() -> None:
+        await settle(env, 4)
+
+    play(env, passes)
+    assert work_requests(env) == 1
+
+    env.clock.now = T0 + timedelta(hours=24) - timedelta(seconds=1)
+    play(env, passes)
+    assert work_requests(env) == 1  # toujours en pause une seconde avant le plafond
+
+    env.clock.now = T0 + timedelta(hours=24)
+    env.runner.work = report_writer()
+    play(env, passes)
+    if work_requests(env) <= 1:
+        raise AssertionError("la pause dépasse 24 h : l'orchestrateur n'a pas repris au plafond")
+
+
+def test_a_reset_announced_in_three_days_resumes_after_at_most_24_hours(tmp_path: Path) -> None:
+    _is_paused_until_cap(tmp_path, T0 + timedelta(days=3))
+
+
+def test_a_naive_reset_announced_in_three_days_is_capped_too(tmp_path: Path) -> None:
+    _is_paused_until_cap(tmp_path, (T0 + timedelta(days=3)).replace(tzinfo=None))
+
+
+@pytest.mark.factory_green_ok(
+    reason="la reprise à 2 h existe déjà : contrôle que le plafond ne la raccourcit pas"
+)
+def test_a_reset_in_two_hours_is_not_shortened_by_the_cap(tmp_path: Path) -> None:
+    env = make_env(tmp_path, FakeRunner(work=limited()))
+    env.submit()
+
+    async def passes() -> None:
+        await settle(env, 4)
+
+    play(env, passes)
+    assert work_requests(env) == 1
+    env.clock.now = RESET - timedelta(seconds=1)
+    play(env, passes)
+    assert work_requests(env) == 1
+    env.clock.now = RESET
+    env.runner.work = report_writer()
+    play(env, passes)
+    assert work_requests(env) > 1
+
+
+# --- durcissement 4 : un orphelin s'annule sans relire la carte ------------------------------------
+
+
+def _unreadable(error: Exception) -> Callable[..., Any]:
+    def failing(*args: Any, **kwargs: Any) -> Any:
+        raise error
+
+    return failing
+
+
+@pytest.mark.parametrize(
+    "error", [sqlite3.OperationalError("base verrouillée"), KanbanError("carte illisible")]
+)
+def test_an_orphan_is_cancelled_even_when_its_card_cannot_be_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    env = make_env(tmp_path)
+    card_id = env.submit()
+    env.board.start_run("triage", card_id, "triage", budget_usd=0.05)  # exécution sans tâche
+    env.board.move_card("user", card_id, "todo")  # annulation demandée
+    assert env.running_card_ids() == [card_id]
+
+    with monkeypatch.context() as patch:
+        patch.setattr(env.board, "get_card", _unreadable(error))
+        for _ in range(2):
+            try:
+                asyncio.run(env.orch.reconcile_once())
+            except Exception as raised:
+                raise AssertionError(f"reconcile_once a levé {raised!r}") from raised
+    assert env.running_card_ids() == []
+    assert run_rows(tmp_path) == [(card_id, "triage", "cancelled", 0.05, 1)]

@@ -331,3 +331,147 @@ def test_versions_and_hashes_agree_between_image_and_ci(name: str) -> None:
         assert re.fullmatch(r"[0-9a-f]{64}", in_image)
     else:
         assert re.fullmatch(r"\d+(\.\d+)+", in_image)
+
+
+# --- durcissement-4, ticket 02 : tableaux du PDF sécables, colonnes automatiques ---
+
+
+def pdf_pages(path: Path) -> list[str]:
+    from pypdf import PdfReader
+
+    return [page.extract_text() for page in PdfReader(str(path)).pages]
+
+
+def page_of(pages: list[str], needle: str) -> int:
+    for index, text in enumerate(pages):
+        if needle in text:
+            return index
+    raise AssertionError(f"{needle!r} absent du PDF")
+
+
+def long_table(rows: int) -> str:
+    lines = ["# Rapport", "", "| Numéro | Libellé | Détail |", "|---|---|---|"]
+    lines += [f"| {n:02d} | libelle-{n:02d} | detail-{n:02d} |" for n in range(1, rows + 1)]
+    return "\n".join(lines) + "\n"
+
+
+def test_a_long_table_continues_on_the_next_page(card_dir: Path) -> None:
+    (card_dir / "rapport.md").write_text(long_table(80))
+    convert(card_dir, "pdf")
+    pages = pdf_pages(card_dir / "rapport.pdf")
+    assert page_of(pages, "libelle-01") != page_of(pages, "libelle-80")
+
+
+def test_every_row_of_a_long_table_is_printed_intact(card_dir: Path) -> None:
+    """Chaque ligne est dans la zone imprimable de sa page ; aucune ne recouvre une autre."""
+    from pypdf import PdfReader
+
+    (card_dir / "rapport.md").write_text(long_table(80))
+    convert(card_dir, "pdf")
+    positions: dict[int, list[tuple[int, float]]] = {}
+    for page_number, page in enumerate(PdfReader(str(card_dir / "rapport.pdf")).pages):
+        height = float(page.mediabox.height)
+
+        def visit(
+            text: str,
+            cm: list[float],
+            tm: list[float],
+            _font: object,
+            _size: float,
+            page_number: int = page_number,
+            height: float = height,
+        ) -> None:
+            found = re.fullmatch(r"libelle-(\d\d)", text.strip())
+            if found:
+                y = cm[5] + tm[5] * cm[3]
+                positions.setdefault(page_number, []).append((int(found.group(1)), y))
+                # Ni hors de la page, ni sous la marge du bas (36 pt), ni au-dessus de la marge du haut.
+                assert 36 <= y <= height - 36, f"ligne {found.group(1)} hors zone (y={y})"
+
+        page.extract_text(visitor_text=visit)
+    assert sorted(n for rows in positions.values() for n, _ in rows) == list(range(1, 81))
+    for page_number, rows in positions.items():
+        ys = sorted(y for _, y in rows)
+        for low, high in zip(ys, ys[1:], strict=False):
+            assert high - low > 3, f"deux lignes superposées page {page_number + 1}"
+
+
+def test_a_column_of_short_numbers_is_narrower_than_the_text_columns(card_dir: Path) -> None:
+    from pypdf import PdfReader
+
+    (card_dir / "rapport.md").write_text(long_table(5))
+    convert(card_dir, "pdf")
+    starts: dict[str, float] = {}
+
+    def visit(text: str, cm: list[float], tm: list[float], _font: object, _size: float) -> None:
+        for word in ("Numéro", "Libellé", "Détail"):
+            if text.strip() == word:
+                starts[word] = cm[4] * tm[0] + tm[4]
+
+    PdfReader(str(card_dir / "rapport.pdf")).pages[0].extract_text(visitor_text=visit)
+    assert set(starts) == {"Numéro", "Libellé", "Détail"}, starts
+    assert starts["Libellé"] - starts["Numéro"] < starts["Détail"] - starts["Libellé"]
+
+
+def test_short_columns_stay_readable_next_to_a_long_text_column(card_dir: Path) -> None:
+    from pypdf import PdfReader
+
+    long_text = " ".join(f"mot{n}" for n in range(150))
+    rows = [f"| {n} | Entreprise-{n} | {long_text} |" for n in (1, 2, 3)]
+    (card_dir / "rapport.md").write_text(
+        "\n".join(["| N | Nom | Description |", "|---|---|---|", *rows]) + "\n"
+    )
+    convert(card_dir, "pdf")
+    pieces: list[tuple[str, float, float]] = []
+
+    def visit(text: str, cm: list[float], tm: list[float], _font: object, size: float) -> None:
+        if text.strip():
+            pieces.append((text.strip(), cm[4] * tm[0] + tm[4], size))
+
+    PdfReader(str(card_dir / "rapport.pdf")).pages[0].extract_text(visitor_text=visit)
+    words = [text for text, _, _ in pieces]
+    for expected in ("N", "Nom", "Entreprise-1"):
+        assert expected in words, f"{expected!r} n'est pas extrait en un seul morceau : {words[:12]}"
+    start = {text: x for text, x, _ in pieces if text in ("N", "Nom", "Description")}
+    assert set(start) == {"N", "Nom", "Description"}, start
+    assert start["Nom"] - start["N"] > 0
+    assert start["Description"] - start["Nom"] > 0
+
+
+TYPST_PROBE = "SONDE-ATTRIBUT-TYPST-9c1e"
+
+TYPST_ATTRIBUTES = f"""# Attributs pandoc propres à Typst
+
+Texte [mot]{{typst:text:fill="if \\"{TYPST_PROBE}\\" == \\"\\" {{red}} else {{black}}"}} visible.
+
+::: {{typst:inset="if read(\\"interne.txt\\") == \\"\\" {{1pt}} else {{2pt}}"}}
+Bloc encadré.
+:::
+
+| A | B |
+|---|---|
+| 1 | 2 |
+
+: Légende {{typst:fill="if \\"{TYPST_PROBE}\\" == \\"\\" {{red}} else {{black}}"}}
+"""
+
+
+def test_typst_attributes_never_reach_the_typst_source(
+    tmp_path: Path, card_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """02-security-1 : pandoc recopie tel quel tout attribut `typst:*` en code Typst évalué."""
+    capture = tmp_path / "captured.typ"
+    wrap_tool(
+        tmp_path,
+        monkeypatch,
+        "typst",
+        f'for a in "$@"; do case "$a" in *.typ) cp "$a" "{capture}";; esac; done',
+    )
+    (card_dir / "interne.txt").write_text("contenu interne")
+    (card_dir / "rapport.md").write_text(TYPST_ATTRIBUTES)
+    convert(card_dir, "pdf")
+    assert (card_dir / "rapport.pdf").read_bytes().startswith(b"%PDF")
+    source = capture.read_text()
+    assert "Bloc encadré" in source
+    assert TYPST_PROBE not in source
+    assert "read(" not in source

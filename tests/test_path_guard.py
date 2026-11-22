@@ -163,3 +163,183 @@ def test_le_hook_est_en_echec_ferme(root: Path) -> None:
     assert options.hooks is not None
     assert options.hooks["PreToolUse"][0].on_failure == "block"
     assert options.hooks["PreToolUse"][0].matcher is None
+
+
+# --- Ticket 03 : motifs à accolades ou `..` ---
+
+
+@pytest.mark.parametrize(
+    ("tool", "tool_input"),
+    [
+        ("Glob", {"pattern": "{..,x}/{..,y}/*"}),
+        ("Glob", {"pattern": "{a,b}"}),
+        ("Glob", {"pattern": "x}"}),
+        ("Glob", {"pattern": "a..b"}),
+        ("Glob", {"pattern": "*.{md,txt}", "path": "sous"}),
+        ("Grep", {"pattern": "x", "glob": "{..,x}/*"}),
+        ("Grep", {"pattern": "x", "glob": "*.{md,txt}"}),
+        ("Grep", {"pattern": "x", "glob": "a..b"}),
+        ("Grep", {"pattern": "x", "glob": "x}"}),
+    ],
+)
+def test_garde_refuse_les_motifs_a_accolades_ou_points_doubles(
+    root: Path, tool: str, tool_input: dict[str, Any]
+) -> None:
+    reason = check_tool_call(tool, tool_input, root)
+    assert reason == "Motif hors du dossier de la carte."
+
+
+@pytest.mark.parametrize(
+    ("tool", "tool_input"),
+    [
+        ("Glob", {"pattern": "**/*.md"}),
+        ("Glob", {"pattern": "notes/*.txt"}),
+        ("Glob", {"pattern": "[ab]?.md"}),
+        ("Grep", {"pattern": "x", "glob": "**/*.md"}),
+        ("Grep", {"pattern": "x", "glob": "notes/*.txt"}),
+        ("Grep", {"pattern": "x{2}"}),  # le motif de Grep est une regex, seul `glob` est contrôlé
+    ],
+)
+@pytest.mark.factory_green_ok(reason="contrôle : les motifs ordinaires restent permis")
+def test_garde_permet_les_motifs_ordinaires(root: Path, tool: str, tool_input: dict[str, Any]) -> None:
+    assert check_tool_call(tool, tool_input, root) is None
+
+
+@pytest.mark.factory_green_ok(reason="existant : `..` seul est déjà refusé par la règle des segments")
+def test_garde_refuse_le_motif_point_double_seul(root: Path) -> None:
+    assert check_tool_call("Glob", {"pattern": ".."}, root) == "Motif hors du dossier de la carte."
+
+
+# --- Ticket 03 : URL de WebFetch ---
+
+
+def _fetch(url: object) -> dict[str, Any]:
+    return {"url": url, "prompt": "résume"}
+
+
+_PRIVATE_HOSTS = [
+    "127.0.0.1",
+    "10.0.0.5",
+    "172.16.0.1",
+    "192.168.1.1",
+    "169.254.169.254",
+    "0.0.0.0",
+    "100.64.0.1",
+    "[::1]",
+    "[fc00::1]",
+    "[fe80::1%25eth0]",
+    "[::ffff:127.0.0.1]",
+    "[::7f00:1]",
+    "[64:ff9b::7f00:1]",
+    "[2002:7f00:1::]",
+    "2130706433",
+    "0x7f.0.0.1",
+    "0177.0.0.1",
+    "127.1",
+    "127%2e0%2e0%2e1",
+    "127.0.0.%31",
+    "127.0.0.1%2e",
+    "１２７．０．０．１",
+]
+
+
+@pytest.mark.factory_green_ok(
+    reason=(
+        "cas ajoutés après la review 03-1, déjà refusés par le code ; "
+        "retirer le contrôle d'alphabet de l'hôte (_check_host) "
+        "rend 127.0.0.%31 et 127.0.0.1%2e rouges"
+    )
+)
+@pytest.mark.parametrize("host", _PRIVATE_HOSTS)
+def test_garde_refuse_webfetch_vers_une_adresse_non_publique(root: Path, host: str) -> None:
+    reason = check_tool_call("WebFetch", _fetch(f"https://{host}/"), root)
+    assert isinstance(reason, str)
+    assert reason != ""
+    assert host not in reason
+    assert "https://" not in reason
+
+
+@pytest.mark.factory_green_ok(
+    reason=(
+        "cas ajouté après la review 03-1, déjà refusé par le code ; "
+        "retirer le contrôle de l'antislash dans _check_url "
+        "rend https://example.com/a\\b rouge"
+    )
+)
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://example.com",
+        "ftp://example.com/",
+        "file:///etc/passwd",
+        "https:///x",
+        "https://user@example.com/",
+        "https://user:pw@example.com/",
+        "https://localhost/",
+        "https://LOCALHOST/",
+        "https://localhost./",
+        "https://x.localhost/",
+        "https://agent/",
+        "https://agent.:8000/",
+        "https://caddy/",
+        "https://127.0.0.1\\.evil.com/",
+        "https://example.com/a\\b",
+        "https://example.com/a b",
+        "https://example.com/\x07",
+        "https://example.com:99999/",
+        "",
+    ],
+)
+def test_garde_refuse_webfetch_vers_une_url_invalide_ou_interne(root: Path, url: str) -> None:
+    reason = check_tool_call("WebFetch", _fetch(url), root)
+    assert isinstance(reason, str)
+    assert reason != ""
+    assert "example.com" not in reason
+    assert "https://" not in reason
+
+
+@pytest.mark.parametrize("tool_input", [{}, {"prompt": "x"}, {"url": 12}, {"url": None}])
+def test_garde_refuse_webfetch_sans_url_valide(root: Path, tool_input: dict[str, Any]) -> None:
+    assert isinstance(check_tool_call("WebFetch", tool_input, root), str)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://example.com/page",
+        "HTTPS://Example.com/",
+        "https://93.184.215.14/",
+        "https://example.com:8443/x",
+    ],
+)
+@pytest.mark.factory_green_ok(reason="contrôle : une URL publique en https reste permise")
+def test_garde_permet_webfetch_vers_un_hote_public(root: Path, url: str) -> None:
+    assert check_tool_call("WebFetch", _fetch(url), root) is None
+
+
+# --- Ticket 03 : entrée exposée (hook PreToolUse, F-014) ---
+
+
+@pytest.mark.parametrize(
+    ("tool", "tool_input"),
+    [
+        ("Glob", {"pattern": "{..,x}/{..,y}/*"}),
+        ("Grep", {"pattern": "x", "glob": "*.{md,txt}"}),
+        ("WebFetch", _fetch("http://example.com")),
+        ("WebFetch", _fetch("https://169.254.169.254/")),
+        ("WebFetch", _fetch("https://[::ffff:127.0.0.1]/")),
+        ("WebFetch", _fetch("https://0x7f.0.0.1/")),
+        ("WebFetch", _fetch("https://user@example.com/")),
+        ("WebFetch", _fetch("https://caddy/")),
+    ],
+)
+def test_le_hook_refuse_les_motifs_et_les_urls_interdits(
+    root: Path, tool: str, tool_input: dict[str, Any]
+) -> None:
+    output = _decision(root, tool, tool_input).get("hookSpecificOutput", {})
+    assert output.get("permissionDecision") == "deny"
+    reason = output.get("permissionDecisionReason")
+    assert isinstance(reason, str)
+    assert reason
+    assert "example.com" not in reason
+    assert "169.254" not in reason
