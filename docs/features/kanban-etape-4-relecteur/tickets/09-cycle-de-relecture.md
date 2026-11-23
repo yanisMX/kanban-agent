@@ -21,4 +21,4 @@ Une livraison réussie laisse la carte « En cours » en phase `review`. L'orche
 `Orchestrator.reconcile_once()` avec horloge, runner et tableau factices ; `create_app` pour le cycle complet.
 
 ## Notes
-Critères 1, 2, 5 à 11 et 13.
+Critères 1, 2, 5 à 11 et 13. Aides de test : `FakeRunner` route aujourd'hui tout ce qui n'est pas `triage` vers `work` ; il gagne `review=` (`satisfied` par défaut). `make_env` gagne `render=` (faux rendu par défaut). Voir l'architecture pour les tests de cycle dont l'attente change, dont les types reçus `["triage", "work", "review"]` de `test_server_orchestrator.py`.

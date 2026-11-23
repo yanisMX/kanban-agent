@@ -20,4 +20,4 @@ Prompts `review.md` et `report/review_grid.md` (grille de présentation, interdi
 Fonctions pures de `prompts` et `results`.
 
 ## Notes
-Critères 3, 5, 6 et 23. L'utilisateur relit les nouveaux prompts avant la fusion.
+Critères 3, 5, 6 et 23. L'utilisateur relit les nouveaux prompts avant la fusion. Le dictionnaire `FILES` de `tests/test_prompts.py` gagne les trois nouveaux fichiers à l'étape tests (sinon `load_prompts` lève `PromptsMissing` dans tous les tests existants).

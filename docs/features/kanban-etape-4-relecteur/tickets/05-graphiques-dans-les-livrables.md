@@ -20,4 +20,4 @@ Security boundary: yes
 `convert_report` sur un dossier temporaire ; la route du livrable par `create_app` (F-014).
 
 ## Notes
-Critères 19 à 22. Bloqué aussi par la fusion de durcissement-4 (conversion, filtre Lua).
+Critères 19 à 22. durcissement-4 est fusionné (`33df259`) : partir de `_convert`/`_run` et du filtre en deux passes tels qu'ils sont (architecture, « `conversion.py` » et « `no_images.lua` »). Tests existants à re-viser vers `livrable.md` : liste exacte dans l'architecture (dont quatre tests de 404 qui resteraient verts pour une mauvaise raison, F-016).

@@ -20,4 +20,4 @@ Un juge qui plante, rend une sortie invalide, dépasse sa durée, ses tours ou s
 `Orchestrator.reconcile_once()` avec horloge, runner et tableau factices.
 
 ## Notes
-Critères 12, 14, 15, 16 et 17.
+Critères 12, 14, 15, 16 et 17. `_cancel` fusionné (D4-04) : retirer seulement la condition `run.kind == "review"`, sans réintroduire `get_card`. Les commentaires « Relecture impossible » remplacent, pour une exécution `review`, ceux que compose `_close` (« Échec (…) ») ; un `DeliveryError` de `review_material` est rattrapé avant le `except Exception` générique.
