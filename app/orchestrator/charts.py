@@ -5,7 +5,6 @@ image ne contient aucun texte de l'agent ; le tableau échappe chaque texte ; un
 recopie aucune valeur de l'agent.
 """
 
-import math
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -47,8 +46,8 @@ class Series(BaseModel):
     @field_validator("values")
     @classmethod
     def _values(cls, values: list[float]) -> list[float]:
-        for value in values:
-            if not math.isfinite(value) or abs(value) > MAX_VALUE:
+        for value in values:  # sans isfinite : refuse NaN, infini et entier géant
+            if not (-MAX_VALUE <= value <= MAX_VALUE):
                 raise ValueError("value out of bounds")
         return values
 
@@ -193,7 +192,7 @@ def expand_charts(markdown: str, *, target: Literal["image", "table"], nonce: st
             out.append(lines[index])
             index += 1
             continue
-        fence, info = match.group(1), match.group(2).strip()
+        fence, info = match.group(1), match.group(2).strip(" \t\r")
         end = index + 1
         while end < len(lines) and not _fence_closes(lines[end], fence[0], len(fence)):
             end += 1
