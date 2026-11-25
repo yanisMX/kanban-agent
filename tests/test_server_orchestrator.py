@@ -153,7 +153,7 @@ def test_a_database_from_a_future_schema_refuses_startup(tmp_path: Path) -> None
     import sqlite3
 
     connection = sqlite3.connect(tmp_path / "kanban.db")
-    connection.execute("PRAGMA user_version = 3")
+    connection.execute("PRAGMA user_version = 4")
     connection.close()
     try:
         create_app(server_env(tmp_path))
