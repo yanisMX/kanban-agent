@@ -44,7 +44,8 @@ _CARDS_COLUMNS = """
   params            TEXT NOT NULL,
   created_at        TEXT NOT NULL,
   updated_at        TEXT NOT NULL,
-  stage             TEXT CHECK (stage IN ('triage','work')),
+  stage             TEXT CHECK (stage IN ('triage','work','review')),
+  retouch_count     INTEGER NOT NULL DEFAULT 0 CHECK (retouch_count >= 0),
   CHECK ((failed = 1) = (failure_reason IS NOT NULL)),
   CHECK ((status = 'in_progress') = (stage IS NOT NULL))
 """
@@ -78,7 +79,7 @@ CREATE UNIQUE INDEX one_running_run_per_card ON runs(card_id) WHERE status = 'ru
 CREATE INDEX runs_by_started_at ON runs(started_at);
 """
 _INDEXES = "CREATE INDEX comments_by_card ON comments(card_id, id);\n" + _RUN_INDEXES
-_SCHEMA_VERSION = 2
+_SCHEMA_VERSION = 3
 
 _SCHEMA = (
     f"CREATE TABLE cards ({_CARDS_COLUMNS});\n{_COMMENTS_TABLE}"
@@ -89,19 +90,27 @@ _V1_CARD_FIELDS = (
     "id, role, title, description, status, failed, failure_reason, revision_count, "
     "workflow_override, max_budget_usd, params, created_at, updated_at"
 )
+_V2_CARD_FIELDS = _V1_CARD_FIELDS + ", stage"
 _V1_RUN_FIELDS = "id, card_id, kind, status, cost_usd, duration_ms, session_id, started_at, ended_at"
 
 _MIGRATE_V1 = f"""
-CREATE TABLE cards_v2 ({_CARDS_COLUMNS});
-INSERT INTO cards_v2 ({_V1_CARD_FIELDS}, stage)
+CREATE TABLE cards_v3 ({_CARDS_COLUMNS});
+INSERT INTO cards_v3 ({_V2_CARD_FIELDS})
   SELECT {_V1_CARD_FIELDS}, CASE WHEN status = 'in_progress' THEN 'triage' END FROM cards;
 CREATE TABLE runs_v2 ({_RUNS_COLUMNS});
 INSERT INTO runs_v2 ({_V1_RUN_FIELDS}) SELECT {_V1_RUN_FIELDS} FROM runs;
 DROP TABLE runs;
 DROP TABLE cards;
-ALTER TABLE cards_v2 RENAME TO cards;
+ALTER TABLE cards_v3 RENAME TO cards;
 ALTER TABLE runs_v2 RENAME TO runs;
 {_RUN_INDEXES}
+"""
+
+_MIGRATE_V2 = f"""
+CREATE TABLE cards_v3 ({_CARDS_COLUMNS});
+INSERT INTO cards_v3 ({_V2_CARD_FIELDS}) SELECT {_V2_CARD_FIELDS} FROM cards;
+DROP TABLE cards;
+ALTER TABLE cards_v3 RENAME TO cards;
 """
 
 
@@ -121,6 +130,7 @@ def _card(row: sqlite3.Row) -> Card:
         created_at=_parse_datetime(row["created_at"]),
         updated_at=_parse_datetime(row["updated_at"]),
         stage=row["stage"],
+        retouch_count=row["retouch_count"],
     )
 
 
@@ -191,7 +201,7 @@ class _SqliteTransaction:
         cursor = self._conn.execute(
             "INSERT INTO cards (role, title, description, status, failed, failure_reason, "
             "revision_count, workflow_override, max_budget_usd, params, created_at, updated_at, "
-            "stage) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "stage, retouch_count) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 draft.role,
                 draft.title,
@@ -206,6 +216,7 @@ class _SqliteTransaction:
                 _iso(draft.created_at),
                 _iso(draft.updated_at),
                 draft.stage,
+                draft.retouch_count,
             ),
         )
         return Card(id=cursor.lastrowid or 0, **draft.model_dump())
@@ -214,7 +225,7 @@ class _SqliteTransaction:
         self._conn.execute(
             "UPDATE cards SET title = ?, description = ?, status = ?, failed = ?, "
             "failure_reason = ?, revision_count = ?, workflow_override = ?, max_budget_usd = ?, "
-            "params = ?, updated_at = ?, stage = ? WHERE id = ?",
+            "params = ?, updated_at = ?, stage = ?, retouch_count = ? WHERE id = ?",
             (
                 card.title,
                 card.description,
@@ -227,6 +238,7 @@ class _SqliteTransaction:
                 card.params.model_dump_json(),
                 _iso(card.updated_at),
                 card.stage,
+                card.retouch_count,
                 card.id,
             ),
         )
@@ -370,8 +382,8 @@ def _migrate(conn: sqlite3.Connection, version: int) -> None:
             if current == _SCHEMA_VERSION:
                 conn.execute("ROLLBACK")
                 return
-            if current == 1:
-                _run_statements(conn, _MIGRATE_V1)
+            if current in (1, 2):
+                _run_statements(conn, _MIGRATE_V1 if current == 1 else _MIGRATE_V2)
                 if conn.execute("PRAGMA foreign_key_check").fetchall():
                     raise sqlite3.IntegrityError("foreign_key_check non vide après migration")
             else:
@@ -397,7 +409,7 @@ def _run_statements(conn: sqlite3.Connection, script: str) -> None:
 
 
 def open_board(database: str | Path, *, clock: Callable[[], datetime] | None = None) -> Board:
-    """Ouvre (et crée au besoin) la base, la met au schéma v2, puis renvoie le tableau.
+    """Ouvre (et crée au besoin) la base, la met au schéma v3, puis renvoie le tableau.
 
     `":memory:"` donne une base en mémoire ; un fichier passe en mode WAL et son dossier
     parent est créé s'il manque. Une base plus récente que le code lève `SchemaVersionError`.
