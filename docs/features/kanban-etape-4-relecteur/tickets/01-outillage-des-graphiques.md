@@ -1,6 +1,6 @@
 # 01: Outillage des graphiques
 
-Status: in-progress
+Status: done
 Blocked by: None
 Spec stories: 37
 Security boundary: no
