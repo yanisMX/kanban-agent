@@ -1,6 +1,6 @@
 # 03: Cœur : les règles du juge
 
-Status: ready
+Status: in-progress
 Blocked by: 02
 Spec stories: 19, 20, 21, 22, 24, 25, 28, 29, 32, 34, 35
 Security boundary: yes
