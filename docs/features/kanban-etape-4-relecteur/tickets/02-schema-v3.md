@@ -1,6 +1,6 @@
 # 02: Schéma v3 et migrations
 
-Status: in-progress
+Status: done
 Blocked by: 00
 Spec stories: 21, 22
 Security boundary: yes
