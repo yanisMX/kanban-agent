@@ -1,6 +1,6 @@
 # 04: Graphiques : le cœur pur
 
-Status: ready
+Status: in-progress
 Blocked by: 01
 Spec stories: 36, 38, 39, 40
 Security boundary: yes
