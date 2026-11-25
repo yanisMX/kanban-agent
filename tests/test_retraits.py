@@ -151,7 +151,7 @@ def test_the_user_token_still_opens_mcp_and_the_deliverable(
     card_id = seed_card(tmp_path)
     folder = tmp_path / "work" / "cards" / str(card_id)
     folder.mkdir(parents=True)
-    (folder / "rapport.md").write_text("# Rapport\n")
+    (folder / "livrable.md").write_text("# Rapport\n")
     headers = {"Authorization": f"Bearer {USER_TOKEN}", "Host": PUBLIC_HOST}
     with TestClient(build(env_of(tmp_path))) as client:
         assert rpc(client, USER_TOKEN).status_code == 200
