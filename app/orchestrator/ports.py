@@ -24,8 +24,10 @@ class AgentRequest:
     """Tout ce qu'un lancement d'agent reçoit.
 
     `system_prompt` ne dépend que de la phase, du rôle et du type de tâche ; `user_message` porte la
-    carte, la surcharge et le fil, échappés. `workdir` est le dossier de la carte, créé par
-    `CardFiles`. `tools` vaut `()` pour le tri.
+    carte, la surcharge et le fil, échappés (et, pour la relecture, le rapport et les notes de
+    graphiques). `workdir` est le dossier de la carte, créé par `CardFiles`. `tools` vaut `()` pour le
+    tri et la relecture. `images` : PNG joints au message utilisateur (pages rendues pour le juge) ;
+    `()` pour le tri et le Rapport.
     """
 
     kind: Stage
@@ -38,6 +40,7 @@ class AgentRequest:
     max_budget_usd: float
     adaptive_thinking: bool
     output_schema: dict[str, Any]
+    images: tuple[bytes, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -74,6 +77,20 @@ class DeliveryError(Exception):
     ou trop longue. Message court, sans chemin absolu."""
 
 
+@dataclass(frozen=True)
+class ReviewMaterial:
+    """Ce que voit le juge, préparé par le serveur ; tout son contenu vient de l'agent : non fiable.
+
+    `report` : rapport.md, tronqué à 50 000 caractères (mention « [… rapport tronqué] »).
+    `chart_notes` : une ligne par bloc de graphique, dessiné ou raison du refus.
+    `pages` : PNG des premières pages du rendu Typst, 10 au plus ; `()` pour le format md.
+    """
+
+    report: str
+    chart_notes: tuple[str, ...]
+    pages: tuple[bytes, ...]
+
+
 class CardFiles(Protocol):
     """Dossiers de travail des cartes et livrables."""
 
@@ -91,4 +108,8 @@ class CardFiles(Protocol):
 
     def deliverable(self, card_id: int, fmt: OutputFormat) -> Path | None:
         """Chemin du livrable s'il existe, fichier régulier dans le dossier ; sinon `None`."""
+        ...
+
+    async def review_material(self, card_id: int, fmt: OutputFormat) -> ReviewMaterial:
+        """Matière du juge ; lève `DeliveryError` (rapport absent ou irrégulier, rendu en échec)."""
         ...

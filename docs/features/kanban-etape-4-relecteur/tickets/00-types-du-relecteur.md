@@ -1,6 +1,6 @@
 # 00: Types du relecteur et squelettes
 
-Status: ready
+Status: done
 Blocked by: None
 Spec stories: 8, 9, 11, 12
 Security boundary: no

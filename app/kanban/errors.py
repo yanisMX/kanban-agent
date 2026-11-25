@@ -51,8 +51,9 @@ class RunNotRunning(KanbanError):
 
 
 class ActorNotAllowed(KanbanError):
-    """Issue d'exécution réservée à un autre acteur (seul `triage` déclare une carte prête ou à préciser,
-    seul `worker` la livre) ; le message nomme l'acteur attendu."""
+    """Action réservée à un autre acteur : issue d'exécution (seul `triage` déclare une carte prête ou
+    à préciser, seul `worker` la livre, seul `reviewer` la juge satisfaisante ou à retoucher) ou
+    passage en « Terminé » (seul `user`) ; le message nomme l'acteur attendu."""
 
 
 class SchemaVersionError(KanbanError):

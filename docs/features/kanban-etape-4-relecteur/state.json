@@ -1,0 +1,89 @@
+{
+  "feature": "kanban-etape-4-relecteur",
+  "tickets": {
+    "00": {
+      "phase": "done",
+      "security_boundary": false,
+      "review_cycles": 0,
+      "security_cycles": 0,
+      "attempts": 0
+    },
+    "01": {
+      "phase": "ready",
+      "security_boundary": false,
+      "review_cycles": 0,
+      "security_cycles": 0,
+      "attempts": 0
+    },
+    "02": {
+      "phase": "ready",
+      "security_boundary": true,
+      "review_cycles": 0,
+      "security_cycles": 0,
+      "attempts": 0
+    },
+    "03": {
+      "phase": "ready",
+      "security_boundary": true,
+      "review_cycles": 0,
+      "security_cycles": 0,
+      "attempts": 0
+    },
+    "04": {
+      "phase": "ready",
+      "security_boundary": true,
+      "review_cycles": 0,
+      "security_cycles": 0,
+      "attempts": 0
+    },
+    "05": {
+      "phase": "ready",
+      "security_boundary": true,
+      "review_cycles": 0,
+      "security_cycles": 0,
+      "attempts": 0
+    },
+    "06": {
+      "phase": "ready",
+      "security_boundary": true,
+      "review_cycles": 0,
+      "security_cycles": 0,
+      "attempts": 0
+    },
+    "07": {
+      "phase": "ready",
+      "security_boundary": true,
+      "review_cycles": 0,
+      "security_cycles": 0,
+      "attempts": 0
+    },
+    "08": {
+      "phase": "ready",
+      "security_boundary": true,
+      "review_cycles": 0,
+      "security_cycles": 0,
+      "attempts": 0
+    },
+    "09": {
+      "phase": "ready",
+      "security_boundary": true,
+      "review_cycles": 0,
+      "security_cycles": 0,
+      "attempts": 0
+    },
+    "10": {
+      "phase": "ready",
+      "security_boundary": true,
+      "review_cycles": 0,
+      "security_cycles": 0,
+      "attempts": 0
+    },
+    "11": {
+      "phase": "ready",
+      "security_boundary": false,
+      "review_cycles": 0,
+      "security_cycles": 0,
+      "attempts": 0
+    }
+  }
+}

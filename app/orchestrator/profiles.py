@@ -15,7 +15,7 @@ from pydantic import BaseModel
 from typing_extensions import ReadOnly
 
 from app.kanban.model import Actor, Stage
-from app.orchestrator.results import ReportResult, TriageResult
+from app.orchestrator.results import ReportResult, ReviewResult, TriageResult
 
 
 class AgentProfile(TypedDict):
@@ -58,6 +58,17 @@ PROFILES: Mapping[Stage, AgentProfile] = {
         "max_budget_usd": 0.50,
         "card_budget_applies": True,
         "result_model": ReportResult,
+    },
+    "review": {
+        "kind": "review",
+        "actor": "reviewer",
+        "model": "claude-sonnet-5-5",
+        "tools": (),
+        "max_run_seconds": 120.0,
+        "max_turns": 3,
+        "max_budget_usd": 0.15,
+        "card_budget_applies": False,
+        "result_model": ReviewResult,
     },
 }
 

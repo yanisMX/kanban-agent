@@ -36,6 +36,26 @@ class ReportResult(BaseModel):
     summary: str = Field(min_length=1, max_length=2_000)
 
 
+class Critique(BaseModel):
+    """Une critique du juge : endroit (page ou section), problème, correction attendue."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    location: str = Field(min_length=1, max_length=200)
+    problem: str = Field(min_length=1, max_length=1_000)
+    fix: str = Field(min_length=1, max_length=1_000)
+
+
+class ReviewResult(BaseModel):
+    """Verdict du juge : `needs_fixes` porte 1 à 5 critiques, `satisfied` aucune (règle posée au
+    ticket 07)."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    verdict: Literal["satisfied", "needs_fixes"]
+    critiques: list[Critique] = Field(max_length=5)
+
+
 def output_schema(model: type[BaseModel]) -> dict[str, Any]:
     """Schéma JSON du résultat structuré, passé au SDK."""
     return model.model_json_schema()

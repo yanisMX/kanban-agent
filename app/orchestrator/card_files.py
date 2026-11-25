@@ -7,7 +7,7 @@ from pathlib import Path
 
 from app.kanban.model import OutputFormat
 from app.orchestrator.conversion import Converter, convert_report
-from app.orchestrator.ports import DeliveryError
+from app.orchestrator.ports import DeliveryError, ReviewMaterial
 
 _MAX_LISTED = 20
 _MAX_NAME = 100
@@ -75,3 +75,7 @@ class LocalCardFiles:
         if not path.resolve().is_relative_to(folder.resolve()):
             return None
         return path
+
+    async def review_material(self, card_id: int, fmt: OutputFormat) -> ReviewMaterial:
+        """Rapport borné, notes de graphiques et pages rendues (aucune pour md) ; ticket 06."""
+        raise NotImplementedError
