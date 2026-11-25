@@ -1,13 +1,15 @@
 """Kanban, ticket 01 : contrats d'architecture, dépendances explicites, fichiers de base ignorés.
 
-Les contrats s'observent par le code de sortie de `make lint`, lancé sur une copie
-temporaire du code où une importation interdite a été ajoutée.
+Les contrats s'observent par `lint-imports`, lancé sur une copie temporaire du code où une
+importation interdite a été ajoutée. Chaque test nomme le contrat qui doit casser : un échec
+d'une autre porte (mypy, ruff) ne compte pas. `make lint` complet est vérifié une fois.
 """
 
 import os
 import re
 import shutil
 import subprocess
+import sys
 import tomllib
 from pathlib import Path
 
@@ -55,15 +57,35 @@ def _make_lint(copy: Path) -> subprocess.CompletedProcess[str]:
     )
 
 
-def _lint_with_import(
-    tmp_path: Path, relative: str, module: str, statement: str | None = None
-) -> subprocess.CompletedProcess[str]:
-    copy = _copy_of_the_code(tmp_path)
-    # On veut que seul le contrat d'imports échoue, pas ruff.
-    line = f"\n\n{statement or f'import {module}'}  # noqa: E402, F401, I001\n"
+def _lint_with_import(tmp_path: Path, relative: str, module: str) -> subprocess.CompletedProcess[str]:
+    copy = tmp_path / "code"
+    shutil.copytree(ROOT / "app", copy / "app", ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copy(ROOT / "pyproject.toml", copy)
     with (copy / relative).open("a") as handle:
-        handle.write(line)
-    return _make_lint(copy)
+        handle.write(f"\n\nimport {module}\n")
+    # Exécutable du venv : ni synchronisation, ni projet uv dans la copie.
+    return subprocess.run(
+        [str(Path(sys.executable).with_name("lint-imports")), "--no-cache"],
+        cwd=copy,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def _assert_broken(result: subprocess.CompletedProcess[str], contract: str) -> None:
+    output = result.stdout + result.stderr
+    assert result.returncode != 0, f"aucun contrat cassé (attendu : {contract})\n{output}"
+    assert f"{contract} BROKEN" in output, f"contrat attendu non cassé : {contract}\n{output}"
+
+
+CORE = "Le coeur du Kanban est pur"
+ORCHESTRATOR = "Le noyau de l orchestrateur est pur"
+SDK = "Seul l adaptateur SDK importe le SDK"
+BOARD = "Le tableau ignore l orchestrateur"
+SQLITE = "L adaptateur SQLite n importe pas MCP"
+GUARD = "Le gardien est un module ASGI pur"
+ROOT_ON_TOP = "La racine de composition est au sommet"
 
 
 @pytest.mark.factory_green_ok(reason="make lint est déjà vert sur le code actuel")
@@ -75,18 +97,18 @@ def test_lint_is_green_on_the_current_code(tmp_path: Path) -> None:
 @pytest.mark.parametrize("forbidden", CORE_FORBIDDEN)
 def test_the_core_cannot_import(tmp_path: Path, forbidden: str) -> None:
     result = _lint_with_import(tmp_path, "app/kanban/model.py", forbidden)
-    assert result.returncode != 0, f"import de {forbidden} accepté depuis le cœur"
+    _assert_broken(result, CORE)
 
 
 @pytest.mark.parametrize("module", ["errors", "board"])
 def test_every_core_module_is_covered(tmp_path: Path, module: str) -> None:
     result = _lint_with_import(tmp_path, f"app/kanban/{module}.py", "sqlite3")
-    assert result.returncode != 0, f"import de sqlite3 accepté depuis {module}"
+    _assert_broken(result, CORE)
 
 
 def test_the_sqlite_adapter_cannot_import_mcp(tmp_path: Path) -> None:
     result = _lint_with_import(tmp_path, "app/kanban/sqlite_store.py", "mcp")
-    assert result.returncode != 0
+    _assert_broken(result, SQLITE)
 
 
 GUARD_FORBIDDEN = [
@@ -101,7 +123,7 @@ GUARD_FORBIDDEN = [
 @pytest.mark.parametrize("forbidden", GUARD_FORBIDDEN)
 def test_the_guard_cannot_import(tmp_path: Path, forbidden: str) -> None:
     result = _lint_with_import(tmp_path, "app/kanban/guard.py", forbidden)
-    assert result.returncode != 0, f"import de {forbidden} accepté depuis le gardien"
+    _assert_broken(result, GUARD)
 
 
 @pytest.mark.factory_green_ok(
@@ -118,7 +140,7 @@ def test_the_guard_cannot_import(tmp_path: Path, forbidden: str) -> None:
 )
 def test_nobody_imports_the_composition_root(tmp_path: Path, relative: str) -> None:
     result = _lint_with_import(tmp_path, relative, "app.server")
-    assert result.returncode != 0, f"import de la racine accepté depuis {relative}"
+    _assert_broken(result, ROOT_ON_TOP)
 
 
 def _dependencies() -> list[str]:
@@ -188,13 +210,13 @@ ORCHESTRATOR_CORE_FORBIDDEN = [
 @pytest.mark.parametrize("forbidden", ORCHESTRATOR_CORE_FORBIDDEN)
 def test_the_orchestrator_core_cannot_import(tmp_path: Path, forbidden: str) -> None:
     result = _lint_with_import(tmp_path, "app/orchestrator/reconciler.py", forbidden)
-    assert result.returncode != 0, f"import de {forbidden} accepté depuis le noyau"
+    _assert_broken(result, ORCHESTRATOR)
 
 
 @pytest.mark.parametrize("module", [m for m in ORCHESTRATOR_CORE if m != "reconciler"])
 def test_every_orchestrator_core_module_is_covered(tmp_path: Path, module: str) -> None:
     result = _lint_with_import(tmp_path, f"app/orchestrator/{module}.py", "subprocess")
-    assert result.returncode != 0, f"import de subprocess accepté depuis {module}"
+    _assert_broken(result, ORCHESTRATOR)
 
 
 @pytest.mark.parametrize(
@@ -210,7 +232,7 @@ def test_every_orchestrator_core_module_is_covered(tmp_path: Path, module: str) 
 )
 def test_only_the_sdk_adapter_imports_the_sdk(tmp_path: Path, relative: str) -> None:
     result = _lint_with_import(tmp_path, relative, "claude_agent_sdk")
-    assert result.returncode != 0, f"import du SDK accepté depuis {relative}"
+    _assert_broken(result, SDK)
 
 
 @pytest.mark.factory_green_ok(reason="l'adaptateur SDK a le droit d'importer le SDK")
@@ -231,7 +253,7 @@ def test_the_sdk_adapter_may_import_the_sdk(tmp_path: Path) -> None:
 )
 def test_the_board_cannot_import_the_orchestrator(tmp_path: Path, relative: str) -> None:
     result = _lint_with_import(tmp_path, relative, "app.orchestrator.ports")
-    assert result.returncode != 0, f"import de l'orchestrateur accepté depuis {relative}"
+    _assert_broken(result, BOARD)
 
 
 @pytest.mark.parametrize(
@@ -245,7 +267,7 @@ def test_the_board_cannot_import_the_orchestrator(tmp_path: Path, relative: str)
 )
 def test_the_orchestrator_cannot_import_the_composition_root(tmp_path: Path, relative: str) -> None:
     result = _lint_with_import(tmp_path, relative, "app.server")
-    assert result.returncode != 0, f"import de la racine accepté depuis {relative}"
+    _assert_broken(result, ROOT_ON_TOP)
 
 
 def test_no_contract_names_the_retired_api() -> None:
