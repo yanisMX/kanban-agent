@@ -28,6 +28,7 @@ from app.kanban.errors import (
     UnknownActor,
 )
 from app.kanban.model import (
+    MAX_RETOUCHES,
     Actor,
     Card,
     CardDetail,
@@ -64,8 +65,23 @@ _FAILURE_OF_RUN: dict[str, str] = {
     "max_turns": "max_turns",
     "timeout": "timeout",
 }
-_OUTCOME_ACTOR: dict[str, str] = {"ready": "triage", "needs_info": "triage", "delivered": "worker"}
-_OUTCOME_KIND: dict[str, str] = {"ready": "triage", "needs_info": "triage", "delivered": "work"}
+_OUTCOME_ACTOR: dict[str, str] = {
+    "ready": "triage",
+    "needs_info": "triage",
+    "delivered": "worker",
+    "satisfied": "reviewer",
+    "needs_fixes": "reviewer",
+}
+_OUTCOME_KIND: dict[str, str] = {
+    "ready": "triage",
+    "needs_info": "triage",
+    "delivered": "work",
+    "satisfied": "review",
+    "needs_fixes": "review",
+}
+_INTERRUPTED_REVIEW = (
+    "Relecture interrompue : le serveur a redémarré pendant la relecture ; le livrable n'a pas été relu."
+)
 
 _TRANSITIONS: dict[str, tuple[str, ...]] = {
     "todo": ("in_progress",),
@@ -289,6 +305,8 @@ class Board:
         """Déplace selon la machine à états ; le 3e rejet pose l'Échec `too_many_rejections`."""
         parse_actor(actor)
         _check_filter("status", status, _STATUSES)
+        if status == "done" and actor != "user":
+            raise ActorNotAllowed("Seul l'acteur user passe une carte en done.")
         with self._store.transaction(write=True) as tx:
             card = tx.get_card(card_id)
             if card is None:
@@ -313,6 +331,7 @@ class Board:
             changes: dict[str, Any] = {"status": status, "updated_at": self._clock()}
             changes["stage"] = None
             if status == "in_progress":
+                changes["retouch_count"] = 0
                 changes["stage"] = "work" if card.status == "in_review" and not card.failed else "triage"
             if card.failed:
                 changes.update(failed=False, failure_reason=None, revision_count=0)
@@ -444,7 +463,7 @@ class Board:
                 )
             if status != "success":
                 raise InvalidInput("Une issue exige le statut de clôture success.")
-            if outcome != "ready" and text is None:
+            if outcome not in ("ready", "satisfied") and text is None:
                 raise InvalidInput(f"L'issue {outcome} exige un commentaire.")
             if actor != _OUTCOME_ACTOR[outcome]:
                 raise ActorNotAllowed(
@@ -477,7 +496,16 @@ class Board:
             if downgraded:
                 return done
             reason = _FAILURE_OF_RUN.get(final)
-            if reason is not None:
+            if reason is not None and run.kind == "review":
+                # le juge en échec ne pose aucun badge : la carte passe « En revue »
+                judged = tx.get_card(run.card_id)
+                if judged is not None and judged.status == "in_progress":
+                    tx.save_card(
+                        judged.model_copy(
+                            update={"status": "in_review", "stage": None, "updated_at": now}
+                        )
+                    )
+            elif reason is not None:
                 self._mark_failed(tx, run.card_id, reason, now)
             if outcome is not None:
                 card = tx.get_card(run.card_id)
@@ -485,6 +513,8 @@ class Board:
                     update: dict[str, Any] = {"updated_at": now}
                     if outcome == "ready":
                         update["stage"] = "work"
+                    elif outcome == "needs_fixes" and card.retouch_count < MAX_RETOUCHES:
+                        update.update(stage="work", retouch_count=card.retouch_count + 1)
                     else:
                         update.update(
                             status="needs_info" if outcome == "needs_info" else "in_review",
@@ -516,7 +546,18 @@ class Board:
                     }
                 )
                 tx.save_run(done)
-                if not run.cancel_requested:
+                if run.cancel_requested:
+                    pass
+                elif run.kind == "review":
+                    card = tx.get_card(run.card_id)
+                    if card is not None and card.status == "in_progress":
+                        tx.save_card(
+                            card.model_copy(
+                                update={"status": "in_review", "stage": None, "updated_at": now}
+                            )
+                        )
+                        tx.insert_comment(run.card_id, "reviewer", _INTERRUPTED_REVIEW, now)
+                else:
                     self._mark_failed(tx, run.card_id, "interrupted", now)
                 recovered.append(done)
         return recovered
