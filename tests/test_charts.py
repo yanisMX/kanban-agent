@@ -141,6 +141,16 @@ def test_agent_text_is_escaped_in_a_table() -> None:
     assert r"**Ventes \*2024\***" in expansion.markdown
 
 
+@pytest.mark.factory_green_ok(reason="characterises existing escaping of series names and x_label")
+def test_series_name_and_x_label_are_escaped_in_a_table() -> None:
+    spec = _spec(x_label="x|<i>", series=[{"name": "s*<b>", "values": [1, 2]}])
+
+    expansion = _table(_block(spec))
+
+    header = next(line for line in expansion.markdown.splitlines() if line.startswith("|"))
+    assert header == r"| x\|\<i\> | s\*\<b\> |"
+
+
 def test_blocks_are_numbered_in_document_order_and_each_has_a_note() -> None:
     markdown = (
         "Intro\n\n" + _block(_spec()) + "\n" + _block("pas du json") + "\n" + _block(_spec(type="line"))
@@ -242,6 +252,15 @@ def test_an_unclosed_chart_block_runs_to_the_end_and_is_refused() -> None:
     assert "> **Graphique 1 non dessiné**" in expansion.markdown
     assert "suite du texte" not in expansion.markdown
     assert len(expansion.notes) == 1
+
+
+@pytest.mark.factory_green_ok(reason="characterises existing refusal of an unclosed block")
+def test_an_unclosed_chart_block_with_valid_content_is_refused() -> None:
+    expansion = _image("Début\n\n```chart\n" + json.dumps(_spec()) + "\n")
+
+    assert expansion.images == ()
+    assert "> **Graphique 1 non dessiné**" in expansion.markdown
+    assert "bloc non fermé" in expansion.notes[0]
 
 
 def test_the_agent_source_is_not_modified_by_the_expansion() -> None:
@@ -378,8 +397,20 @@ INVALID_CASES: list[Any] = [
     _case(_pie([0, 0]), "pie-zero-sum"),
 ]
 
-INVALID = [pytest.param(spec, id=name) for name, spec in INVALID_CASES]
-DICT_INVALID = [pytest.param(spec, id=name) for name, spec in INVALID_CASES if isinstance(spec, dict)]
+INVALID_CASES += [
+    _case(_spec(x_label="a\nb"), "newline-in-x-label"),
+    _case(_spec(y_label="a\nb"), "newline-in-y-label"),
+]
+_ALREADY_REFUSED = {"newline-in-x-label", "newline-in-y-label"}
+_GREEN = pytest.mark.factory_green_ok(reason="characterises existing refusal of control characters")
+
+
+def _param(name: str, spec: Any) -> Any:
+    return pytest.param(spec, id=name, marks=_GREEN if name in _ALREADY_REFUSED else ())
+
+
+INVALID = [_param(name, spec) for name, spec in INVALID_CASES]
+DICT_INVALID = [_param(name, spec) for name, spec in INVALID_CASES if isinstance(spec, dict)]
 
 
 @pytest.mark.parametrize("spec", INVALID)
@@ -446,3 +477,39 @@ def test_the_nonce_is_used_as_given() -> None:
 
     assert expansion.images[0].name == ".graphiques-0123456789abcdef0123456789abcdef/1.png"
     assert "0123456789abcdef0123456789abcdef/1.png" in expansion.markdown
+
+
+# ------------------------------------------------- entier géant (pas d'exception)
+
+HUGE_INT_PAYLOAD = (
+    '{"type":"bar","title":"T","labels":["a","b"],"series":[{"name":"A","values":[1'
+    + "0" * 400
+    + ",2]}]}"
+)
+
+
+def test_a_huge_integer_is_refused_without_exception_by_the_block() -> None:
+    raised: Exception | None = None
+    expansion = None
+    try:
+        expansion = _image(_block(HUGE_INT_PAYLOAD))
+    except Exception as error:  # noqa: BLE001
+        raised = error
+
+    assert raised is None, f"expand_charts raised {type(raised).__name__}"
+    assert expansion is not None
+    assert expansion.images == ()
+    assert "> **Graphique 1 non dessiné**" in expansion.markdown
+
+
+def test_a_huge_integer_is_refused_by_chart_spec_as_a_value_error() -> None:
+    raised: Exception | None = None
+    try:
+        ChartSpec.model_validate_json(HUGE_INT_PAYLOAD)
+    except ValueError:
+        return
+    except Exception as error:  # noqa: BLE001
+        raised = error
+
+    assert raised is None, f"ChartSpec raised {type(raised).__name__} instead of a ValueError"
+    raise AssertionError("ChartSpec accepted a huge integer")
