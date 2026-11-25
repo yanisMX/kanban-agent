@@ -37,11 +37,11 @@
       "attempts": 0
     },
     "05": {
-      "phase": "code",
+      "phase": "review",
       "security_boundary": true,
       "review_cycles": 0,
       "security_cycles": 0,
-      "attempts": 1
+      "attempts": 0
     },
     "06": {
       "phase": "ready",

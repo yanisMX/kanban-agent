@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
+import secrets
+import stat
 from pathlib import Path
 
 from app.kanban.model import OutputFormat
+from app.orchestrator.charts import expand_charts
 from app.orchestrator.conversion import Converter, convert_report
 from app.orchestrator.ports import DeliveryError, ReviewMaterial
 
@@ -54,7 +58,7 @@ class LocalCardFiles:
 
     async def deliver(self, card_id: int, fmt: OutputFormat) -> None:
         folder = self.workdir(card_id)
-        for stale in ("rapport.pdf", "rapport.docx"):
+        for stale in ("rapport.pdf", "rapport.docx", "livrable.md"):
             (folder / stale).unlink(missing_ok=True)
         report = folder / "rapport.md"
         if report.is_symlink() or not report.is_file():
@@ -62,14 +66,43 @@ class LocalCardFiles:
         if report.stat().st_size > self._max_report_bytes:
             raise DeliveryError("rapport.md trop volumineux.")
         if fmt == "md":
+            self._write_derived_markdown(folder, report)
             return
         await self._convert(folder, fmt, timeout=self._convert_timeout)
+
+    def _write_derived_markdown(self, folder: Path, report: Path) -> None:
+        """`livrable.md` : `rapport.md` avec les graphiques en tableaux ; `rapport.md` reste intact."""
+        flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+        try:
+            descriptor = os.open(report, flags)
+        except OSError:
+            raise DeliveryError("rapport.md absent ou irrégulier.") from None
+        with os.fdopen(descriptor, "rb") as source:
+            info = os.fstat(source.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_size > self._max_report_bytes:
+                raise DeliveryError("rapport.md absent, irrégulier ou trop volumineux.")
+            text = source.read().decode("utf-8", errors="replace")
+        derived = expand_charts(text, target="table", nonce=secrets.token_hex(16)).markdown
+        # Fichier temporaire au nom aléatoire, créé exclusivement sans suivre de lien, puis remplacé.
+        temporary = folder / f".livrable-{secrets.token_hex(16)}.tmp"
+        try:
+            out = os.open(
+                temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600
+            )
+            with os.fdopen(out, "wb") as target:
+                target.write(derived.encode("utf-8"))
+            os.replace(temporary, folder / "livrable.md")
+        except OSError:
+            raise DeliveryError("livrable.md impossible à écrire.") from None
+        finally:
+            with contextlib.suppress(OSError):
+                temporary.unlink(missing_ok=True)
 
     def deliverable(self, card_id: int, fmt: OutputFormat) -> Path | None:
         folder = self._root / str(int(card_id))
         if not folder.is_dir():
             return None
-        path = folder / f"rapport.{fmt}"
+        path = folder / ("livrable.md" if fmt == "md" else f"rapport.{fmt}")
         if path.is_symlink() or not path.is_file():
             return None
         if not path.resolve().is_relative_to(folder.resolve()):
