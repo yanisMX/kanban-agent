@@ -4,6 +4,7 @@ version = "0.1.0"
 requires-python = ">=3.11"
 dependencies = [
     "claude-agent-sdk",
+    "matplotlib==3.11.2",
     "mcp>=2.3,<3",
     "pydantic>=2",
     "starlette",
@@ -19,6 +20,10 @@ dev = [
     "httpx",
     "pypdf",
 ]
+
+[tool.uv]
+# fonttools 4.69.0 n'a que des roues cp311 sur PyPI (publication partielle) : on reste en dessous.
+constraint-dependencies = ["fonttools<4.69"]
 
 [tool.ruff]
 line-length = 105
@@ -72,6 +77,7 @@ source_modules = [
     "app.orchestrator.profiles",
     "app.orchestrator.results",
     "app.orchestrator.prompts",
+    "app.orchestrator.charts",
 ]
 forbidden_modules = [
     "sqlite3",
@@ -89,6 +95,8 @@ forbidden_modules = [
     "app.orchestrator.card_files",
     "app.orchestrator.conversion",
     "app.orchestrator.deliverable_http",
+    "app.orchestrator.chart_draw",
+    "matplotlib",
 ]
 
 [[tool.importlinter.contracts]]
@@ -105,8 +113,50 @@ source_modules = [
     "app.orchestrator.card_files",
     "app.orchestrator.conversion",
     "app.orchestrator.deliverable_http",
+    "app.orchestrator.charts",
+    "app.orchestrator.chart_draw",
 ]
 forbidden_modules = ["claude_agent_sdk"]
+
+[[tool.importlinter.contracts]]
+name = "Seul le dessin des graphiques importe matplotlib"
+type = "forbidden"
+source_modules = [
+    "app.kanban",
+    "app.orchestrator.reconciler",
+    "app.orchestrator.ports",
+    "app.orchestrator.profiles",
+    "app.orchestrator.results",
+    "app.orchestrator.prompts",
+    "app.orchestrator.path_guard",
+    "app.orchestrator.card_files",
+    "app.orchestrator.conversion",
+    "app.orchestrator.deliverable_http",
+    "app.orchestrator.sdk_runner",
+    "app.orchestrator.charts",
+]
+forbidden_modules = ["matplotlib"]
+
+[[tool.importlinter.contracts]]
+name = "Le dessin des graphiques est autonome"
+type = "forbidden"
+source_modules = ["app.orchestrator.chart_draw"]
+forbidden_modules = [
+    "app.kanban",
+    "app.server",
+    "app.orchestrator.reconciler",
+    "app.orchestrator.ports",
+    "app.orchestrator.profiles",
+    "app.orchestrator.results",
+    "app.orchestrator.prompts",
+    "app.orchestrator.path_guard",
+    "app.orchestrator.card_files",
+    "app.orchestrator.conversion",
+    "app.orchestrator.deliverable_http",
+    "app.orchestrator.sdk_runner",
+    "app.orchestrator.charts",
+    "claude_agent_sdk",
+]
 
 [[tool.importlinter.contracts]]
 name = "Le tableau ignore l orchestrateur"
