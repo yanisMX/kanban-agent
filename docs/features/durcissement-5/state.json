@@ -2,7 +2,7 @@
   "feature": "durcissement-5",
   "tickets": {
     "01": {
-      "phase": "review",
+      "phase": "security-review",
       "security_boundary": true,
       "review_cycles": 0,
       "security_cycles": 0,
