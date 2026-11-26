@@ -1,6 +1,6 @@
 # 01: rendu des pages borné en Python, rapport hostile sur le rendu, tests de durée stables
 
-Status: ready
+Status: in-progress
 Blocked by: None
 Spec stories: 3, 4, 5, 9
 Security boundary: yes
