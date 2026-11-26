@@ -72,9 +72,18 @@ def _clip(line: str, room: int) -> str:
     return line if len(line) <= room else line[: room - 1] + "…"
 
 
+# Les dix séparateurs de ligne de `str.splitlines`, chacun remplacé par une espace.
+_LINE_BREAKS = str.maketrans(
+    dict.fromkeys(
+        ["\n", "\r", "\v", "\f", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"],
+        " ",
+    )
+)
+
+
 def _flat(text: str) -> str:
-    """Remplace chaque retour à la ligne par une espace : le juge ne forge ni ligne ni en-tête."""
-    return text.replace("\r", " ").replace("\n", " ")
+    """Remplace chaque séparateur de ligne par une espace : le juge ne forge ni ligne ni en-tête."""
+    return text.translate(_LINE_BREAKS)
 
 
 def review_comment(result: ReviewResult, *, retouch_count: int) -> str:
