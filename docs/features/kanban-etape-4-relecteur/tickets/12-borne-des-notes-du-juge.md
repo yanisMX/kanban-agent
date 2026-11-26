@@ -1,6 +1,6 @@
 # 12: Borne des notes de graphiques du juge
 
-Status: ready
+Status: in-progress
 Blocked by: 11
 Spec stories: 3, 4
 Security boundary: yes
