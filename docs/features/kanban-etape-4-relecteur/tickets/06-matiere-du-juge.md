@@ -1,6 +1,6 @@
 # 06: Matière du juge
 
-Status: ready
+Status: in-progress
 Blocked by: 05
 Spec stories: 3, 4, 5, 7
 Security boundary: yes

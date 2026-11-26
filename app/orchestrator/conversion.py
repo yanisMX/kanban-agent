@@ -26,6 +26,14 @@ class Converter(Protocol):
     async def __call__(self, card_dir: Path, fmt: Literal["pdf", "docx"], *, timeout: float) -> None: ...
 
 
+class PageRenderer(Protocol):
+    """Rend les premières pages du livrable en PNG, pour le juge."""
+
+    async def __call__(
+        self, card_dir: Path, *, timeout: float, max_pages: int, ppi: int
+    ) -> list[bytes]: ...
+
+
 class ConversionError(DeliveryError):
     """Conversion en échec ou trop longue."""
 
@@ -206,3 +214,10 @@ async def convert_report(card_dir: Path, fmt: Literal["pdf", "docx"], *, timeout
         for leftover in (".rapport.typ", "rapport.docx.tmp", "rapport.pdf.tmp"):
             with contextlib.suppress(OSError):
                 (card_dir / leftover).unlink(missing_ok=True)
+
+
+async def render_pages(
+    card_dir: Path, *, timeout: float, max_pages: int = 10, ppi: int = 100
+) -> list[bytes]:
+    """PNG des premières pages du rendu Typst, par numéro croissant ; ticket 06."""
+    raise NotImplementedError
