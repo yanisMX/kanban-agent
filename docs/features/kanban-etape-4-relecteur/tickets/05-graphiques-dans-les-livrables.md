@@ -1,6 +1,6 @@
 # 05: Graphiques dans les livrables
 
-Status: in-progress
+Status: done
 Blocked by: 04
 Spec stories: 37, 38, 39, 41, 42
 Security boundary: yes
