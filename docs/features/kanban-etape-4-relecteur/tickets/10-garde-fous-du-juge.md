@@ -1,6 +1,6 @@
 # 10: Orchestrateur : les garde-fous du juge
 
-Status: in-progress
+Status: done
 Blocked by: 09
 Spec stories: 24, 25, 27, 28, 29, 30, 31
 Security boundary: yes
