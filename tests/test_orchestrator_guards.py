@@ -249,7 +249,7 @@ def test_over_the_daily_cap_nothing_starts_one_comment_then_it_restarts_after_mi
 
     env.clock.advance(14 * 3600 + 1)  # 00:00:01 UTC le lendemain
     play(env, first_day)
-    assert [r.kind for r in env.runner.requests] == ["triage", "work"]
+    assert [r.kind for r in env.runner.requests] == ["triage", "work", "review"]
     assert card_of(env, card_id).status == "in_review"
     cap_comments = [b for _, b in env.comments(card_id) if "Budget du jour atteint" in b]
     assert len(cap_comments) == 1
@@ -260,7 +260,7 @@ def test_exactly_at_the_daily_cap_the_run_starts(tmp_path: Path) -> None:
     env = make_env(tmp_path, FakeRunner(triage=ready_outcome(cost_usd=0.25)), limits=daily(0.75))
     card_id = env.submit()
     play(env, lambda: settle(env, 4))
-    assert [r.kind for r in env.runner.requests] == ["triage", "work"]
+    assert [r.kind for r in env.runner.requests] == ["triage", "work", "review"]
     assert card_of(env, card_id).status == "in_review"
     assert [b for _, b in env.comments(card_id) if "Budget du jour" in b] == []
 
@@ -365,6 +365,7 @@ def test_the_recorded_cost_is_the_real_one_when_the_agent_gives_it(tmp_path: Pat
     assert run_rows(tmp_path) == [
         (card_id, "triage", "success", 0.01, 0),
         (card_id, "work", "success", 0.2, 0),
+        (card_id, "review", "success", 0.01, 0),
     ]
 
 

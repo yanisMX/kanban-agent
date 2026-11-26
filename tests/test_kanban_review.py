@@ -532,10 +532,9 @@ def test_update_card_still_refuses_retouch_count() -> None:
 
 
 def review_card(board: Board) -> int:
-    """Carte « En revue », livrée par le worker (chemin de l'étape 3, indépendant des règles du juge)."""
+    """Carte « En revue », déposée par l'utilisateur (indépendant des règles du juge)."""
     card_id = in_progress_card(board)
-    run = ok(lambda: board.start_run("worker", card_id, "work"))
-    close(board, "worker", run, outcome="delivered", comment="Rapport prêt.")
+    board.move_card("user", card_id, "in_review")
     assert board.get_card("user", card_id).status == "in_review"
     return card_id
 

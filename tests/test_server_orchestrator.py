@@ -92,7 +92,7 @@ def test_a_card_moved_in_progress_through_mcp_is_processed_by_the_server(tmp_pat
     detail = board.get_card("user", card.id)
     board.close()
     assert reached, f"statut final : {detail.status}"
-    assert [request.kind for request in runner.requests] == ["triage", "work"]
+    assert [request.kind for request in runner.requests] == ["triage", "work", "review"]
     assert any(author == "worker" for author in (c.author for c in detail.comments))
     assert served.status_code == 200
     assert served.content.startswith(b"# Rapport")
