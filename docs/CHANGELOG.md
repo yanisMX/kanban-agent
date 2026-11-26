@@ -63,3 +63,12 @@
 - Livrable ouvert en `O_NOFOLLOW` et servi depuis le descripteur (course lien symbolique).
 - Ménage : `fastapi` retiré des dépendances (gardé dans les contrats), `pypdf` en dépendance de dev, commentaire du `Caddyfile`, `AGENT_TOKEN` hors des tests ; test de couverture du contrat SDK ; test du vrai CLI (`setting_sources=[]`, témoin positif et négatif). Architecture de l'étape 3 : M16 et SSRF par DNS.
 - 958 tests. Reste ouvert (mineur, un ticket recommandé) : `[.][.]/*` et `.\./*`, formes IPv6 SIIT et site-local, liste de refus des attributs Lua, dossier de carte lié. Pare-feu de sortie du conteneur (SSRF par DNS) : ticket tooling à part.
+
+## 2026-11-26 : Kanban étape 4 (le relecteur)
+
+- Un **juge** (`review`, Sonnet, aucun outil, 0,15 $, 120 s) relit le rendu du livrable (pages PNG pour PDF et Word, rapport et notes de graphiques) et rend un verdict. La carte reste « En cours » en phase `review` après la réalisation ; `satisfied` mène « En revue », `needs_fixes` relance une retouche (2 au plus, `retouch_count`), puis « En revue » au plafond. Le commentaire du juge est composé par le serveur.
+- Un juge en échec (plantage, sortie invalide, durée, tours, budget, rendu impossible, redémarrage) laisse la carte « En revue » sans badge, avec « Relecture impossible : <cause> ». Une retouche en échec pose l'Échec.
+- Seul `user` passe une carte « Terminé » (refus dans le cœur, quelle que soit l'entrée).
+- Graphiques : blocs ```` ```chart ```` (barres, courbes, camembert) décrits par l'agent, validés (`charts.py`) puis dessinés par matplotlib dans un processus séparé (`chart_draw.py`) ; seules les images de la liste exacte entrent dans le PDF ou le Word. Le format `md` produit un `livrable.md` dérivé (graphiques en tableaux) ; `rapport.md` n'est jamais modifié.
+- Schéma SQLite v3 (`retouch_count`, phase `review`) : migration automatique depuis v1 et v2. `matplotlib` épinglé ; contrats import-linter ajoutés.
+- 1 330 tests. Reste ouvert : critère 26 (rapport PDF chiffré de bout en bout en production, envoi réel des images au CLI) ; sauvegarder `/data/kanban.db` avant le déploiement (migration v3) ; retirer la contrainte `fonttools<4.69` quand une version complète paraîtra.

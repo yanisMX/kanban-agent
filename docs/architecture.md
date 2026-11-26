@@ -179,3 +179,5 @@ Modèles complets : étape 3, `docs/features/kanban-etape-3-agents/architecture.
 - 2026-11-18 : Kanban étape 2 intégré (MCP en HTTP authentifié par jeton, une seule application, volume `kanban-data`).
 - 2026-11-19 : durcissement 3 intégré (jetons distincts, `/mcp` en `POST` seulement, erreurs imprévues génériques).
 - 2026-11-20 : Kanban étape 3 intégré (orchestrateur, agents de tri et de rapport, garde de chemins, garde-fous, conversion PDF/Word, route du livrable, schéma v2 ; retrait de l'API `/run`, de la page web et des jetons d'agent). Vérifications de production restantes : critère 32 et nettoyage des secrets.
+- 2026-11-22 : durcissement 4 intégré (tableaux PDF sécables, garde de chemins étendu, `WebFetch` limité aux URL publiques, livrable ouvert en `O_NOFOLLOW`).
+- 2026-11-26 : Kanban étape 4 intégré (juge de relecture, retouches, graphiques, `livrable.md`, schéma v3, « Terminé » réservé à `user`). Vérification de production restante : critère 26 ; sauvegarder `/data/kanban.db` avant le déploiement.
