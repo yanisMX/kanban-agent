@@ -513,3 +513,100 @@ def test_a_huge_integer_is_refused_by_chart_spec_as_a_value_error() -> None:
 
     assert raised is None, f"ChartSpec raised {type(raised).__name__} instead of a ValueError"
     raise AssertionError("ChartSpec accepted a huge integer")
+
+
+# --- Durcissement 5, ticket 03 : nonce vérifié, notes bornées, ligne d'omission accordée ---
+
+VALID_NONCE = "0123456789abcdef" * 2
+BAD_NONCES = [
+    "",
+    "ab" * 15 + "a",
+    "ab" * 16 + "a",
+    "g" * 32,
+    "AB" * 16,
+    "../" + "a" * 29,
+    "a" * 15 + "/" + "a" * 16,
+    "ab" * 16 + "\n",
+]
+ONE_CHART = (
+    '```chart\n{"type": "bar", "title": "T", "labels": ["A"], '
+    '"series": [{"name": "S", "values": [1]}]}\n```\n\n'
+)
+
+
+def _notes(count: int, body: str = ONE_CHART) -> tuple[str, ...]:
+    return expand_charts(body * count, target="table", nonce=VALID_NONCE).notes
+
+
+def _is_refused(nonce: str, target: str) -> bool:
+    try:
+        expand_charts("# Rapport sans graphique", target=target, nonce=nonce)  # type: ignore[arg-type]
+    except ValueError:
+        return True
+    return False
+
+
+@pytest.mark.parametrize("target", ["image", "table"])
+def test_a_malformed_nonce_is_refused_even_without_a_chart_block(target: str) -> None:
+    accepted = [nonce for nonce in BAD_NONCES if not _is_refused(nonce, target)]
+    if accepted:
+        raise AssertionError(f"nonces accepted: {accepted!r}")
+
+
+def test_a_malformed_nonce_error_does_not_echo_the_value() -> None:
+    message = ""
+    try:
+        expand_charts("x", target="image", nonce="../secret-path")
+    except ValueError as error:
+        message = str(error)
+    else:
+        raise AssertionError("a malformed nonce was accepted")
+    assert message and "secret-path" not in message
+
+
+@pytest.mark.factory_green_ok(reason="contrôle : un nonce de secrets.token_hex(16) reste accepté")
+def test_a_well_formed_nonce_is_accepted() -> None:
+    assert expand_charts("# R", target="image", nonce=VALID_NONCE).markdown == "# R"
+
+
+def test_more_blocks_than_the_cap_give_the_cap_plus_one_notes() -> None:
+    from app.orchestrator.charts import MAX_CHARTS
+
+    notes = _notes(MAX_CHARTS + 5)
+    assert len(notes) == MAX_CHARTS + 1
+    assert notes[-1] == "… 5 autres blocs de graphique omis"
+
+
+def test_one_block_over_the_cap_gives_a_singular_omission_line() -> None:
+    from app.orchestrator.charts import MAX_CHARTS
+
+    notes = _notes(MAX_CHARTS + 1)
+    assert len(notes) == MAX_CHARTS + 1
+    assert notes[-1] == "… 1 autre bloc de graphique omis"
+
+
+@pytest.mark.factory_green_ok(reason="contrôle : à la borne, aucune ligne d'omission")
+def test_exactly_the_cap_gives_no_omission_line() -> None:
+    from app.orchestrator.charts import MAX_CHARTS
+
+    notes = _notes(MAX_CHARTS)
+    assert len(notes) == MAX_CHARTS
+    assert not any("omis" in note for note in notes)
+
+
+@pytest.mark.factory_green_ok(reason="contrôle : le Markdown réécrit ne change pas au-delà de la borne")
+def test_a_block_over_the_cap_is_still_rewritten_as_not_drawn() -> None:
+    from app.orchestrator.charts import MAX_CHARTS
+
+    expansion = expand_charts(ONE_CHART * (MAX_CHARTS + 1), target="table", nonce=VALID_NONCE)
+    assert f"Graphique {MAX_CHARTS + 1} non dessiné** : trop de graphiques" in expansion.markdown
+
+
+def test_a_two_megabyte_report_of_empty_blocks_builds_only_the_cap_of_notes() -> None:
+    from app.orchestrator.charts import MAX_CHARTS
+
+    block = "```chart\n```\n"
+    count = 1_900_000 // len(block)
+    notes = _notes(count, block)
+    assert len(notes) == MAX_CHARTS + 1
+    assert notes[-1] == f"… {count - MAX_CHARTS} autres blocs de graphique omis"

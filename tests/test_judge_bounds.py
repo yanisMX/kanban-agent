@@ -38,7 +38,7 @@ def test_more_blocks_than_the_cap_give_the_cap_plus_one_omission_line(tmp_path: 
 def test_one_block_over_the_cap_is_counted_in_the_omission_line(tmp_path: Path) -> None:
     notes = notes_for(tmp_path, blocks(MAX_CHARTS + 1))
     assert len(notes) == MAX_CHARTS + 1
-    assert notes[-1] == "… 1 autres blocs de graphique omis"
+    assert notes[-1] == "… 1 autre bloc de graphique omis"
 
 
 @pytest.mark.factory_green_ok(reason="contrôle : sous la borne, toutes les notes restent données")
