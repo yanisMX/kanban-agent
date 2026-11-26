@@ -1,7 +1,8 @@
 {
   "feature": "kanban-etape-4-relecteur",
-  "feature_phase": "acceptance",
+  "feature_phase": "integration",
   "final_cycles": 2,
+  "qa_cycles": 1,
   "tickets_at_block": 12,
   "tickets": {
     "00": {
