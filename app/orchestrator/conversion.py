@@ -7,6 +7,7 @@ import contextlib
 import json
 import logging
 import os
+import re
 import secrets
 import shutil
 import stat
@@ -245,7 +246,13 @@ async def render_pages(
                 target = Path(target_name)
                 await _convert(card_dir, "pdf", (target, max_pages, ppi))
                 rendered: list[bytes] = []
-                for page in sorted(target.glob("page-*.png"), key=lambda path: int(path.stem[5:])):
+                numbered = [
+                    (int(match.group(1)), path)
+                    for path in target.iterdir()
+                    if (match := re.fullmatch(r"page-([0-9]+)\.png", path.name))
+                ]
+                numbered.sort(key=lambda item: item[0])
+                for _, page in numbered[:max_pages]:
                     if page.is_symlink() or not page.is_file():
                         continue
                     if page.stat().st_size > _MAX_PAGE_BYTES:
