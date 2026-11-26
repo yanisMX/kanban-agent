@@ -1,6 +1,6 @@
 # 07: Prompts et résultat du juge
 
-Status: ready
+Status: in-progress
 Blocked by: 00
 Spec stories: 2, 6, 8, 9, 10, 13, 14, 15, 16, 43
 Security boundary: yes

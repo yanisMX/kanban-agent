@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import get_args
 
 from app.kanban.model import CardDetail, Role, Stage, TaskType
+from app.orchestrator.ports import ReviewMaterial
 
 _DEFAULT_DIRECTORY = Path(__file__).parent / "prompts"
 _COMMON = "common.md"
@@ -65,6 +66,10 @@ class Prompts:
         parts.append("<fil>\n" + "\n".join(thread) + "\n</fil>" if thread else "<fil>\n</fil>")
         parts.append("</carte>")
         return "\n".join(parts) + "\n"
+
+    def review_message(self, card: CardDetail, material: ReviewMaterial) -> str:
+        """Message du juge : la carte, puis `<rapport>`, `<graphiques>` et `<pages>`, textes échappés."""
+        raise NotImplementedError
 
 
 def load_prompts(directory: Path | None = None) -> Prompts:

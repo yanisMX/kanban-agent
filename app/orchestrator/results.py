@@ -56,6 +56,11 @@ class ReviewResult(BaseModel):
     critiques: list[Critique] = Field(max_length=5)
 
 
+def review_comment(result: ReviewResult, *, retouch_count: int) -> str:
+    """Commentaire signé `reviewer` : critiques numérotées, ou « Relecture satisfaisante »."""
+    raise NotImplementedError
+
+
 def output_schema(model: type[BaseModel]) -> dict[str, Any]:
     """Schéma JSON du résultat structuré, passé au SDK."""
     return model.model_json_schema()
