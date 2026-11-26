@@ -1,6 +1,6 @@
 # 11: Documentation du relecteur
 
-Status: ready
+Status: done
 Blocked by: 10
 Spec stories: 45
 Security boundary: no

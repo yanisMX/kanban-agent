@@ -3,6 +3,8 @@
 Status: approved
 
 > Document de vision : il fixe le cap et les décisions structurantes du produit complet. Chaque étape de construction aura sa propre spec détaillée, écrite au moment de l'attaquer. L'étape 1 est décrite dans `kanban-etape-1-mcp`.
+>
+> **Mise à jour (étape 4, 2026-11-26)** : seul l'utilisateur passe une carte « Terminé » ; le relecteur, devenu le **juge**, peaufine la présentation sans jamais valider. Voir `kanban-etape-4-relecteur/spec.md`. Les passages modifiés portent la mention « (étape 4) ».
 
 ## Problem Statement
 
@@ -20,7 +22,7 @@ Un tableau Kanban dont les cartes sont réalisées par des agents spécialisés 
 - je crée une carte en choisissant un **rôle** (Rapport, Dev, Mail, Diaporama) puis un **type de tâche** dans des listes fermées ;
 - quand je passe une carte « En cours », un **agent de tri** (petit modèle) vérifie qu'elle est assez précise ; sinon elle part en « Besoin de précisions » avec ses questions, auxquelles je réponds en commentaire ;
 - si elle est exploitable, l'**agent du rôle** la réalise en suivant le workflow par défaut de son type de tâche, puis la carte passe « En revue » ;
-- un **agent relecteur**, en lecture seule, approuve (« Terminé ») ou rejette avec une justification (retour « En cours », au plus 2 corrections) ;
+- (étape 4) avant « En revue », un **juge** (agent de relecture, sans outil) critique la présentation du livrable ; l'agent du rôle fait au plus 2 **retouches** ; puis **moi seul** passe la carte « Terminé » ou la rejette avec une justification (retour « En cours », au plus 2 corrections) ;
 - ce sont les **orchestrateurs côté serveur**, pas les agents eux-mêmes, qui appliquent ces transitions, ce qui garde le tableau cohérent même si un agent plante ;
 - je suis tout dans une interface web : colonnes, fil de commentaires, livrables téléchargeables, coûts par carte.
 
@@ -53,7 +55,7 @@ Le tableau est exposé via le protocole **MCP**, ce qui permet aussi de le pilot
 23. En tant qu'utilisateur, je veux que la suppression d'une carte ne soit possible que depuis l'interface web, afin qu'aucun agent ne puisse détruire de données.
 24. En tant qu'utilisateur, je veux que les règles du tableau (transitions autorisées, permissions) soient appliquées par le serveur quelle que soit la porte d'entrée (MCP, HTTP), afin qu'aucun client ne puisse les contourner.
 25. En tant qu'utilisateur, je veux que l'identité d'un acteur (moi, tri, agent du rôle, relecteur) soit déterminée par sa connexion et non par ce qu'il déclare, afin qu'un agent manipulé ne puisse pas se faire passer pour un autre.
-26. En tant qu'utilisateur, je veux que seul le relecteur (ou moi) puisse passer une carte « Terminé », afin qu'un agent ne valide jamais son propre travail.
+26. (étape 4) En tant qu'utilisateur, je veux être le seul à pouvoir passer une carte « Terminé » ; le relecteur peaufine la présentation, il ne valide pas, afin qu'aucun agent ne valide un travail, le sien ou celui d'un autre.
 27. En tant qu'utilisateur, je veux que l'ensemble soit déployé sur mon serveur Hetzner derrière HTTPS et protégé par token, afin de l'utiliser depuis n'importe où en sécurité.
 28. En tant que recruteur, je veux lire un README qui explique l'architecture, les choix techniques et les limites connues, afin d'évaluer le projet rapidement.
 29. En tant que recruteur, je veux voir une CI verte qui exécute les tests, afin d'avoir la preuve que le projet est testé.
@@ -74,7 +76,7 @@ Critères de la vision complète ; chaque étape les décline dans sa propre spe
 1. Une carte créée avec un rôle ou un type de tâche hors liste est rejetée par le serveur, quel que soit le client (stories 1, 3).
 2. Une carte passée « En cours » est d'abord examinée par l'agent de tri ; une carte jugée floue arrive en « Besoin de précisions » avec au moins un commentaire de questions (stories 5, 6, 7).
 3. Une carte jugée exploitable est réalisée par l'agent de son rôle puis arrive « En revue » (stories 5, 9, 11).
-4. Le relecteur fait passer la carte « Terminé » ou la renvoie « En cours » avec un commentaire de justification (stories 12, 13).
+4. (étape 4) Seul l'utilisateur fait passer la carte « Terminé » ; le relecteur peaufine : il renvoie la carte en retouche avec ses critiques (2 retouches au plus), puis elle arrive « En revue » (stories 12, 13, 26).
 5. Un troisième rejet marque la carte en Échec avec une raison visible (stories 14, 15).
 6. Chaque exécution d'agent est visible avec son type, son statut, son coût et sa durée (story 17).
 7. Les livrables d'une carte Rapport sont téléchargeables dans le format demandé (md, pdf ou docx) (stories 18, 19).
@@ -125,7 +127,7 @@ Chaque type de tâche a une procédure par défaut (étapes et structure du livr
 ```
 À faire ──► En cours ──► En revue ──► Terminé
   ▲           │  ▲          │
-  │           │  └──────────┘  rejet du relecteur (2 corrections max)
+  │           │  └──────────┘  rejet de l'utilisateur (2 corrections max, étape 4)
   │           ▼
   └──── Besoin de précisions ──► En cours (relance directe)
 ```
@@ -138,7 +140,7 @@ Chaque type de tâche a une procédure par défaut (étapes et structure du livr
   | `error` | Plantage (bug, réseau, API) | Relancer tel quel |
   | `budget_exceeded` | La tâche coûte plus que prévu | Relever le budget |
   | `max_turns` | Tâche trop grosse ou workflow flou | Découper la carte ou préciser le workflow |
-  | `too_many_rejections` | 3ᵉ rejet du relecteur | Clarifier la demande |
+  | `too_many_rejections` | 3ᵉ rejet de l'utilisateur (étape 4) | Clarifier la demande |
   | `interrupted` | Redémarrage du serveur | Relancer tel quel |
 
   Tant que le badge est actif, **aucune exécution automatique** n'a lieu sur la carte.
@@ -195,7 +197,7 @@ L'API `agent-hetzner` existante (exécution d'agent, streaming SSE, dossier par 
 ### Sécurité
 
 - **Identité par la connexion** : variable d'environnement en stdio, token propre à chaque acteur en HTTP. Jamais un argument déclaré par l'appelant.
-- **Permissions par acteur** dans le cœur : seul le tri envoie en « Besoin de précisions », seul le relecteur (ou moi) passe en « Terminé », seul l'utilisateur acquitte un Échec ; l'utilisateur peut toute transition autorisée.
+- **Permissions par acteur** dans le cœur : seul le tri envoie en « Besoin de précisions », seul l'utilisateur passe en « Terminé » (étape 4), seul l'utilisateur acquitte un Échec ; l'utilisateur peut toute transition autorisée.
 - **Sécurité par construction** : les capacités dangereuses n'existent pas pour l'agent (pas d'envoi de mail, pas de déplacement de carte, pas de suppression via MCP), plutôt que d'être interdites par consigne.
 - **Injection de prompt** : la validation garantit la structure, pas le contenu des champs texte ni des commentaires transmis aux agents ; la défense est la limitation des outils et des permissions de chaque agent.
 - Garde-fous existants conservés : token Bearer, `MAX_TURNS`, `MAX_BUDGET_USD`, conteneur non-root, un dossier par tâche.
