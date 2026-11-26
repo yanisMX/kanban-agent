@@ -1,5 +1,8 @@
 {
   "feature": "kanban-etape-4-relecteur",
+  "feature_phase": "needs-ticket",
+  "final_cycles": 1,
+  "tickets_at_block": 12,
   "tickets": {
     "00": {
       "phase": "done",
