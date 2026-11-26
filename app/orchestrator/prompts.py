@@ -17,6 +17,9 @@ _COMMON = "common.md"
 _TRIAGE = "triage.md"
 _READY = "report/definition_of_ready.md"
 _ROLE = "report/role.md"
+_REVIEW = "review.md"
+_GRID = "report/review_grid.md"
+_CHARTS = "report/charts.md"
 
 
 def _workflow_name(task_type: str) -> str:
@@ -41,8 +44,10 @@ class Prompts:
         """Prompt système, fonction de la phase, du rôle et du type de tâche seulement."""
         if kind == "triage":
             names = [_COMMON, _TRIAGE, _READY]
+        elif kind == "review":
+            names = [_COMMON, _REVIEW, _GRID]
         else:
-            names = [_COMMON, _ROLE, _workflow_name(task_type)]
+            names = [_COMMON, _ROLE, _CHARTS, _workflow_name(task_type)]
         return "\n\n".join(self._files[name] for name in names) + "\n"
 
     def user_message(self, card: CardDetail) -> str:
@@ -69,13 +74,28 @@ class Prompts:
 
     def review_message(self, card: CardDetail, material: ReviewMaterial) -> str:
         """Message du juge : la carte, puis `<rapport>`, `<graphiques>` et `<pages>`, textes échappés."""
-        raise NotImplementedError
+        notes = "\n".join(f"<note>{_escape(note)}</note>" for note in material.chart_notes)
+        return (
+            f"{self.user_message(card)}"
+            f"<rapport>\n{_escape(material.report)}\n</rapport>\n"
+            f"<graphiques>\n{notes}\n</graphiques>\n"
+            f'<pages nombre="{len(material.pages)}"/>\n'
+        )
 
 
 def load_prompts(directory: Path | None = None) -> Prompts:
     """Lit tous les prompts (défaut : `app/orchestrator/prompts/`) ; lève `PromptsMissing`."""
     root = _DEFAULT_DIRECTORY if directory is None else directory
-    names = [_COMMON, _TRIAGE, _READY, _ROLE, *(_workflow_name(t) for t in get_args(TaskType))]
+    names = [
+        _COMMON,
+        _TRIAGE,
+        _READY,
+        _ROLE,
+        _REVIEW,
+        _GRID,
+        _CHARTS,
+        *(_workflow_name(t) for t in get_args(TaskType)),
+    ]
     files: dict[str, str] = {}
     for name in names:
         try:
