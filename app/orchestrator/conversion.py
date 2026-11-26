@@ -134,7 +134,12 @@ async def _draw_charts(images: tuple[ChartImage, ...], folder: Path) -> list[str
     return drawn
 
 
-async def _convert(card_dir: Path, fmt: Literal["pdf", "docx"]) -> None:
+async def _convert(
+    card_dir: Path,
+    fmt: Literal["pdf", "docx"],
+    pages: tuple[Path, int, int] | None = None,
+) -> None:
+    """`pages` = (dossier de sortie, nombre max, ppi) : rend des PNG au lieu du livrable."""
     nonce = secrets.token_hex(16)
     expansion = expand_charts(_read_report(card_dir), target="image", nonce=nonce)
     folder = card_dir / f".graphiques-{nonce}"
@@ -142,13 +147,17 @@ async def _convert(card_dir: Path, fmt: Literal["pdf", "docx"]) -> None:
     try:
         (folder / "source.md").write_text(expansion.markdown, encoding="utf-8")
         admitted = await _draw_charts(expansion.images, folder) if expansion.images else []
-        await _pandoc_and_typst(card_dir, fmt, f".graphiques-{nonce}/source.md", admitted)
+        await _pandoc_and_typst(card_dir, fmt, f".graphiques-{nonce}/source.md", admitted, pages)
     finally:
         shutil.rmtree(folder, ignore_errors=True)
 
 
 async def _pandoc_and_typst(
-    card_dir: Path, fmt: Literal["pdf", "docx"], source: str, admitted: list[str]
+    card_dir: Path,
+    fmt: Literal["pdf", "docx"],
+    source: str,
+    admitted: list[str],
+    pages: tuple[Path, int, int] | None = None,
 ) -> None:
     images_env = {"KANBAN_IMAGES": ":".join(admitted)}
     with tempfile.TemporaryDirectory(prefix="conv-empty-") as empty_name:
@@ -163,7 +172,7 @@ async def _pandoc_and_typst(
             "--lua-filter",
             str(_LUA_FILTER),
         ]
-        if fmt == "docx":
+        if fmt == "docx" and pages is None:
             await _run(
                 [*common, "-t", "docx", "-o", "rapport.docx.tmp", source],
                 card_dir,
@@ -179,6 +188,13 @@ async def _pandoc_and_typst(
             extra_env=images_env,
         )
         # Cache de paquets vide, hors du dossier de la carte.
+        if pages is not None:
+            target, max_pages, ppi = pages
+            output = ["--ppi", str(ppi), "--pages", f"1-{max_pages}", "--format", "png"]
+            destination = str(target / "page-{0p}.png")
+        else:
+            output = ["--format", "pdf"]
+            destination = "rapport.pdf.tmp"
         await _run(
             [
                 "typst",
@@ -190,15 +206,15 @@ async def _pandoc_and_typst(
                 "--package-cache-path",
                 empty_name,
                 "--ignore-system-fonts",
-                "--format",
-                "pdf",
+                *output,
                 ".rapport.typ",
-                "rapport.pdf.tmp",
+                destination,
             ],
             card_dir,
             empty,
         )
-        os.replace(card_dir / "rapport.pdf.tmp", card_dir / "rapport.pdf")
+        if pages is None:
+            os.replace(card_dir / "rapport.pdf.tmp", card_dir / "rapport.pdf")
 
 
 async def convert_report(card_dir: Path, fmt: Literal["pdf", "docx"], *, timeout: float) -> None:
@@ -216,8 +232,31 @@ async def convert_report(card_dir: Path, fmt: Literal["pdf", "docx"], *, timeout
                 (card_dir / leftover).unlink(missing_ok=True)
 
 
+_MAX_PAGE_BYTES = 3_000_000
+
+
 async def render_pages(
     card_dir: Path, *, timeout: float, max_pages: int = 10, ppi: int = 100
 ) -> list[bytes]:
-    """PNG des premières pages du rendu Typst, par numéro croissant ; ticket 06."""
-    raise NotImplementedError
+    """PNG des premières pages du rendu Typst, par numéro croissant, rendus hors de la carte."""
+    try:
+        async with asyncio.timeout(timeout):
+            with tempfile.TemporaryDirectory(prefix="pages-") as target_name:
+                target = Path(target_name)
+                await _convert(card_dir, "pdf", (target, max_pages, ppi))
+                rendered: list[bytes] = []
+                for page in sorted(target.glob("page-*.png"), key=lambda path: int(path.stem[5:])):
+                    if page.is_symlink() or not page.is_file():
+                        continue
+                    if page.stat().st_size > _MAX_PAGE_BYTES:
+                        logger.warning("page de rendu omise : trop volumineuse")
+                        continue
+                    rendered.append(page.read_bytes())
+                return rendered
+    except TimeoutError:
+        raise ConversionError("Le rendu a dépassé sa durée maximale.") from None
+    except OSError:
+        raise ConversionError("Le rendu a échoué.") from None
+    finally:
+        with contextlib.suppress(OSError):
+            (card_dir / ".rapport.typ").unlink(missing_ok=True)

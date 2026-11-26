@@ -10,11 +10,14 @@ from pathlib import Path
 
 from app.kanban.model import OutputFormat
 from app.orchestrator.charts import expand_charts
-from app.orchestrator.conversion import Converter, convert_report
+from app.orchestrator.conversion import Converter, PageRenderer, convert_report, render_pages
 from app.orchestrator.ports import DeliveryError, ReviewMaterial
 
 _MAX_LISTED = 20
 _MAX_NAME = 100
+_MAX_REVIEW_CHARS = 50_000
+_MAX_PAGES = 10
+_PAGE_PPI = 100
 
 
 class LocalCardFiles:
@@ -25,11 +28,13 @@ class LocalCardFiles:
         root: Path,
         *,
         convert: Converter = convert_report,
+        render: PageRenderer = render_pages,
         convert_timeout: float = 60.0,
         max_report_bytes: int = 2_000_000,
     ) -> None:
         self._root = root
         self._convert = convert
+        self._render = render
         self._convert_timeout = convert_timeout
         self._max_report_bytes = max_report_bytes
 
@@ -110,5 +115,32 @@ class LocalCardFiles:
         return path
 
     async def review_material(self, card_id: int, fmt: OutputFormat) -> ReviewMaterial:
-        """Rapport borné, notes de graphiques et pages rendues (aucune pour md) ; ticket 06."""
-        raise NotImplementedError
+        """Rapport borné, notes de graphiques et pages rendues (aucune pour md)."""
+        folder = self.workdir(card_id)
+        text = self._read_report(folder / "rapport.md")
+        notes = expand_charts(text, target="table", nonce=secrets.token_hex(16)).notes
+        if len(text) > _MAX_REVIEW_CHARS:
+            text = text[:_MAX_REVIEW_CHARS] + "\n[… rapport tronqué]"
+        pages: tuple[bytes, ...] = ()
+        if fmt != "md":
+            rendered = await self._render(
+                folder, timeout=self._convert_timeout, max_pages=_MAX_PAGES, ppi=_PAGE_PPI
+            )
+            pages = tuple(rendered)
+        return ReviewMaterial(report=text, chart_notes=notes, pages=pages)
+
+    def _read_report(self, report: Path) -> str:
+        flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+        try:
+            descriptor = os.open(report, flags)
+        except OSError:
+            raise DeliveryError("rapport.md absent ou irrégulier.") from None
+        try:
+            info = os.fstat(descriptor)
+            if not stat.S_ISREG(info.st_mode) or info.st_size > self._max_report_bytes:
+                raise DeliveryError("rapport.md absent, irrégulier ou trop volumineux.")
+        except BaseException:
+            os.close(descriptor)
+            raise
+        with os.fdopen(descriptor, "rb") as source:
+            return source.read().decode("utf-8", errors="replace")
