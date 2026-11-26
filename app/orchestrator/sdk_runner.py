@@ -71,7 +71,7 @@ def build_options(request: AgentRequest) -> ClaudeAgentOptions:
     )
 
 
-def _prompt(request: AgentRequest) -> Any:
+def _prompt(request: AgentRequest) -> str | AsyncIterator[dict[str, Any]]:
     """Chaîne sans image ; sinon flux d'un seul message : texte puis blocs `image` en base64."""
     if not request.images:
         return request.user_message
@@ -85,6 +85,7 @@ def _prompt(request: AgentRequest) -> Any:
         "type": "user",
         "message": {"role": "user", "content": content},
         "parent_tool_use_id": None,
+        "session_id": "",
     }
 
     async def stream() -> AsyncIterator[dict[str, Any]]:
