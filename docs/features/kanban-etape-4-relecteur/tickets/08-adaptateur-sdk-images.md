@@ -1,6 +1,6 @@
 # 08: Adaptateur SDK : images et options du juge
 
-Status: in-progress
+Status: done
 Blocked by: 00
 Spec stories: 3, 11, 12
 Security boundary: yes
