@@ -140,7 +140,7 @@ class Orchestrator:
                 self._cancel_seen.add(run.id)
                 task.cancel()
             return
-        profile = None if run.kind == "review" else self._profiles.get(run.kind)
+        profile = self._profiles.get(run.kind)
         if profile is None:
             logger.error("Exécution orpheline %s de type inconnu.", run.id)
             return
