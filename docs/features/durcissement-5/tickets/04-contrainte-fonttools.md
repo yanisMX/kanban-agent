@@ -1,6 +1,6 @@
 # 04: contrainte `fonttools<4.69` dans `requirements.txt`
 
-Status: ready
+Status: in-progress
 Blocked by: None
 Spec stories: 8
 Security boundary: no
