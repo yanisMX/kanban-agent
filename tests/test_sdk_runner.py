@@ -5,6 +5,7 @@ SDK (`ResultMessage`, `RateLimitEvent`, `AssistantMessage`).
 """
 
 import asyncio
+import base64
 from collections.abc import AsyncIterator, Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -21,6 +22,7 @@ from claude_agent_sdk import (
 )
 
 from app.orchestrator.ports import AgentOutcome, AgentRequest
+from app.orchestrator.profiles import PROFILES
 from app.orchestrator.sdk_runner import SdkRunner, build_options
 
 REPORT_TOOLS = ("Read", "Write", "Edit", "Glob", "Grep", "WebSearch", "WebFetch")
@@ -256,3 +258,110 @@ def test_annuler_la_tache_ferme_le_generateur_du_sdk(tmp_path: Path) -> None:
 
     assert asyncio.run(scenario()) is True
     assert state["closed"] is True
+
+
+# --- Ticket 08 : images et options du juge ---
+
+
+JUDGE = PROFILES["review"]
+
+
+def review_request(tmp_path: Path, images: tuple[bytes, ...] = ()) -> AgentRequest:
+    """Requête du juge construite depuis le vrai profil `review`, comme le réconciliateur."""
+    return AgentRequest(
+        kind=JUDGE["kind"],
+        model=JUDGE["model"],
+        tools=JUDGE["tools"],
+        system_prompt="PROMPT-JUGE",
+        user_message="MESSAGE-JUGE",
+        workdir=tmp_path,
+        max_turns=JUDGE["max_turns"],
+        max_budget_usd=JUDGE["max_budget_usd"],
+        adaptive_thinking=False,
+        output_schema={"type": "object"},
+        images=images,
+    )
+
+
+async def collect_prompt(prompt: Any) -> list[Any]:
+    return [message async for message in prompt]
+
+
+def captured_prompt(request: AgentRequest) -> Any:
+    seen: dict[str, Any] = {}
+
+    async def query(**kwargs: Any) -> AsyncIterator[Any]:
+        seen.update(kwargs)
+        if not isinstance(kwargs["prompt"], str):
+            seen["messages"] = await collect_prompt(kwargs["prompt"])
+        yield result(structured_output={})
+
+    asyncio.run(SdkRunner(query=query).run(request))
+    return seen
+
+
+@pytest.mark.factory_green_ok(reason="caractérisation : le profil review du ticket 00 est déjà fixé")
+def test_le_profil_du_juge_est_sonnet_sans_outil_a_duree_tours_et_budget_fixes() -> None:
+    assert JUDGE["model"] == "claude-sonnet-5-5"
+    assert JUDGE["tools"] == ()
+    assert JUDGE["max_run_seconds"] == 120.0
+    assert JUDGE["max_turns"] == 3
+    assert JUDGE["max_budget_usd"] == 0.15
+    assert JUDGE["card_budget_applies"] is False
+
+
+@pytest.mark.factory_green_ok(reason="options construites depuis le vrai profil review, déjà sans outil")
+def test_options_du_juge_sans_outil_ni_mcp_ni_reglage(tmp_path: Path) -> None:
+    options = build_options(review_request(tmp_path))
+    assert options.tools == []
+    assert options.allowed_tools == []
+    assert options.mcp_servers == {}
+    assert options.setting_sources == []
+    assert options.max_turns == 3
+    assert options.max_budget_usd == 0.15
+
+
+@pytest.mark.factory_green_ok(reason="F-016 : le vrai profil review n'a déjà aucun outil")
+def test_options_du_juge_ne_suivent_pas_les_outils_du_rapport(tmp_path: Path) -> None:
+    options = build_options(review_request(tmp_path))
+    assert options.tools == []
+    assert options.model == "claude-sonnet-5-5"
+    assert "Bash" not in options.allowed_tools
+    assert "Write" not in options.allowed_tools
+
+
+@pytest.mark.factory_green_ok(reason="sans image, comportement de l'étape 3 inchangé")
+def test_sans_image_le_prompt_reste_la_chaine(tmp_path: Path) -> None:
+    seen = captured_prompt(review_request(tmp_path))
+    assert seen["prompt"] == "MESSAGE-JUGE"
+
+
+def test_avec_images_un_seul_message_texte_puis_images_dans_l_ordre(tmp_path: Path) -> None:
+    pages = (b"\x89PNG-page-1", b"\x89PNG-page-2")
+    seen = captured_prompt(review_request(tmp_path, pages))
+    assert not isinstance(seen["prompt"], str)
+    assert len(seen["messages"]) == 1
+    message = seen["messages"][0]
+    assert message["type"] == "user"
+    assert message.get("session_id") == ""
+    assert message["message"]["role"] == "user"
+    content = message["message"]["content"]
+    assert content[0] == {"type": "text", "text": "MESSAGE-JUGE"}
+    assert [block["type"] for block in content[1:]] == ["image", "image"]
+    for block, page in zip(content[1:], pages, strict=True):
+        assert block["source"] == {
+            "type": "base64",
+            "media_type": "image/png",
+            "data": base64.b64encode(page).decode("ascii"),
+        }
+
+
+@pytest.mark.factory_green_ok(reason="les options ne changent pas avec les images (étape 3)")
+def test_avec_images_les_options_sont_celles_de_la_requete(tmp_path: Path) -> None:
+    pages = (b"\x89PNG",)
+    with_images = captured_prompt(review_request(tmp_path, pages))["options"]
+    without = captured_prompt(review_request(tmp_path))["options"]
+    assert with_images.tools == without.tools == []
+    assert with_images.mcp_servers == without.mcp_servers == {}
+    assert with_images.setting_sources == without.setting_sources == []
+    assert with_images.system_prompt == without.system_prompt == "PROMPT-JUGE"

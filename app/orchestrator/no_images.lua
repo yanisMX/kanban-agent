@@ -1,7 +1,27 @@
--- Aucune image en v1 : chaque image est remplacée par son texte alternatif, aucun fichier ni URL lus.
+-- Aucune image de l'agent : chaque image est remplacée par son texte alternatif, aucun fichier ni URL
+-- lus. Seules passent les images dessinées par le serveur pour cette conversion : la liste exacte de
+-- leurs chemins vient de `KANBAN_IMAGES` (séparés par `:`), sans aucune normalisation du chemin.
 -- Aucun contenu brut (HTML, LaTeX, Typst, attribut brut) : il est retiré avant l'écriture.
+local admitted = {}
+for path in (os.getenv("KANBAN_IMAGES") or ""):gmatch("[^:]+") do
+  admitted[path] = true
+end
+
 function Image(img)
-  return img.caption
+  if not admitted[img.src] then
+    return img.caption
+  end
+  if FORMAT == "docx" then
+    local file = io.open(img.src, "rb")
+    if file == nil then
+      return img.caption
+    end
+    local content = file:read("a")
+    file:close()
+    pandoc.mediabag.insert(img.src, "image/png", content)
+  end
+  -- Aucun attribut : un attribut `typst:*` serait du code évalué.
+  return pandoc.Image(img.caption, img.src)
 end
 
 function RawBlock()

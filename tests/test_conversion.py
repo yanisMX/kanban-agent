@@ -475,3 +475,253 @@ def test_typst_attributes_never_reach_the_typst_source(
     assert "Bloc encadré" in source
     assert TYPST_PROBE not in source
     assert "read(" not in source
+
+
+# --- étape 4, ticket 05 : graphiques dessinés, images admises par liste exacte ---
+
+CHART = (
+    '{"type": "bar", "title": "Prix", "labels": ["A", "B", "C"], '
+    '"series": [{"name": "2026", "values": [5, 7.5, 9]}]}'
+)
+CHART_REPORT = f"# Rapport\n\nAvant.\n\n```chart\n{CHART}\n```\n\nAprès.\n"
+
+
+def tiny_png() -> bytes:
+    """Un PNG RVB valide de 2 × 2 pixels, construit à la main (aucune dépendance)."""
+    import struct
+    import zlib
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        body = kind + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
+
+    rows = b"".join(b"\x00" + b"\xff\x00\x00" * 2 for _ in range(2))
+    header = struct.pack(">IIBBBBB", 2, 2, 8, 2, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", header)
+        + chunk(b"IDAT", zlib.compress(rows))
+        + chunk(b"IEND", b"")
+    )
+
+
+def pdf_image_count(path: Path) -> int:
+    from pypdf import PdfReader
+
+    return sum(len(page.images) for page in PdfReader(str(path)).pages)
+
+
+def docx_media(path: Path) -> list[str]:
+    with zipfile.ZipFile(path) as archive:
+        return sorted(name for name in archive.namelist() if name.startswith("word/media/"))
+
+
+def docx_xml(path: Path) -> str:
+    with zipfile.ZipFile(path) as archive:
+        return archive.read("word/document.xml").decode()
+
+
+def hostile_images(card_dir: Path, port: int) -> str:
+    """Liens d'image de l'agent, dont deux vers des PNG réels déposés sous un nom de graphique."""
+    png = tiny_png()
+    (card_dir / "chart.png").write_bytes(png)
+    (card_dir / "1.png").write_bytes(png)
+    fake_dir = card_dir / f".graphiques-{'0' * 32}"
+    fake_dir.mkdir()
+    (fake_dir / "1.png").write_bytes(png)
+    return (
+        "\n![alt-un](chart.png)\n\n![alt-deux](1.png)\n\n"
+        f"![alt-trois](./.graphiques-{'0' * 32}/1.png)\n\n"
+        f"![alt-quatre](.graphiques-{'0' * 32}/1.png)\n\n"
+        "![alt-cinq](data:image/png;base64,iVBORw0KGgo=)\n\n"
+        f"![alt-six](http://127.0.0.1:{port}/x.png)\n"
+    )
+
+
+def test_a_valid_chart_is_an_image_in_the_pdf(card_dir: Path) -> None:
+    (card_dir / "rapport.md").write_text(CHART_REPORT)
+    convert(card_dir, "pdf")
+    assert pdf_image_count(card_dir / "rapport.pdf") == 1
+    assert "Avant." in "".join(pdf_pages(card_dir / "rapport.pdf"))
+    assert "chart" not in "".join(pdf_pages(card_dir / "rapport.pdf"))
+
+
+def test_a_valid_chart_is_an_image_in_the_docx(card_dir: Path) -> None:
+    (card_dir / "rapport.md").write_text(CHART_REPORT)
+    convert(card_dir, "docx")
+    media = docx_media(card_dir / "rapport.docx")
+    assert len(media) == 1
+    assert media[0].endswith(".png")
+    assert "<pic:pic" in docx_xml(card_dir / "rapport.docx")
+    assert "Après." in docx_text(card_dir / "rapport.docx")
+
+
+@pytest.mark.parametrize("fmt", ["docx", "pdf"])
+def test_a_chart_conversion_leaves_only_the_report_and_its_output(card_dir: Path, fmt: Fmt) -> None:
+    (card_dir / "rapport.md").write_text(CHART_REPORT)
+    convert(card_dir, fmt)
+    produced = card_dir / f"rapport.{fmt}"
+    assert (len(docx_media(produced)) if fmt == "docx" else pdf_image_count(produced)) == 1
+    assert sorted(p.name for p in card_dir.iterdir()) == sorted(["rapport.md", f"rapport.{fmt}"])
+
+
+@pytest.mark.parametrize("fmt", ["docx", "pdf"])
+def test_an_invalid_chart_is_an_error_message_not_a_failed_conversion(card_dir: Path, fmt: Fmt) -> None:
+    bad = '{"type": "scatter", "title": "X", "labels": ["A"], "series": []}'
+    (card_dir / "rapport.md").write_text(f"# R\n\n```chart\n{bad}\n```\n\nSuite.\n")
+    convert(card_dir, fmt)
+    produced = card_dir / f"rapport.{fmt}"
+    text = docx_text(produced) if fmt == "docx" else "".join(pdf_pages(produced))
+    assert "non dessiné" in text
+    assert "Suite." in text
+
+
+@pytest.mark.parametrize("fmt", ["docx", "pdf"])
+def test_images_written_by_the_agent_never_enter_the_deliverable_next_to_a_chart(
+    card_dir: Path, listener: socket.socket, fmt: Fmt
+) -> None:
+    port = listener.getsockname()[1]
+    (card_dir / "rapport.md").write_text(CHART_REPORT + hostile_images(card_dir, port))
+    convert(card_dir, fmt)
+    produced = card_dir / f"rapport.{fmt}"
+    # une seule image : celle du graphique ; les six liens de l'agent sont retirés
+    count = len(docx_media(produced)) if fmt == "docx" else pdf_image_count(produced)
+    assert count == 1
+    text = docx_text(produced) if fmt == "docx" else "".join(pdf_pages(produced))
+    assert "alt-un" in text
+    assert no_connection(listener)
+
+
+@pytest.mark.factory_green_ok(
+    reason="sans graphique, aucune image n'est admise : comportement de l'étape 3"
+)
+@pytest.mark.parametrize("fmt", ["docx", "pdf"])
+def test_images_written_by_the_agent_never_enter_a_report_without_chart(
+    card_dir: Path, listener: socket.socket, fmt: Fmt
+) -> None:
+    (card_dir / "rapport.md").write_text(HEALTHY + hostile_images(card_dir, listener.getsockname()[1]))
+    convert(card_dir, fmt)
+    produced = card_dir / f"rapport.{fmt}"
+    assert (len(docx_media(produced)) if fmt == "docx" else pdf_image_count(produced)) == 0
+
+
+def test_a_chart_title_is_never_parsed_as_a_formula(card_dir: Path) -> None:
+    title = r"$\badmacro{$ et $x^$"
+    spec = f'{{"type": "line", "title": "{title.replace(chr(92), chr(92) * 2)}", "labels": ["$a$"], '
+    spec += '"series": [{"name": "$s", "values": [1]}], "x_label": "$x", "y_label": "$y$"}'
+    (card_dir / "rapport.md").write_text(f"# R\n\n```chart\n{spec}\n```\n")
+    convert(card_dir, "docx")
+    assert len(docx_media(card_dir / "rapport.docx")) == 1
+
+
+def planted_config(card_dir: Path) -> None:
+    rc = "backend: inexistant\nsavefig.facecolor: red\nfigure.facecolor: red\naxes.facecolor: red\n"
+    for folder in (card_dir, card_dir / ".config" / "matplotlib", card_dir / ".matplotlib"):
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "matplotlibrc").write_text(rc)
+
+
+def test_a_matplotlibrc_planted_in_the_card_has_no_effect_on_the_drawing(card_dir: Path) -> None:
+    from io import BytesIO
+
+    from PIL import Image
+
+    (card_dir / "rapport.md").write_text(CHART_REPORT)
+    planted_config(card_dir)
+    convert(card_dir, "docx")
+    media = docx_media(card_dir / "rapport.docx")
+    assert len(media) == 1
+    with zipfile.ZipFile(card_dir / "rapport.docx") as archive:
+        picture = Image.open(BytesIO(archive.read(media[0]))).convert("RGB")
+    assert picture.getpixel((3, 3)) == (255, 255, 255)
+
+
+def test_modules_planted_in_the_card_are_never_run_by_the_drawing(
+    card_dir: Path, tmp_path: Path
+) -> None:
+    marker = tmp_path / "executed"
+    for name in ("matplotlib.py", "sitecustomize.py", "usercustomize.py", "json.py", "numpy.py"):
+        (card_dir / name).write_text(f"open({str(marker)!r}, 'w').write('code de l agent')\n")
+    (card_dir / "rapport.md").write_text(CHART_REPORT)
+    convert(card_dir, "docx")
+    assert len(docx_media(card_dir / "rapport.docx")) == 1
+    assert not marker.exists()
+
+
+def test_a_chart_drawing_over_its_time_is_killed_and_leaves_nothing(
+    tmp_path: Path, card_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Le dessin est remplacé par un processus qui dort ; la conversion le tue au délai."""
+    pidfile = tmp_path / "draw-pid"
+    launches: list[dict[str, object]] = []
+    real_exec = asyncio.create_subprocess_exec
+
+    async def exec_with_slow_draw(*argv: str, **kwargs: object) -> asyncio.subprocess.Process:
+        if any(part.endswith("chart_draw.py") for part in argv):
+            launches.append({"argv": argv, **kwargs})
+            return await real_exec("sh", "-c", f'echo $$ > "{pidfile}"; exec sleep 30', **kwargs)  # type: ignore[arg-type]
+        return await real_exec(*argv, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", exec_with_slow_draw)
+    (card_dir / "rapport.md").write_text(CHART_REPORT)
+    convert_refused(card_dir, "pdf", timeout=3.0)
+    assert len(launches) == 1
+    assert pidfile.exists()
+    pid = int(pidfile.read_text())
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        pass
+    else:
+        raise AssertionError("le processus de dessin tourne encore après le délai")
+    assert sorted(p.name for p in card_dir.iterdir()) == ["rapport.md"]
+
+
+def test_the_drawing_runs_isolated_from_the_card_folder(
+    card_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R-001 : `python -I`, cwd et HOME hors de la carte, secrets absents de l'environnement."""
+    launches: list[dict[str, object]] = []
+    real_exec = asyncio.create_subprocess_exec
+
+    async def spy(*argv: str, **kwargs: object) -> asyncio.subprocess.Process:
+        if any(part.endswith("chart_draw.py") for part in argv):
+            launches.append({"argv": argv, **kwargs})
+        return await real_exec(*argv, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", spy)
+    monkeypatch.setenv("KANBAN_TOKEN_USER", "jeton-secret-a-ne-pas-fuir")
+    (card_dir / "rapport.md").write_text(CHART_REPORT)
+    convert(card_dir, "docx")
+    assert len(launches) == 1
+    launch = launches[0]
+    assert "-I" in launch["argv"]  # type: ignore[operator]
+    cwd = Path(str(launch["cwd"]))
+    assert not cwd.resolve().is_relative_to(card_dir.resolve())
+    env = launch["env"]
+    assert isinstance(env, dict)
+    assert Path(env["HOME"]).resolve() == cwd.resolve()
+    assert Path(env["MPLCONFIGDIR"]).resolve() == cwd.resolve()
+    assert env["MPLBACKEND"] == "Agg"
+    assert "jeton-secret-a-ne-pas-fuir" not in env.values()
+
+
+def test_a_report_without_valid_chart_does_not_start_the_drawing(
+    card_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    launches: list[str] = []
+    real_exec = asyncio.create_subprocess_exec
+
+    async def spy(*argv: str, **kwargs: object) -> asyncio.subprocess.Process:
+        if any(part.endswith("chart_draw.py") for part in argv):
+            launches.append("draw")
+        return await real_exec(*argv, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", spy)
+    bad = '{"type": "scatter"}'
+    (card_dir / "rapport.md").write_text(f"# R\n\n```chart\n{bad}\n```\n")
+    convert(card_dir, "docx")
+    assert "non dessiné" in docx_text(
+        card_dir / "rapport.docx"
+    )  # rouge tant que le bloc n'est pas traité
+    assert launches == []

@@ -66,7 +66,7 @@ def test_deliver_markdown_needs_a_regular_report(tmp_path: Path) -> None:
     deliver_refused(files, 1)
     (folder / "rapport.md").write_text("# Rapport\n", encoding="utf-8")
     asyncio.run(files.deliver(1, "md"))
-    assert files.deliverable(1, "md") == folder / "rapport.md"
+    assert files.deliverable(1, "md") == folder / "livrable.md"
 
 
 def test_deliver_refuses_a_symbolic_link_report(tmp_path: Path) -> None:
@@ -146,3 +146,69 @@ def test_reading_a_deliverable_never_creates_the_card_folder(tmp_path: Path) -> 
     assert files.deliverable(9, "md") is None
     assert files.listing(9) == []
     assert not (tmp_path / "cards" / "9").exists()
+
+
+# --- étape 4, ticket 05 : `deliver` en md écrit `livrable.md`, dérivé de `rapport.md` ---
+
+CHART_REPORT = """# Rapport
+
+```chart
+{"type": "bar", "title": "Prix", "labels": ["A", "B"], "series": [{"name": "2026", "values": [5, 7]}]}
+```
+
+Fin.
+"""
+
+
+def test_deliver_markdown_writes_the_chart_as_a_table_and_keeps_the_report(tmp_path: Path) -> None:
+    files = LocalCardFiles(tmp_path)
+    folder = files.workdir(1)
+    (folder / "rapport.md").write_text(CHART_REPORT, encoding="utf-8")
+    asyncio.run(files.deliver(1, "md"))
+    assert (folder / "livrable.md").is_file()
+    derived = (folder / "livrable.md").read_text(encoding="utf-8")
+    assert "```chart" not in derived
+    assert "**Prix**" in derived
+    assert "| 2026 |" in derived
+    assert "Fin." in derived
+    assert (folder / "rapport.md").read_text(encoding="utf-8") == CHART_REPORT
+
+
+def test_deliver_markdown_without_chart_gives_a_byte_identical_livrable(tmp_path: Path) -> None:
+    files = LocalCardFiles(tmp_path)
+    folder = files.workdir(1)
+    content = b"# Rapport\n\nTexte avec `code` et\n\n```python\nprint(1)\n```\n"
+    (folder / "rapport.md").write_bytes(content)
+    asyncio.run(files.deliver(1, "md"))
+    assert (folder / "livrable.md").is_file()
+    assert (folder / "livrable.md").read_bytes() == content
+
+
+def test_deliver_markdown_does_not_write_through_a_link_planted_as_livrable(tmp_path: Path) -> None:
+    files = LocalCardFiles(tmp_path)
+    folder = files.workdir(1)
+    (folder / "rapport.md").write_text(CHART_REPORT, encoding="utf-8")
+    secret = tmp_path / "secret.txt"
+    secret.write_text("intact", encoding="utf-8")
+    (folder / "livrable.md").symlink_to(secret)
+    asyncio.run(files.deliver(1, "md"))
+    assert secret.read_text(encoding="utf-8") == "intact"
+    assert not (folder / "livrable.md").is_symlink()
+    assert "**Prix**" in (folder / "livrable.md").read_text(encoding="utf-8")
+
+
+def test_deliver_removes_a_stale_livrable_before_any_production(tmp_path: Path) -> None:
+    files = LocalCardFiles(tmp_path)
+    folder = files.workdir(1)
+    (folder / "livrable.md").write_text("ancien livrable forgé", encoding="utf-8")
+    deliver_refused(files, 1, "pdf")  # rapport.md absent
+    assert not (folder / "livrable.md").exists()
+    assert files.deliverable(1, "md") is None
+
+
+def test_deliver_markdown_leaves_no_temporary_file(tmp_path: Path) -> None:
+    files = LocalCardFiles(tmp_path)
+    folder = files.workdir(1)
+    (folder / "rapport.md").write_text(CHART_REPORT, encoding="utf-8")
+    asyncio.run(files.deliver(1, "md"))
+    assert sorted(path.name for path in folder.iterdir()) == ["livrable.md", "rapport.md"]

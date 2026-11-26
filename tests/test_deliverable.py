@@ -1,5 +1,6 @@
 """Ticket 08 : la route du livrable par l'application composée (seam 7), entrée exposée (F-014)."""
 
+import asyncio
 import os
 import threading
 from collections.abc import Callable
@@ -78,6 +79,11 @@ def write_deliverable(tmp_path: Path, card_id: int, name: str, content: bytes) -
     return path
 
 
+def served_name(fmt: str) -> str:
+    """Nom du fichier servi : `livrable.md` (dérivé) pour md, `rapport.<fmt>` sinon (story 38)."""
+    return "livrable.md" if fmt == "md" else f"rapport.{fmt}"
+
+
 @pytest.mark.parametrize("path", ["/cards/1/deliverable", "/cards/999/deliverable"])
 def test_deliverable_without_token_is_401_even_for_an_unknown_card(tmp_path: Path, path: str) -> None:
     seed_card(tmp_path)
@@ -117,11 +123,14 @@ def test_other_methods_with_token_are_405_with_allow_get(tmp_path: Path, method:
     assert response.headers.get("allow") == "GET"
 
 
+@pytest.mark.factory_green_ok(
+    reason="pdf et docx : comportement existant inchangé ; seul le cas md (livrable.md) est rouge"
+)
 @pytest.mark.parametrize("fmt", ["md", "pdf", "docx"])
 def test_deliverable_is_served_as_an_attachment_with_its_type(tmp_path: Path, fmt: str) -> None:
     card_id = seed_card(tmp_path, fmt)
     content = b"contenu du livrable \x00\x01 binaire"
-    write_deliverable(tmp_path, card_id, f"rapport.{fmt}", content)
+    write_deliverable(tmp_path, card_id, served_name(fmt), content)
     with TestClient(build_app(tmp_path)) as client:
         response = client.get(f"/cards/{card_id}/deliverable", headers=USER)
     assert response.status_code == 200
@@ -167,7 +176,7 @@ def test_a_deliverable_of_another_format_is_not_served(tmp_path: Path) -> None:
 
 def test_no_query_parameter_changes_what_is_served(tmp_path: Path) -> None:
     card_id = seed_card(tmp_path, "md")
-    write_deliverable(tmp_path, card_id, "rapport.md", b"# le livrable")
+    write_deliverable(tmp_path, card_id, "livrable.md", b"# le livrable")
     secret = tmp_path / "secret.txt"
     secret.write_text("marqueur-secret", encoding="utf-8")
     with TestClient(build_app(tmp_path)) as client:
@@ -180,13 +189,16 @@ def test_no_query_parameter_changes_what_is_served(tmp_path: Path) -> None:
     assert response.content == b"# le livrable"
 
 
+@pytest.mark.factory_green_ok(
+    reason="caractérisation : la route refuse déjà un lien ; cible livrable.md (story 38)"
+)
 def test_a_symlinked_deliverable_pointing_outside_is_404(tmp_path: Path) -> None:
     card_id = seed_card(tmp_path, "md")
     secret = tmp_path / "secret.txt"
     secret.write_text("marqueur-secret", encoding="utf-8")
     folder = tmp_path / "work" / "cards" / str(card_id)
     folder.mkdir(parents=True)
-    (folder / "rapport.md").symlink_to(secret)
+    (folder / "livrable.md").symlink_to(secret)
     with TestClient(build_app(tmp_path)) as client:
         response = client.get(f"/cards/{card_id}/deliverable", headers=USER)
     assert response.status_code == 404
@@ -206,12 +218,15 @@ def swap_after_check(monkeypatch: pytest.MonkeyPatch, swap: Callable[[Path], Non
     monkeypatch.setattr(LocalCardFiles, "deliverable", checked_then_swapped)
 
 
+@pytest.mark.factory_green_ok(
+    reason="la route refuse déjà un lien posé après le contrôle ; md cible livrable.md"
+)
 @pytest.mark.parametrize("fmt", ["md", "pdf", "docx"])
 def test_a_deliverable_replaced_by_a_link_after_the_check_is_404(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fmt: str
 ) -> None:
     card_id = seed_card(tmp_path, fmt)
-    write_deliverable(tmp_path, card_id, f"rapport.{fmt}", b"contenu regulier")
+    write_deliverable(tmp_path, card_id, served_name(fmt), b"contenu regulier")
     secret = tmp_path / "secret.txt"
     secret.write_text("marqueur-course", encoding="utf-8")
 
@@ -227,11 +242,14 @@ def test_a_deliverable_replaced_by_a_link_after_the_check_is_404(
     assert response.json() == {"detail": "Livrable introuvable."}
 
 
+@pytest.mark.factory_green_ok(
+    reason="caractérisation : la route refuse déjà un dossier ; cible livrable.md (story 38)"
+)
 def test_a_deliverable_replaced_by_a_directory_after_the_check_is_404(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     card_id = seed_card(tmp_path, "md")
-    write_deliverable(tmp_path, card_id, "rapport.md", b"contenu regulier")
+    write_deliverable(tmp_path, card_id, "livrable.md", b"contenu regulier")
 
     def swap(path: Path) -> None:
         path.unlink()
@@ -251,7 +269,7 @@ def test_a_deliverable_replaced_by_a_fifo_after_the_check_is_404_without_blockin
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     card_id = seed_card(tmp_path, "md")
-    write_deliverable(tmp_path, card_id, "rapport.md", b"contenu regulier")
+    write_deliverable(tmp_path, card_id, "livrable.md", b"contenu regulier")
     fifo_paths: list[Path] = []
 
     def swap(path: Path) -> None:
@@ -297,8 +315,41 @@ def test_a_large_deliverable_is_served_whole_with_its_length(tmp_path: Path) -> 
 @pytest.mark.factory_green_ok(reason="un livrable vide est déjà servi tel quel ; garde la longueur 0")
 def test_an_empty_deliverable_is_served_empty(tmp_path: Path) -> None:
     card_id = seed_card(tmp_path, "md")
-    write_deliverable(tmp_path, card_id, "rapport.md", b"")
+    write_deliverable(tmp_path, card_id, "livrable.md", b"")
     with TestClient(build_app(tmp_path)) as client:
         response = client.get(f"/cards/{card_id}/deliverable", headers=USER)
     assert response.status_code == 200
     assert response.content == b""
+
+
+# --- étape 4, ticket 05 : le livrable md est `livrable.md`, dérivé de `rapport.md` (story 38) ---
+
+CHART_REPORT = """# Rapport
+
+```chart
+{"type": "bar", "title": "Prix", "labels": ["A", "B"], "series": [{"name": "2026", "values": [5, 7]}]}
+```
+"""
+
+
+def test_a_md_card_with_only_rapport_md_has_no_deliverable(tmp_path: Path) -> None:
+    card_id = seed_card(tmp_path, "md")
+    write_deliverable(tmp_path, card_id, "rapport.md", b"# source de l'agent, jamais servie")
+    with TestClient(build_app(tmp_path)) as client:
+        response = client.get(f"/cards/{card_id}/deliverable", headers=USER)
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Livrable introuvable."}
+
+
+def test_the_md_route_serves_the_derived_livrable_with_the_chart_as_a_table(tmp_path: Path) -> None:
+    card_id = seed_card(tmp_path, "md")
+    source = write_deliverable(tmp_path, card_id, "rapport.md", CHART_REPORT.encode())
+    files = LocalCardFiles(tmp_path / "work" / "cards")
+    asyncio.run(files.deliver(card_id, "md"))
+    with TestClient(build_app(tmp_path)) as client:
+        response = client.get(f"/cards/{card_id}/deliverable", headers=USER)
+    assert response.status_code == 200
+    assert "```chart" not in response.text
+    assert "**Prix**" in response.text
+    assert "| 2026 |" in response.text
+    assert source.read_bytes() == CHART_REPORT.encode()

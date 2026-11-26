@@ -47,12 +47,20 @@ def test_cycle_triage_then_work_then_in_review(tmp_path: Path) -> None:
         assert (triaged.status, triaged.stage) == ("in_progress", "work")
         assert [r.kind for r in env.runner.requests] == ["triage"]
         await step(env)
+        # stories 1 et 33 : la livraison laisse la carte « En cours », phase de relecture
+        delivered = card_of(env, card_id)
+        assert (delivered.status, delivered.stage, delivered.failed) == ("in_progress", "review", False)
+        assert [r.kind for r in env.runner.requests] == ["triage", "work"]
+        await step(env)
 
     asyncio_run(scenario())
     card = card_of(env, card_id)
     assert (card.status, card.stage, card.failed) == ("in_review", None, False)
-    assert [r.kind for r in env.runner.requests] == ["triage", "work"]
-    assert env.comments(card_id) == [("worker", "Résumé du rapport.")]
+    assert [r.kind for r in env.runner.requests] == ["triage", "work", "review"]
+    assert env.comments(card_id) == [
+        ("worker", "Résumé du rapport."),
+        ("reviewer", "Relecture satisfaisante : aucune retouche demandée."),
+    ]
     assert env.files.deliverable(card_id, "md") is not None
     assert env.running_card_ids() == []
 
@@ -69,7 +77,7 @@ def test_card_already_in_progress_at_startup_is_processed(tmp_path: Path) -> Non
     )
     assert card_of(env, card_id).status == "in_progress"
     assert env.runner.requests == []
-    asyncio_run(settle(env, 2))
+    asyncio_run(settle(env, 3))
     assert card_of(env, card_id).status == "in_review"
 
 
@@ -102,7 +110,7 @@ def test_card_back_in_progress_after_needs_info_is_triaged_again(tmp_path: Path)
     runner.triage = ready_outcome()
     env.board.move_card("user", card_id, "in_progress")
     asyncio_run(settle(env, 4))
-    assert [r.kind for r in runner.requests] == ["triage", "triage", "work"]
+    assert [r.kind for r in runner.requests] == ["triage", "triage", "work", "review"]
     assert card_of(env, card_id).status == "in_review"
 
 
@@ -132,8 +140,10 @@ def test_one_run_at_a_time_oldest_card_first(tmp_path: Path) -> None:
     assert order == [
         ("triage", str(first)),
         ("work", str(first)),
+        ("review", str(first)),
         ("triage", str(second)),
         ("work", str(second)),
+        ("review", str(second)),
     ]
     assert card_of(env, first).status == card_of(env, second).status == "in_review"
 

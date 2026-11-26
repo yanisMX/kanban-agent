@@ -14,10 +14,24 @@ from datetime import UTC, datetime, timedelta
 from app.kanban.board import Board
 from app.kanban.errors import KanbanError
 from app.kanban.model import Card, Run, RunOutcome, Stage
-from app.orchestrator.ports import AgentOutcome, AgentRequest, AgentRunner, CardFiles, Clock
+from app.orchestrator.ports import (
+    AgentOutcome,
+    AgentRequest,
+    AgentRunner,
+    CardFiles,
+    Clock,
+    DeliveryError,
+    ReviewMaterial,
+)
 from app.orchestrator.profiles import PROFILES, AgentProfile, ServerLimits
 from app.orchestrator.prompts import Prompts
-from app.orchestrator.results import ReportResult, TriageResult, output_schema
+from app.orchestrator.results import (
+    ReportResult,
+    ReviewResult,
+    TriageResult,
+    output_schema,
+    review_comment,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +46,15 @@ _CAUSES = {
     "timeout": "durée maximale dépassée",
 }
 _INVALID_CAUSE = "résultat de l'agent invalide"
+_REVIEW_CAUSES = {
+    "failed": "le juge a échoué",
+    "budget_exceeded": "budget du juge dépassé",
+    "max_turns": "nombre de tours maximal atteint",
+    "timeout": "durée maximale dépassée",
+}
+_REVIEW_INVALID_CAUSE = "résultat du juge invalide"
+_REVIEW_MATERIAL_CAUSE = "rendu des pages impossible"
+_REVIEW_REASONS = {_REVIEW_INVALID_CAUSE, _REVIEW_MATERIAL_CAUSE}
 _NO_DELIVERABLE_CAUSE = "livrable impossible à produire"
 _DEFAULT_PAUSE = timedelta(minutes=15)
 _MAX_PAUSE = timedelta(hours=24)
@@ -117,7 +140,7 @@ class Orchestrator:
                 self._cancel_seen.add(run.id)
                 task.cancel()
             return
-        profile = None if run.kind == "review" else self._profiles.get(run.kind)
+        profile = self._profiles.get(run.kind)
         if profile is None:
             logger.error("Exécution orpheline %s de type inconnu.", run.id)
             return
@@ -179,23 +202,37 @@ class Orchestrator:
         actor = profile["actor"]
         outcome: AgentOutcome | None = None
         guard = asyncio.timeout(profile["max_run_seconds"])
+        is_review = profile["kind"] == "review"
         try:
             detail = self._board.get_card(actor, card.id)
-            request = AgentRequest(
-                kind=profile["kind"],
-                model=profile["model"],
-                tools=profile["tools"],
-                system_prompt=self._prompts.system_prompt(
-                    profile["kind"], card.role, card.params.task_type
-                ),
-                user_message=self._prompts.user_message(detail),
-                workdir=self._files.workdir(card.id),
-                max_turns=min(profile["max_turns"], self._limits.max_turns),
-                max_budget_usd=budget,
-                adaptive_thinking=profile["kind"] == "work" and card.params.depth == "in_depth",
-                output_schema=output_schema(profile["result_model"]),
-            )
             async with guard:
+                material: ReviewMaterial | None = None
+                if is_review:
+                    try:
+                        material = await self._files.review_material(card.id, card.params.output_format)
+                    except DeliveryError as error:
+                        logger.warning("Matière du juge impossible, carte %s : %s", card.id, error)
+                        self._close(run, card.id, actor, budget, "failed", None, _REVIEW_MATERIAL_CAUSE)
+                        return
+                request = AgentRequest(
+                    kind=profile["kind"],
+                    model=profile["model"],
+                    tools=profile["tools"],
+                    system_prompt=self._prompts.system_prompt(
+                        profile["kind"], card.role, card.params.task_type
+                    ),
+                    user_message=(
+                        self._prompts.review_message(detail, material)
+                        if material is not None
+                        else self._prompts.user_message(detail)
+                    ),
+                    workdir=self._files.workdir(card.id),
+                    max_turns=min(profile["max_turns"], self._limits.max_turns),
+                    max_budget_usd=budget,
+                    adaptive_thinking=profile["kind"] == "work" and card.params.depth == "in_depth",
+                    output_schema=output_schema(profile["result_model"]),
+                    images=material.pages if material is not None else (),
+                )
                 outcome = await self._runner.run(request)
         except asyncio.CancelledError:
             if run.id in self._cancel_seen:
@@ -226,7 +263,12 @@ class Orchestrator:
         try:
             result = profile["result_model"].model_validate(outcome.structured_output)
         except Exception:
-            self._close(run, card.id, actor, budget, "failed", outcome, _INVALID_CAUSE)
+            invalid = _REVIEW_INVALID_CAUSE if is_review else _INVALID_CAUSE
+            self._close(run, card.id, actor, budget, "failed", outcome, invalid)
+            return
+        if isinstance(result, ReviewResult):
+            note = review_comment(result, retouch_count=card.retouch_count)
+            self._close(run, card.id, actor, budget, "success", outcome, "", result.verdict, note)
             return
         if isinstance(result, TriageResult):
             if result.verdict == "ready":
@@ -287,7 +329,16 @@ class Orchestrator:
                 and 0 <= turns <= _MAX_TURNS_SHOWN
                 else "inconnus"
             )
-            comment = (
+            if run.kind == "review":
+                cause = cause if cause in _REVIEW_REASONS else _REVIEW_CAUSES.get(status, cause)
+                comment = (
+                    f"Relecture impossible : {cause}. Tours : {shown}. "
+                    f"Coût : {cost:.2f} ${' (estimé)' if estimated else ''}. "
+                    "Le livrable n'a pas été relu."
+                )
+            else:
+                comment = None
+            comment = comment or (
                 f"Échec ({reason}) : {cause}. Tours : {shown}. "
                 f"Coût : {cost:.2f} ${' (estimé)' if estimated else ''}. "
                 f"Fichiers : {self._file_names(card_id)}."

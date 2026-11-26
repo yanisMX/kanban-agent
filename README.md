@@ -4,17 +4,79 @@
 
 > Le badge s'affiche quand le dépôt est public ; tant qu'il est privé, l'image reste vide pour un visiteur non connecté. La CI (`make check` : formatage, lint, types stricts, contrats d'imports, recherche de secrets, puis `pytest`) tourne à chaque push et à chaque pull request.
 
-Un **Kanban agentique** : un tableau dont les cartes décrivent des demandes de travail, réalisées par des agents spécialisés. On passe une carte « En cours », et un agent la réalise ; la carte arrive « En revue » avec son livrable en Markdown, PDF ou Word. Le dépôt contient trois choses :
+Un **Kanban agentique** : un tableau dont les cartes décrivent des demandes de travail, réalisées par des agents spécialisés. On passe une carte « En cours », et un agent la réalise ; un juge relit la présentation du livrable et demande au besoin des retouches ; la carte arrive ensuite « En revue » avec son livrable en Markdown, PDF ou Word. Seul l'utilisateur la passe « Terminé ». Le dépôt contient trois choses :
 
 1. **Le tableau Kanban** (`app/kanban/`) : le tableau, ses règles et deux portes d'entrée MCP, avec les mêmes six outils.
    - En **stdio**, sur le poste (étape 1) : Claude Code lance le serveur, l'identité est fixée par `KANBAN_ACTOR`. Ce mode ne lance jamais d'agent.
    - En **HTTP**, en ligne sous `/mcp` (étape 2) : chaque requête est authentifiée par le jeton de l'utilisateur, et l'identité se déduit du jeton.
-2. **L'orchestrateur et ses agents** (`app/orchestrator/`, étape 3) : du code déterministe qui fait avancer chaque carte « En cours », un agent de **tri** (Haiku) et un **agent Rapport** (Sonnet), une conversion isolée vers PDF ou Word et une route qui sert le livrable.
+2. **L'orchestrateur et ses agents** (`app/orchestrator/`, étape 3) : du code déterministe qui fait avancer chaque carte « En cours », un agent de **tri** (Haiku), un **agent Rapport** (Sonnet) et un **juge** (Sonnet, étape 4), une conversion isolée vers PDF ou Word avec des graphiques dessinés par le serveur, et une route qui sert le livrable.
 3. **Le déploiement sur Hetzner** : Docker, Caddy et GitHub Actions.
 
 En production, un seul processus sert le tout : `app/server.py` monte le tableau sous `/mcp`, la route du livrable et `/health`, et démarre l'orchestrateur avec l'application. Le tableau n'importe jamais l'orchestrateur : seule cette racine les assemble.
 
-La langue du domaine (carte, statut, phase, déplacement, rejet, Échec, acquittement, verrou, acteur, tri, réalisation, livrable…) est fixée par [`GLOSSARY.md`](GLOSSARY.md).
+La langue du domaine (carte, statut, phase, déplacement, rejet, Échec, acquittement, verrou, acteur, tri, réalisation, relecture, retouche, livrable…) est fixée par [`GLOSSARY.md`](GLOSSARY.md).
+
+---
+
+## Le juge : relecture, retouches et validation humaine (étape 4)
+
+Le premier vrai rapport produit en production avait un bon contenu, mais un tableau de 20 lignes débordait de la page. Personne n'avait regardé le rendu. L'étape 4 ajoute une **relecture** avant « En revue », et des **graphiques** dessinés par le serveur.
+
+### Le cycle d'une carte
+
+```
+En cours, triage ──ready (triage)──▶ En cours, work
+En cours, work ──delivered (worker)──▶ En cours, review
+En cours, review ──needs_fixes (reviewer), retouches < 2──▶ En cours, work, retouches + 1
+En cours, review ──satisfied | needs_fixes au plafond | relecture impossible──▶ En revue
+En revue ──user seul──▶ Terminé
+En revue ──user──▶ En cours, work, retouches = 0, rejets + 1 (3ᵉ → Échec too_many_rejections)
+```
+
+1. **La relecture.** Quand l'agent Rapport livre, la carte reste « En cours », en phase `review`. L'orchestrateur lance le **juge**. Il reçoit la carte, tout son fil et `rapport.md`. Pour un livrable PDF ou Word, il reçoit aussi les 10 premières pages du rendu Typst en images (100 ppi). Pour un Word, il regarde ce rendu Typst : le serveur n'embarque pas LibreOffice. Pour un Markdown, il ne lit que le texte.
+2. **Le verdict.** Le juge rend `satisfied`, ou `needs_fixes` avec 1 à 5 critiques : où, quel problème, quelle correction. Il juge la présentation (mise en page, structure, lisibilité, pertinence des visuels), jamais le fond. Un verdict incohérent (`needs_fixes` sans critique, `satisfied` avec critiques) compte comme un échec du juge.
+3. **Le commentaire.** L'orchestrateur compose lui-même le commentaire, signé `reviewer`, à partir du résultat revalidé : « Relecture satisfaisante », ou les critiques numérotées. Le juge n'écrit jamais de texte libre dans le fil.
+4. **La retouche.** Sur `needs_fixes`, un agent Rapport **neuf** repart du dossier de la carte et du fil, critiques comprises. Il réécrit `rapport.md` en entier ; le serveur reconvertit le livrable, puis un nouveau jugement porte sur le nouveau rendu. Le cœur admet **2 retouches** par cycle. Au plafond, la carte passe « En revue » avec les critiques restantes, sans Échec : un livrable utilisable vaut mieux qu'une carte bloquée.
+5. **La validation.** « En revue » veut dire « prêt pour l'utilisateur ». **Seul `user` passe une carte « Terminé »**, et le cœur le garantit par toutes les entrées : stdio (quel que soit `KANBAN_ACTOR`), HTTP (seul le jeton `user` existe) et orchestrateur. Son renvoi vers « En cours » reste un **rejet** : il remet les retouches à 0, ouvre un nouveau cycle de réalisation et de relecture, et le 3ᵉ rejet pose l'Échec `too_many_rejections`.
+
+Le glossaire distingue les deux reprises. Une **retouche** est demandée par le juge, dans le cycle (2 au plus). Une **correction** suit un **rejet** de l'utilisateur (2 au plus avant l'Échec). Le cœur les compte à part : `retouch_count` et `revision_count`.
+
+### Pourquoi le juge n'est ni l'orchestrateur ni le valideur final
+
+Le projet partage le travail entre du **code déterministe**, qui décide, et un **jugement délégué au LLM**, qui conseille.
+
+- **Le juge n'est pas l'orchestrateur.** L'orchestrateur est du code : il lance le juge comme on appelle une fonction, lit sa réponse structurée et la revalide. Ensuite, le **cœur du tableau** applique la règle : retouche, ou « En revue ». Le juge n'a aucun outil, aucun serveur MCP, aucun jeton : il ne peut ni déplacer une carte, ni écrire dans le fil, ni relancer un agent. Le plafond de retouches, le budget du juge (0,15 $, 3 tours, 120 s) et le plafond quotidien sont dans le code, pas dans un prompt. Une injection cachée dans le rapport, le fil ou une image peut au pire dégrader le peaufinage : renvoyer à tort une ou deux fois, ou se dire satisfaite d'un rendu médiocre. Elle ne peut ni valider, ni boucler, ni dépenser au-delà des plafonds.
+- **Le juge n'est pas le valideur final.** La vision prévoyait qu'un relecteur passe la carte « Terminé ». Mais un juge LLM est complaisant, et il ignore l'intention réelle de l'utilisateur : il juge la forme d'après un prompt fixe. Valider, c'est dire « ce travail répond à ma demande », et seul le demandeur peut le dire. Le juge garde donc le rôle où il est utile et peu risqué : repérer un tableau qui déborde ou une page blanche avant l'utilisateur.
+- **Une panne du juge ne bloque rien.** Un juge qui plante, rend une sortie invalide ou dépasse sa durée, ses tours ou son budget fait passer la carte « En revue » avec « Relecture impossible : <cause> », sans badge. Le livrable est déjà payé ; il arrive non relu, et le fil le dit. Un redémarrage pendant une relecture donne de même « Relecture interrompue ». En revanche, une **retouche** qui échoue pose un Échec normal : l'utilisateur ne reçoit pas un livrable à moitié modifié.
+- Annulation, plafond quotidien et limite d'usage s'appliquent au juge comme aux autres agents : remettre la carte « À faire » pendant une relecture l'annule, et un juge qui finit au même moment ne déplace pas la carte.
+
+### Les graphiques
+
+L'agent Rapport n'a pas `Bash` : il ne trace rien lui-même. Il peut écrire dans `rapport.md` un **bloc de graphique**, un bloc de code d'étiquette `chart` qui décrit les données en JSON :
+
+````markdown
+```chart
+{"type": "bar", "title": "Prix mensuel", "labels": ["A", "B", "C"],
+ "series": [{"name": "2026", "values": [5, 7.5, 9]}], "y_label": "€ / mois"}
+```
+````
+
+- Types : `bar`, `line`, `pie`. Bornes : 10 graphiques par rapport, 5 séries, 50 points, libellés de 40 caractères, titre de 80, bloc de 20 000 caractères.
+- Le serveur valide le bloc (Pydantic), puis le dessine avec matplotlib, dans un processus séparé (`python -I`, dossiers vides, aucun réseau, aucune formule interprétée). Le graphique devient une image dans un PDF ou un Word, et un tableau des mêmes données dans un Markdown (`livrable.md`, fichier dérivé ; `rapport.md` n'est jamais modifié).
+- Un bloc invalide ou hors bornes devient un message d'erreur visible à sa place, sans Échec : le juge le voit et le fait corriger.
+- Seules les images que le serveur vient de dessiner entrent dans le livrable. Le filtre de conversion les reconnaît par une liste exacte, dans un dossier au nom aléatoire créé pendant la conversion. Un lien d'image écrit par l'agent, un fichier qu'il a déposé sous un nom de graphique, une image `data:` ou web restent retirés.
+
+### Ce que le juge peut et ne peut pas faire
+
+| | Juge |
+|---|---|
+| Modèle | `claude-sonnet-5-5` |
+| Outils | **aucun**, ni serveur MCP ni réglages chargés |
+| Reçoit | la carte et son fil, `rapport.md` (50 000 caractères au plus), une ligne par bloc de graphique, les pages en PNG (PDF et Word) |
+| Rend | `{"verdict": "satisfied" \| "needs_fixes", "critiques": [{"location", "problem", "fix"}]}` |
+| Durée, tours, budget | 120 s, 3 tours, 0,15 $ (le budget de la carte ne s'applique pas) |
+
+Son prompt système ne dépend que du rôle et du type de tâche : deux cartes de même rôle et de même type reçoivent le même, octet pour octet. Coût au pire d'une carte : 3 réalisations à 0,50 $ et 3 jugements à 0,15 $, soit environ 2 $ ; le plafond quotidien (3 $) reste le disjoncteur.
 
 ---
 
@@ -31,17 +93,17 @@ Orchestrateur (dans le serveur, un passage toutes les ~2 s)   │ lit la file
   │                     └─ ready      ─▶ la carte reste « En cours », phase work
   └─ phase work   ─▶ agent Rapport (Sonnet, web + fichiers du dossier de la carte)
                         └─ rapport.md ─▶ conversion isolée (pdf, docx) ─▶ résumé en commentaire (signé worker)
-                                                                        ─▶ carte « En revue »
-Mac ── GET /cards/{id}/deliverable (jeton user) ──▶ rapport.md | rapport.pdf | rapport.docx
+                                                                        ─▶ phase review : le juge (étape 4)
+Mac ── GET /cards/{id}/deliverable (jeton user) ──▶ livrable.md | rapport.pdf | rapport.docx
 ```
 
 1. **Le déclenchement.** Passer une carte « En cours » suffit, quelle que soit la porte d'entrée : l'orchestrateur ne réagit pas à un événement, il **réconcilie**. Un passage (`reconcile_once`) lit l'état du tableau et fait avancer la plus ancienne carte « En cours », sans badge et sans exécution en cours. Une carte passée « En cours » pendant un redémarrage est donc traitée au démarrage suivant.
-2. **La phase.** Une carte « En cours » porte une **phase** (champ `stage`, visible par `get_card` et `list_cards`) : `triage` quand `user` la passe « En cours » (depuis « À faire », « Besoin de précisions » ou par un acquittement), `work` quand le tri l'a jugée prête. Seul le cœur la pose : `update_card` refuse de la modifier.
+2. **La phase.** Une carte « En cours » porte une **phase** (champ `stage`, visible par `get_card` et `list_cards`) : `triage` quand `user` la passe « En cours » (depuis « À faire », « Besoin de précisions » ou par un acquittement), `work` quand le tri l'a jugée prête, `review` pendant la relecture (étape 4). Seul le cœur la pose : `update_card` refuse de la modifier.
 3. **Le tri.** Un agent Haiku, **sans aucun outil**, juge la carte d'après la *Definition of Ready* du rôle Rapport. Il rend un verdict structuré : `ready`, ou `needs_info` avec une à cinq questions. Les questions sont publiées en commentaire et la carte passe « Besoin de précisions ». On la complète, on la repasse « En cours », et le tri juge à nouveau.
 4. **La réalisation.** L'agent Rapport suit le workflow par défaut du type de tâche (`create_report`, `benchmark`, `market_study`, `case_study`), ou la surcharge de workflow de la carte. Il cherche sur le web, écrit `rapport.md` à la racine du dossier de la carte, cite ses sources et écrit en français sauf demande contraire. La profondeur `in_depth` active la réflexion adaptative du modèle, `summary` non.
-5. **Le livrable.** L'orchestrateur vérifie que `rapport.md` existe, le convertit si le format demandé est `pdf` ou `docx`, publie le résumé de l'agent en commentaire et passe la carte « En revue ». Sans `rapport.md`, ou si la conversion échoue, la carte prend l'Échec `error` : elle ne prétend jamais avoir un livrable qu'elle n'a pas.
+5. **Le livrable.** L'orchestrateur vérifie que `rapport.md` existe, le convertit si le format demandé est `pdf` ou `docx`, publie le résumé de l'agent en commentaire et passe la carte en phase `review` : le juge la relit avant « En revue » (voir [Le juge](#le-juge--relecture-retouches-et-validation-humaine-étape-4)). Sans `rapport.md`, ou si la conversion échoue, la carte prend l'Échec `error` : elle ne prétend jamais avoir un livrable qu'elle n'a pas.
 
-Une seule exécution tourne à la fois (`MAX_CONCURRENT_RUNS=1`) ; les autres cartes attendent, dans l'ordre de création. Une carte en Échec n'est jamais lancée. Le relecteur, qui fera passer une carte « En revue » à « Terminé », viendra à l'étape 4 : pour l'instant, l'utilisateur fait ce déplacement lui-même.
+Une seule exécution tourne à la fois (`MAX_CONCURRENT_RUNS=1`) ; les autres cartes attendent, dans l'ordre de création. Une carte en Échec n'est jamais lancée. Seul l'utilisateur passe une carte « En revue » à « Terminé » : aucun agent ne valide (étape 4).
 
 ### Ce que chaque agent peut et ne peut pas faire
 
@@ -58,7 +120,7 @@ Aucun agent n'a `Bash`, de serveur MCP, de jeton du tableau ni les réglages Cla
 
 - **Le garde de chemins.** Un hook `PreToolUse` du SDK (`app/orchestrator/path_guard.py`) inspecte chaque appel d'outil avant son exécution. C'est une liste blanche : tout outil absent de la liste (`Bash`, `NotebookEdit`, sous-agents, outils MCP) est refusé. Pour les outils de fichiers, le chemin visé est résolu, liens symboliques compris, et doit rester dans le dossier de la carte : `../`, un chemin absolu, `~` ou un lien qui sort sont refusés, ainsi qu'un motif `Glob` absolu ou contenant `..`. Un hook qui plante bloque l'appel (`on_failure="block"`). Un hook plutôt que `can_use_tool`, que le SDK court-circuite pour les outils déjà autorisés.
 - **Des prompts qu'aucune carte ne réécrit.** Le prompt système de chaque agent ne dépend que de la phase, du rôle et du type de tâche. Il est assemblé à partir de fichiers Markdown versionnés et relus avant fusion (`app/orchestrator/prompts/`). La carte, sa surcharge de workflow et tout le fil de commentaires arrivent dans le message utilisateur, entre balises `<carte>` et échappés : un commentaire qui contient `</carte>` ne ferme pas l'enveloppe. La règle fixe « une surcharge de workflow remplace le workflow par défaut, jamais les règles du rôle » est dans le prompt système. Un type de tâche sans workflow fait échouer `make check`, et le serveur refuse de démarrer.
-- **Des résultats structurés, revalidés.** Chaque agent rend un JSON imposé par un schéma (`output_format` du SDK). Le serveur le revalide avec Pydantic (`extra="forbid"`, bornes de longueur) : un résultat absent, mal typé ou avec un champ en trop donne l'Échec `error`. Aucun résultat ne contient de chemin, et l'orchestrateur ne réutilise jamais un chemin fourni par un agent. Le nom du livrable est fixé par le serveur. Le cœur vérifie enfin que seul `triage` déclare une carte prête ou à préciser, et que seul `worker` la livre.
+- **Des résultats structurés, revalidés.** Chaque agent rend un JSON imposé par un schéma (`output_format` du SDK). Le serveur le revalide avec Pydantic (`extra="forbid"`, bornes de longueur) : un résultat absent, mal typé ou avec un champ en trop donne l'Échec `error`. Aucun résultat ne contient de chemin, et l'orchestrateur ne réutilise jamais un chemin fourni par un agent. Le nom du livrable est fixé par le serveur. Le cœur vérifie enfin que seul `triage` déclare une carte prête ou à préciser, que seul `worker` la livre et que seul `reviewer` rend un verdict de relecture.
 
 ### Les garde-fous
 
@@ -68,8 +130,8 @@ Aucun agent n'a `Bash`, de serveur MCP, de jeton du tableau ni les réglages Cla
 | **Durée maximale** | Une exécution qui dépasse la durée de son profil est arrêtée (le CLI est tué). Elle est clôturée `timeout` au coût de son budget, et la carte prend l'Échec `timeout`. |
 | **Plafond quotidien** | Aucune exécution ne démarre si la dépense du jour (UTC) plus le budget de l'agent à lancer dépasse `DAILY_BUDGET_USD` (3 $ par défaut, variable GitHub : réglable sans livrer de code). La dépense est comptée au pire cas : les exécutions en cours comptent pour leur budget, et un coût inconnu vaut le budget. La carte attend sans badge, reçoit un seul commentaire par jour et repart d'elle-même après minuit UTC. |
 | **Limite d'usage de l'abonnement** | Si le quota de l'abonnement Claude est atteint, l'exécution est clôturée `rate_limited` et l'orchestrateur se met en pause jusqu'à l'heure de remise à zéro annoncée (15 minutes si elle manque). La carte reste « En cours », sans badge, avec un seul commentaire qui donne l'heure de reprise. |
-| **Échecs** | `error`, `budget_exceeded`, `max_turns` et `timeout` posent le badge Échec. Une carte en Échec n'est jamais relancée avant un acquittement. Chaque échec ajoute un commentaire : la cause (une phrase fixe, jamais un texte d'erreur du SDK), les tours consommés, le coût (« estimé » s'il s'agit du pire cas) et les fichiers déjà produits. |
-| **Traçabilité** | Toute exécution clôturée porte un coût et une durée. L'orchestrateur écrit dans le tableau sous l'identité de l'acteur concerné (`triage` pour le verdict, `worker` pour la réalisation) : le fil dit qui a fait quoi. |
+| **Échecs** | `error`, `budget_exceeded`, `max_turns` et `timeout` posent le badge Échec (sauf pour le juge : « Relecture impossible », sans badge). Une carte en Échec n'est jamais relancée avant un acquittement. Chaque échec ajoute un commentaire : la cause (une phrase fixe, jamais un texte d'erreur du SDK), les tours consommés, le coût (« estimé » s'il s'agit du pire cas) et les fichiers déjà produits. |
+| **Traçabilité** | Toute exécution clôturée porte un coût et une durée. L'orchestrateur écrit dans le tableau sous l'identité de l'acteur concerné (`triage` pour le verdict, `worker` pour la réalisation, `reviewer` pour la relecture) : le fil dit qui a fait quoi. |
 | **Annulation** | Voir ci-dessous. |
 
 ### Annuler une exécution
@@ -77,7 +139,7 @@ Aucun agent n'a `Bash`, de serveur MCP, de jeton du tableau ni les réglages Cla
 Pour arrêter un agent qui part dans la mauvaise direction, on remet sa carte « À faire » (`move_card(id, "todo")`). C'est la seule exception au verrou : elle n'est permise qu'à `user`, et seulement pour ce déplacement. Tout autre déplacement ou toute modification pendant une exécution reste refusé.
 
 - Dans la même transaction, la carte passe « À faire » et l'exécution est marquée « annulation demandée ». Au passage suivant, l'orchestrateur arrête l'agent et clôt l'exécution `cancelled`, sans badge. La carte garde son fil et les fichiers de son dossier : on la corrige, puis on la relance.
-- L'annulation l'emporte toujours. Si l'agent finit au même moment, la clôture relit la marque dans la transaction qui l'aurait passée « En revue » : la carte reste « À faire ».
+- L'annulation l'emporte toujours, pendant le tri, la réalisation ou la relecture. Si l'agent finit au même moment, la clôture relit la marque dans la transaction qui l'aurait déplacée : la carte reste « À faire », sans critique du juge.
 - Remettre la carte « En cours » avant que l'annulation soit traitée est refusé. Deux exécutions ne se chevauchent jamais sur une carte.
 
 ### La conversion isolée
@@ -86,14 +148,14 @@ Pour arrêter un agent qui part dans la mauvaise direction, on remet sa carte «
 
 - **Word** : `pandoc --sandbox` (pandoc ne lit que les fichiers de sa ligne de commande et ne joint pas le réseau) produit le `.docx` directement.
 - **PDF** : pandoc produit du Typst, puis `typst compile --root <dossier de la carte> --ignore-system-fonts` produit le PDF. Les chemins de paquets Typst pointent vers un dossier vide.
-- Un filtre Lua (`app/orchestrator/no_images.lua`) remplace chaque image par son texte alternatif, retire tout contenu brut (HTML, LaTeX, blocs `{=typst}`) et vide les métadonnées. Pas d'images dans les rapports en v1.
+- Un filtre Lua (`app/orchestrator/no_images.lua`) remplace chaque image par son texte alternatif, retire tout contenu brut (HTML, LaTeX, blocs `{=typst}`) et vide les métadonnées. Depuis l'étape 4, seules les images des graphiques que le serveur vient de dessiner sont admises, par une liste exacte (voir [Les graphiques](#les-graphiques)).
 - pandoc reçoit un `--data-dir`, un `HOME` et un `XDG_DATA_HOME` vides, hors du dossier de la carte : un gabarit ou un script déposé par l'agent ne s'exécute pas. Les processus sont lancés sans shell, avec des arguments fixes et un environnement réduit, sans aucun secret.
 - `rapport.md` fait 2 Mo au plus, et la conversion dure 60 s au plus : au-delà, le processus est tué et la carte prend l'Échec `error`.
 - pandoc 3.14 et Typst 0.15.1 sont épinglés par version et SHA-256, les mêmes dans le `Dockerfile` et la CI (un test vérifie qu'ils concordent). Les tests convertissent un Markdown hostile (`\input{/etc/passwd}`, HTML brut, image hors du dossier ou sur le réseau) et vérifient que le contenu visé n'apparaît pas.
 
 ### Télécharger le livrable depuis le Mac
 
-`GET /cards/{id}/deliverable` sert le livrable d'une carte, au format de la carte, en pièce jointe (`carte-<id>.<format>`). La route est protégée par le même gardien que `/mcp`. Sans jeton `user` valide, elle répond 401, avant même de regarder la carte. Elle répond 404 si la carte ou le livrable n'existe pas, et 405 à toute méthode autre que `GET`. Elle ne lit aucun chemin ni aucun paramètre de requête : elle ne peut servir que `rapport.<format>` du dossier de la carte, s'il est un fichier régulier et non un lien symbolique.
+`GET /cards/{id}/deliverable` sert le livrable d'une carte, au format de la carte, en pièce jointe (`carte-<id>.<format>`). La route est protégée par le même gardien que `/mcp`. Sans jeton `user` valide, elle répond 401, avant même de regarder la carte. Elle répond 404 si la carte ou le livrable n'existe pas, et 405 à toute méthode autre que `GET`. Elle ne lit aucun chemin ni aucun paramètre de requête : elle ne peut servir que `rapport.pdf`, `rapport.docx` ou `livrable.md` (format Markdown, dérivé de `rapport.md` par le serveur) du dossier de la carte, s'il est un fichier régulier et non un lien symbolique.
 
 ```bash
 # Mac : télécharge le livrable de la carte 12 dans le dossier courant (ici carte-12.pdf)
@@ -119,11 +181,13 @@ app/orchestrator/
   ports.py                    ports AgentRunner et CardFiles, horloge                                       │ noyau pur :
   profiles.py                 profils d'agent, limites du serveur (variables d'environnement)               │ ni os, ni sqlite3,
   prompts.py, prompts/        prompts système versionnés, message utilisateur échappé                       │ ni subprocess,
-  results.py                  résultats structurés (TriageResult, ReportResult)                             ┘ ni SDK
+  results.py                  résultats structurés (TriageResult, ReportResult, ReviewResult)               │ ni SDK
+  charts.py                   blocs de graphique : lecture, validation, image ou tableau                    ┘
   sdk_runner.py               adaptateur Claude Agent SDK : options par profil, traduction des messages
   path_guard.py               garde de chemins (hook PreToolUse), fonction pure
   card_files.py               dossiers de cartes, liste des fichiers, livrable
-  conversion.py               pandoc et Typst, isolés
+  conversion.py               pandoc et Typst, isolés ; pages en PNG pour le juge
+  chart_draw.py               dessin matplotlib, lancé dans un processus séparé
   deliverable_http.py         route du livrable
 ```
 
@@ -131,7 +195,7 @@ L'orchestrateur appelle le cœur du tableau (`Board`) directement, sans MCP, sou
 
 Les tests passent par trois seams : un **faux `AgentRunner`** scripté (tri prêt ou à préciser, rapport écrit ou non, plantage, limite d'usage, agent bloqué), une **horloge injectée** (minuit UTC, heure de reprise, durées) et **`reconcile_once()`** appelé directement, sans attente, sur une vraie base SQLite. Les fonctions pures (garde de chemins, options de chaque profil, prompts) ont leurs tests ; la conversion est testée en CI avec les vrais pandoc et Typst.
 
-À l'ouverture, le schéma de la base passe de la version 1 à la version 2 en une seule transaction, sans perte de cartes, de commentaires ni d'exécutions. Une base d'une version future fait refuser le démarrage.
+À l'ouverture, le schéma de la base passe à la version 3 (depuis la version 1 ou 2) en une seule transaction, sans perte de cartes, de commentaires ni d'exécutions ; le compteur de retouches vaut 0 pour les cartes existantes. Une base d'une version future fait refuser le démarrage.
 
 ### Limites assumées
 
@@ -186,15 +250,16 @@ Une carte a un **statut** parmi `todo` (À faire), `in_progress` (En cours), `ne
 todo         -> in_progress
 in_progress  -> needs_info | in_review
 needs_info   -> todo | in_progress
-in_review    -> done                    approbation
+in_review    -> done                    validation : user seul (étape 4)
 in_review    -> in_progress             rejet : une correction de plus
 ```
 
-- **Phase.** Une carte « En cours » porte une phase : `triage` à l'entrée par `user`, `work` après un tri « prête » ou un rejet. Hors de « En cours », elle n'en a pas.
+- **Phase.** Une carte « En cours » porte une phase : `triage` à l'entrée par `user`, `work` après un tri « prête », un rejet ou une demande de retouche, `review` après une livraison. Hors de « En cours », elle n'en a pas.
+- **« Terminé » réservé à `user`.** Tout autre acteur (`triage`, `worker`, `reviewer`) reçoit un refus, par stdio comme par l'orchestrateur.
 - **Rejet et Échec.** Chaque rejet (« En revue » → « En cours ») incrémente `revision_count`. Une carte admet deux corrections : le troisième rejet est accepté, mais il pose le badge **Échec** avec la raison `too_many_rejections`.
 - **Échec.** L'Échec est un badge, pas une colonne. Ses raisons sont codifiées : `error`, `budget_exceeded`, `max_turns`, `timeout`, `too_many_rejections`, `interrupted`. Une carte en Échec refuse tout déplacement sauf l'**acquittement** vers `todo` ou `in_progress`, qui efface le badge et remet le compteur à zéro. Avant d'acquitter, on peut relever son budget ou corriger ses paramètres.
 - **Modification.** Permise seulement « À faire », « Besoin de précisions » ou en Échec.
-- **Verrou.** Une carte qui a une exécution en cours refuse tout déplacement et toute modification, à une exception près : `user` peut la remettre « À faire », ce qui **annule** l'exécution. Au démarrage, le serveur fait le **nettoyage** : toute exécution restée en cours passe en échec et sa carte prend le badge Échec `interrupted` (ou, si son annulation était demandée, est close `cancelled`), pour qu'aucune carte ne reste verrouillée pour toujours.
+- **Verrou.** Une carte qui a une exécution en cours refuse tout déplacement et toute modification, à une exception près : `user` peut la remettre « À faire », ce qui **annule** l'exécution. Au démarrage, le serveur fait le **nettoyage** : toute exécution restée en cours passe en échec et sa carte prend le badge Échec `interrupted` (ou, si son annulation était demandée, est close `cancelled` ; une relecture fait passer sa carte « En revue », sans badge, avec « Relecture interrompue »), pour qu'aucune carte ne reste verrouillée pour toujours.
 - `done` est terminal. Toute autre demande reçoit un refus.
 
 ### Architecture : un cœur pur, des adaptateurs minces
@@ -612,7 +677,7 @@ Les volumes (`/work`, sessions, base du tableau, certificats) survivent aux dép
 
 ### Pour aller plus loin
 
-1. Le relecteur (étape 4), puis l'interface web (étape 5) avec le suivi en direct des agents.
+1. L'interface web (étape 5) avec le suivi en direct des agents.
 2. Une restauration testée régulièrement : une sauvegarde qu'on n'a jamais restaurée reste une hypothèse.
 3. Un conteneur **par exécution** (modèle éphémère) pour une isolation par le système, nécessaire au futur rôle Dev.
 4. Observabilité : variables OpenTelemetry (`CLAUDE_CODE_ENABLE_TELEMETRY=1`, etc.).

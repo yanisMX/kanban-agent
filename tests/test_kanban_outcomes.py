@@ -225,8 +225,29 @@ def test_delivered_moves_the_card_to_review_and_posts_the_comment_as_worker() ->
     close(board, "worker", run, outcome="delivered", comment="Rapport prêt, trois sources.")
 
     card = board.get_card("user", card_id)
-    assert (card.status, card.stage, card.failed) == ("in_review", None, False)
+    assert (card.status, card.stage, card.failed) == ("in_progress", "review", False)
     assert [(c.author, c.body) for c in card.comments] == [("worker", "Rapport prêt, trois sources.")]
+
+
+def test_a_delivery_after_a_retouch_keeps_the_retouch_count_and_enters_the_review_stage() -> None:
+    board = open_board(":memory:")
+    card_id, first = open_run(board, "work")
+    close(board, "worker", first, outcome="delivered", comment="Version 1")
+    judged = ok(lambda: loose(board).start_run("reviewer", card_id, "review"))
+    close(board, "reviewer", judged, outcome="needs_fixes", comment="1. Tableau illisible")
+    retouched = board.get_card("user", card_id)
+    assert (retouched.stage, retouched.retouch_count) == ("work", 1)
+    _, second = open_run(board, "work", card_id)
+
+    close(board, "worker", second, outcome="delivered", comment="Version 2")
+
+    card = board.get_card("user", card_id)
+    assert (card.status, card.stage, card.retouch_count, card.failed) == (
+        "in_progress",
+        "review",
+        1,
+        False,
+    )
 
 
 def test_the_comment_is_trimmed_like_any_comment() -> None:
@@ -243,7 +264,7 @@ def test_the_closure_unlocks_the_card_after_an_outcome() -> None:
     card_id, run = open_run(board, "work")
     close(board, "worker", run, outcome="delivered", comment="Fini")
 
-    assert board.move_card("user", card_id, "done").status == "done"
+    assert ok(lambda: board.move_card("user", card_id, "needs_info")).status == "needs_info"
 
 
 # --- Issues : refus sans rien écrire ---------------------------------------------------------
@@ -414,7 +435,8 @@ def test_a_comment_of_exactly_10000_characters_is_accepted() -> None:
 
     close(board, "worker", run, outcome="delivered", comment="x" * 10_000)
 
-    assert board.get_card("user", card_id).status == "in_review"
+    card = board.get_card("user", card_id)
+    assert (card.status, card.stage) == ("in_progress", "review")
 
 
 def test_an_unknown_outcome_is_refused() -> None:

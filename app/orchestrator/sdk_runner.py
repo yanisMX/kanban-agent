@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import logging
 from collections.abc import AsyncIterator, Callable
 from contextlib import aclosing
@@ -70,6 +71,29 @@ def build_options(request: AgentRequest) -> ClaudeAgentOptions:
     )
 
 
+def _prompt(request: AgentRequest) -> str | AsyncIterator[dict[str, Any]]:
+    """Chaîne sans image ; sinon flux d'un seul message : texte puis blocs `image` en base64."""
+    if not request.images:
+        return request.user_message
+    content: list[dict[str, Any]] = [{"type": "text", "text": request.user_message}]
+    for image in request.images:
+        data = base64.b64encode(image).decode("ascii")
+        content.append(
+            {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": data}}
+        )
+    message = {
+        "type": "user",
+        "message": {"role": "user", "content": content},
+        "parent_tool_use_id": None,
+        "session_id": "",
+    }
+
+    async def stream() -> AsyncIterator[dict[str, Any]]:
+        yield message
+
+    return stream()
+
+
 def _status_of(subtype: str | None) -> AgentStatus:
     if subtype == "error_max_turns":
         return "max_turns"
@@ -91,7 +115,7 @@ class SdkRunner:
         final: ResultMessage | None = None
         failure: AgentStatus | None = None
         try:
-            stream: Any = self._query(prompt=request.user_message, options=build_options(request))
+            stream: Any = self._query(prompt=_prompt(request), options=build_options(request))
             async with aclosing(stream):
                 async for message in stream:
                     if isinstance(message, RateLimitEvent):

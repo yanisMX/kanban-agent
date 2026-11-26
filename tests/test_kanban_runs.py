@@ -180,8 +180,9 @@ def test_recover_fails_every_running_run_and_marks_cards_interrupted(board: Boar
     first = new_card(board)
     second = new_card(board)
     untouched = new_card(board)
+    board.move_card("user", second, "in_progress")
     run_a = board.start_run("worker", first, "work")
-    run_b = board.start_run("worker", second, "review")
+    run_b = board.start_run("reviewer", second, "review")
     recovered = board.recover_interrupted_runs("user")
     assert {r.id for r in recovered} == {run_a.id, run_b.id}
     for run in recovered:
@@ -190,10 +191,13 @@ def test_recover_fails_every_running_run_and_marks_cards_interrupted(board: Boar
         assert run.duration_ms is not None
         assert run.duration_ms >= 0
         assert run.ended_at is not None
-    for card_id in (first, second):
-        card = board.get_card("user", card_id)
-        assert card.failed is True
-        assert card.failure_reason == "interrupted"
+    card = board.get_card("user", first)
+    assert card.failed is True
+    assert card.failure_reason == "interrupted"
+    # story 29 : une relecture interrompue est close en échec sans badge, la carte passe « En revue »
+    reviewed = board.get_card("user", second)
+    assert reviewed.failed is False
+    assert reviewed.status == "in_review"
     assert board.get_card("user", untouched).failed is False
     assert board.move_card("user", first, "in_progress").status == "in_progress"
 

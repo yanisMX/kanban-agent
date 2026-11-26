@@ -55,12 +55,16 @@ Le changement des champs éditables d'une carte (titre, description, paramètres
 _Avoid_ : édition du statut
 
 **Rejet** :
-Un renvoi d'une carte de « En revue » vers « En cours » ; chaque rejet compte comme une correction.
-_Avoid_ : refus (réservé aux demandes refusées par le tableau), retour
+Un renvoi d'une carte de « En revue » vers « En cours » par l'utilisateur ; chaque rejet compte comme une correction et ouvre un nouveau cycle de réalisation et de relecture.
+_Avoid_ : refus (réservé aux demandes refusées par le tableau), retour, renvoi du juge (le juge demande une retouche, il ne rejette pas)
+
+**Validation** :
+Le déplacement d'une carte de « En revue » vers « Terminé » ; seul l'utilisateur le fait, aucun agent ni l'orchestrateur.
+_Avoid_ : approbation du relecteur, verdict satisfaisant (le juge ne valide rien)
 
 **Correction** :
-Une reprise du travail après un rejet ; une carte en admet deux au plus avant l'Échec.
-_Avoid_ : révision, itération
+Une reprise du travail après un rejet de l'utilisateur ; une carte en admet deux au plus avant l'Échec.
+_Avoid_ : révision, itération, retouche (réservé à la reprise demandée par le juge)
 
 **Échec** :
 Un badge posé sur une carte, avec une raison, qui bloque toute exécution automatique jusqu'à l'acquittement ; ce n'est pas une colonne.
@@ -75,7 +79,7 @@ Le geste par lequel l'utilisateur replace une carte en Échec « À faire » ou 
 _Avoid_ : reset, relance
 
 **Phase** :
-Le moment où se trouve une carte « En cours » : le tri (la demande est jugée) ou la réalisation (le travail est fait) ; une carte hors « En cours » n'a pas de phase.
+Le moment où se trouve une carte « En cours » : le tri (la demande est jugée), la réalisation (le travail est fait) ou la relecture (le rendu du livrable est jugé) ; une carte hors « En cours » n'a pas de phase.
 _Avoid_ : étape (réservé aux étapes de construction du produit), stage (en français), sous-statut
 
 **Annulation** :
@@ -84,7 +88,7 @@ _Avoid_ : suppression, abandon, arrêt (trop vague)
 
 **Refus** :
 La réponse du tableau à une demande contraire à ses règles (valeur hors liste, déplacement interdit, carte verrouillée) ; rien n'est écrit.
-_Avoid_ : rejet (réservé au relecteur), erreur
+_Avoid_ : rejet (réservé au renvoi par l'utilisateur), erreur
 
 ## Exécutions et acteurs
 
@@ -97,11 +101,43 @@ L'exécution qui juge si une carte « En cours » est assez précise pour être 
 _Avoid_ : triage (en français courant), validation, qualification
 
 **Réalisation** :
-L'exécution qui produit le livrable d'une carte jugée prête.
+L'exécution qui produit le livrable d'une carte jugée prête ; une retouche est aussi une réalisation.
 _Avoid_ : travail (trop vague), exécution (désigne tout passage d'agent)
 
+**Relecture** :
+L'exécution du juge sur le livrable d'une réalisation réussie, avant que la carte arrive « En revue » ; elle rend un verdict et ne déplace jamais la carte elle-même.
+_Avoid_ : revue (réservé à la colonne « En revue »), validation, contrôle qualité
+
+**Juge** :
+L'agent de relecture, sous l'acteur `reviewer` : il regarde la présentation du livrable, pas son fond, et ne décide de rien ; c'est le tableau qui décide de la suite.
+_Avoid_ : relecteur (nom de la vision, où il validait la carte), valideur, orchestrateur
+
+**Verdict** :
+La réponse d'un juge : satisfaisant, ou à retoucher avec une à cinq critiques ; un verdict incohérent compte comme un échec du juge.
+_Avoid_ : note, score, approbation
+
+**Critique** :
+Un défaut de présentation relevé par le juge : où il se trouve, en quoi il consiste et quelle correction est attendue.
+_Avoid_ : commentaire (réservé au fil), remarque, rejet
+
+**Retouche** :
+Une réalisation relancée sur les critiques d'une relecture, dans le même cycle ; une carte en admet deux au plus par cycle, puis elle passe « En revue » avec les critiques restantes, sans Échec.
+_Avoid_ : correction (réservé à la reprise après un rejet), révision, itération
+
+**Cycle** :
+Le parcours d'une carte « En cours » entre son entrée par l'utilisateur et son arrivée « En revue » : réalisation, relectures et retouches ; chaque entrée « En cours » par l'utilisateur ouvre un cycle neuf, avec zéro retouche.
+_Avoid_ : tour (réservé aux tours d'un agent), boucle
+
+**Relecture impossible** :
+L'issue d'une relecture dont le juge échoue (plantage, sortie invalide, limite dépassée, redémarrage) : la carte passe « En revue » sans badge, avec la cause dans le fil.
+_Avoid_ : Échec (aucun badge n'est posé), rejet
+
+**Bloc de graphique** :
+Une description de graphique (barres, courbe ou camembert) par ses données, écrite par l'agent dans son rapport et dessinée par le serveur ; une description invalide s'affiche en erreur à sa place.
+_Avoid_ : image, figure fournie par l'agent
+
 **Livrable** :
-Le fichier rendu par une réalisation réussie, au format demandé par la carte, téléchargeable par l'utilisateur.
+Le fichier rendu par une réalisation réussie, au format demandé par la carte, téléchargeable par l'utilisateur ; le serveur le produit à partir du rapport de l'agent, sans modifier ce rapport, et seules les images qu'il a dessinées y entrent.
 _Avoid_ : résultat (réservé au résultat structuré d'un agent), sortie, fichier produit
 
 **Dossier de carte** :
@@ -113,7 +149,7 @@ La configuration fixe d'un agent (modèle, outils, limites de tours, de budget e
 _Avoid_ : réglages, configuration (trop vague)
 
 **Résultat structuré** :
-La réponse d'un agent dans une forme fixée à l'avance (verdict et questions pour le tri, résumé pour la réalisation), revalidée avant d'agir sur le tableau.
+La réponse d'un agent dans une forme fixée à l'avance (verdict et questions pour le tri, résumé pour la réalisation, verdict et critiques pour la relecture), revalidée avant d'agir sur le tableau.
 _Avoid_ : réponse libre, sortie
 
 **Plafond quotidien** :
@@ -133,11 +169,11 @@ L'état d'une carte qui a une exécution en cours : elle refuse tout déplacemen
 _Avoid_ : lock, carte bloquée
 
 **Nettoyage** :
-Le passage, au démarrage du serveur, de toute exécution restée en cours en échec, avec le badge Échec `interrupted` sur sa carte.
+Le passage, au démarrage du serveur, de toute exécution restée en cours en échec, avec le badge Échec `interrupted` sur sa carte ; une relecture interrompue ne pose pas de badge : sa carte passe « En revue » avec la mention « relecture interrompue ».
 _Avoid_ : purge, reprise
 
 **Acteur** :
-L'identité au nom de laquelle une action est faite sur le tableau : `user`, `triage`, `worker` ou `reviewer` ; elle vient de la connexion, jamais d'un argument.
+L'identité au nom de laquelle une action est faite sur le tableau : `user`, `triage`, `worker` ou `reviewer` (le juge) ; elle vient de la connexion, jamais d'un argument. Seul `user` fait la validation.
 _Avoid_ : auteur (réservé au commentaire), utilisateur (réservé à l'acteur `user`)
 
 **Jeton d'acteur** :
@@ -145,5 +181,5 @@ Le secret qu'un client présente pour être reconnu comme un acteur ; le jeton n
 _Avoid_ : mot de passe, clé, jeton de l'API (le secret distinct qui protège l'API agent)
 
 **Orchestrateur** :
-Le code côté serveur, déterministe, qui ouvre et clôture les exécutions et applique les déplacements consécutifs au travail d'un agent ; il agit sous l'identité de l'acteur concerné (`triage` pour le tri, `worker` pour la réalisation). Ce n'est pas un agent.
+Le code côté serveur, déterministe, qui ouvre et clôture les exécutions et applique les déplacements consécutifs au travail d'un agent ; il agit sous l'identité de l'acteur concerné (`triage` pour le tri, `worker` pour la réalisation, `reviewer` pour la relecture). Ce n'est pas un agent : il appelle le juge comme une fonction, et les règles du tableau décident de la suite.
 _Avoid_ : agent, worker

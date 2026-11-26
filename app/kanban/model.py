@@ -7,7 +7,7 @@ les règles (machine à états, verrou, Échec) vivent dans `board`.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal, TypeAlias
+from typing import Final, Literal, TypeAlias
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -28,11 +28,13 @@ RunStatus: TypeAlias = Literal[
     "cancelled",
     "rate_limited",
 ]
-Stage: TypeAlias = Literal["triage", "work"]
-RunOutcome: TypeAlias = Literal["ready", "needs_info", "delivered"]
+Stage: TypeAlias = Literal["triage", "work", "review"]
+RunOutcome: TypeAlias = Literal["ready", "needs_info", "delivered", "satisfied", "needs_fixes"]
 TaskType: TypeAlias = Literal["create_report", "benchmark", "market_study", "case_study"]
 Depth: TypeAlias = Literal["summary", "in_depth"]
 OutputFormat: TypeAlias = Literal["md", "pdf", "docx"]
+
+MAX_RETOUCHES: Final = 2  # retouches demandées par le juge dans un cycle « En cours »
 
 
 class ReportParams(BaseModel):
@@ -65,8 +67,9 @@ class CardDraft(BaseModel):
     """Carte prête à insérer : tous les champs de `Card` sauf `id`.
 
     Invariants : `failed` est vrai si et seulement si `failure_reason` n'est pas `None` ;
-    `stage` (la phase : tri ou réalisation) n'est pas `None` si et seulement si
-    `status == "in_progress"`. Horodatages UTC avec fuseau.
+    `stage` (la phase : tri, réalisation ou relecture) n'est pas `None` si et seulement si
+    `status == "in_progress"`. `retouch_count` compte les retouches du cycle « En cours », de 0 à
+    `MAX_RETOUCHES` ; `revision_count` compte les rejets de l'utilisateur. Horodatages UTC avec fuseau.
     """
 
     role: Role
@@ -82,6 +85,7 @@ class CardDraft(BaseModel):
     created_at: datetime
     updated_at: datetime
     stage: Stage | None = None
+    retouch_count: int = 0
 
 
 class Card(CardDraft):
