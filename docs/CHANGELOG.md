@@ -72,3 +72,11 @@
 - Graphiques : blocs ```` ```chart ```` (barres, courbes, camembert) décrits par l'agent, validés (`charts.py`) puis dessinés par matplotlib dans un processus séparé (`chart_draw.py`) ; seules les images de la liste exacte entrent dans le PDF ou le Word. Le format `md` produit un `livrable.md` dérivé (graphiques en tableaux) ; `rapport.md` n'est jamais modifié.
 - Schéma SQLite v3 (`retouch_count`, phase `review`) : migration automatique depuis v1 et v2. `matplotlib` épinglé ; contrats import-linter ajoutés.
 - 1 330 tests. Reste ouvert : critère 26 (rapport PDF chiffré de bout en bout en production, envoi réel des images au CLI) ; sauvegarder `/data/kanban.db` avant le déploiement (migration v3) ; retirer la contrainte `fonttools<4.69` quand une version complète paraîtra.
+
+## 2026-11-26 : durcissement 5 (après l'étape 4)
+
+- Commentaire du juge : les dix séparateurs de ligne de `str.splitlines` deviennent une espace (plus de fausse critique ni de faux en-tête).
+- `expand_charts` ne construit que 10 notes et construit lui-même la ligne d'omission (pluriel accordé) ; il refuse un `nonce` hors de `[0-9a-f]{32}`.
+- `render_pages` coupe à `max_pages` en Python, par numéro, et ignore un nom de fichier inattendu.
+- `requirements.txt` porte `fonttools<4.69`, comme `pyproject.toml`.
+- Tests : rapport hostile par le rendu des pages, redémarrage prouvé par `create_app`, tests de durée indépendants de la charge. 1 359 tests.
