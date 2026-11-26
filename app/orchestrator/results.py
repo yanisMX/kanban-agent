@@ -72,6 +72,11 @@ def _clip(line: str, room: int) -> str:
     return line if len(line) <= room else line[: room - 1] + "…"
 
 
+def _flat(text: str) -> str:
+    """Remplace chaque retour à la ligne par une espace : le juge ne forge ni ligne ni en-tête."""
+    return text.replace("\r", " ").replace("\n", " ")
+
+
 def review_comment(result: ReviewResult, *, retouch_count: int) -> str:
     """Commentaire signé `reviewer` : critiques numérotées, ou « Relecture satisfaisante »."""
     if result.verdict == "satisfied":
@@ -85,7 +90,10 @@ def review_comment(result: ReviewResult, *, retouch_count: int) -> str:
         )
     room = (_COMMENT_LIMIT - len(head) - len(result.critiques)) // max(len(result.critiques), 1)
     lines = [
-        _clip(f"{n}. [{c.location}] {c.problem} — Correction attendue : {c.fix}", room)
+        _clip(
+            f"{n}. [{_flat(c.location)}] {_flat(c.problem)} — Correction attendue : {_flat(c.fix)}",
+            room,
+        )
         for n, c in enumerate(result.critiques, start=1)
     ]
     return "\n".join([head, *lines])

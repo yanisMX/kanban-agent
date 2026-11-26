@@ -9,7 +9,7 @@ import stat
 from pathlib import Path
 
 from app.kanban.model import OutputFormat
-from app.orchestrator.charts import expand_charts
+from app.orchestrator.charts import MAX_CHARTS, expand_charts
 from app.orchestrator.conversion import Converter, PageRenderer, convert_report, render_pages
 from app.orchestrator.ports import DeliveryError, ReviewMaterial
 
@@ -119,6 +119,9 @@ class LocalCardFiles:
         folder = self.workdir(card_id)
         text = self._read_report(folder / "rapport.md")
         notes = expand_charts(text, target="table", nonce=secrets.token_hex(16)).notes
+        if len(notes) > MAX_CHARTS:
+            omitted = len(notes) - MAX_CHARTS
+            notes = (*notes[:MAX_CHARTS], f"… {omitted} autres blocs de graphique omis")
         if len(text) > _MAX_REVIEW_CHARS:
             text = text[:_MAX_REVIEW_CHARS] + "\n[… rapport tronqué]"
         pages: tuple[bytes, ...] = ()
