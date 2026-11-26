@@ -1,6 +1,6 @@
 # 03: notes de graphiques bornées à la construction, ligne d'omission accordée, `nonce` vérifié
 
-Status: in-progress
+Status: done
 Blocked by: None
 Spec stories: 2, 7, 10
 Security boundary: yes
