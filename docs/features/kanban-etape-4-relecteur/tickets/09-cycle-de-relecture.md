@@ -1,6 +1,6 @@
 # 09: Orchestrateur : le cycle de relecture
 
-Status: in-progress
+Status: done
 Blocked by: 03, 06, 07, 08
 Spec stories: 1, 6, 14, 15, 16, 17, 18, 19, 20, 23, 26, 33, 34
 Security boundary: yes
