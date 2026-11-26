@@ -513,6 +513,8 @@ class Board:
                     update: dict[str, Any] = {"updated_at": now}
                     if outcome == "ready":
                         update["stage"] = "work"
+                    elif outcome == "delivered":
+                        update["stage"] = "review"
                     elif outcome == "needs_fixes" and card.retouch_count < MAX_RETOUCHES:
                         update.update(stage="work", retouch_count=card.retouch_count + 1)
                     else:
