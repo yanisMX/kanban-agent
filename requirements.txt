@@ -3,3 +3,5 @@ uvicorn[standard]
 mcp>=2.3,<3
 pydantic>=2
 matplotlib==3.11.2
+# Même borne que [tool.uv].constraint-dependencies de pyproject.toml (pip ignore [tool.uv]).
+fonttools<4.69

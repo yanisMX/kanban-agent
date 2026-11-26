@@ -106,6 +106,7 @@ class ChartExpansion:
     notes: tuple[str, ...]
 
 
+_NONCE = re.compile(r"[0-9a-f]{32}")
 _OPEN = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 _TYPE_WORDS = {"bar": "barres", "line": "courbe", "pie": "camembert"}
 _REASONS = {
@@ -180,6 +181,8 @@ def _parse(content: str, number: int) -> tuple[ChartSpec | None, str]:
 
 def expand_charts(markdown: str, *, target: Literal["image", "table"], nonce: str) -> ChartExpansion:
     """Remplace chaque bloc `chart` par une image, un tableau ou un message d'erreur."""
+    if not _NONCE.fullmatch(nonce):
+        raise ValueError("nonce invalide")
     lines = markdown.split("\n")
     out: list[str] = []
     images: list[ChartImage] = []
@@ -209,11 +212,13 @@ def expand_charts(markdown: str, *, target: Literal["image", "table"], nonce: st
         replacement: str
         if spec is None:
             replacement = f"> **Graphique {number} non dessiné** : {reason}."
-            notes.append(f"{where} : {reason}")
+            if number <= MAX_CHARTS:
+                notes.append(f"{where} : {reason}")
         else:
             series_count = len(spec.series)
             plural = "s" if series_count > 1 else ""
-            notes.append(f"{where} : {_TYPE_WORDS[spec.type]}, {series_count} série{plural}")
+            if number <= MAX_CHARTS:
+                notes.append(f"{where} : {_TYPE_WORDS[spec.type]}, {series_count} série{plural}")
             if target == "image":
                 name = f".graphiques-{nonce}/{number}.png"
                 images.append(ChartImage(name=name, spec=spec))
@@ -224,4 +229,11 @@ def expand_charts(markdown: str, *, target: Literal["image", "table"], nonce: st
         index = block_end
     if number == 0:
         return ChartExpansion(markdown=markdown, images=(), notes=())
+    if number > MAX_CHARTS:
+        omitted = number - MAX_CHARTS
+        notes.append(
+            "… 1 autre bloc de graphique omis"
+            if omitted == 1
+            else f"… {omitted} autres blocs de graphique omis"
+        )
     return ChartExpansion(markdown="\n".join(out), images=tuple(images), notes=tuple(notes))

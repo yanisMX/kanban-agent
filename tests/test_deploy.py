@@ -379,3 +379,22 @@ def test_no_test_sets_agent_token_in_the_process_environment() -> None:
     root = Path(__file__).resolve().parent
     offenders = [p.name for p in sorted(root.glob("*.py")) if needle in p.read_text()]
     assert offenders == []
+
+
+def _uv_constraints() -> list[str]:
+    import tomllib
+
+    data = tomllib.loads(_read("pyproject.toml"))
+    return list(data["tool"]["uv"]["constraint-dependencies"])
+
+
+def _normalize(requirement: str) -> str:
+    return re.sub(r"\s+", "", requirement).lower()
+
+
+def test_requirements_repeat_every_uv_constraint_of_pyproject() -> None:
+    constraints = _uv_constraints()
+    assert constraints, "pyproject.toml ne déclare aucune contrainte uv"
+    lines = {_normalize(line) for line in _code_lines(_read("requirements.txt"))}
+    missing = [c for c in constraints if _normalize(c) not in lines]
+    assert not missing, f"requirements.txt n'a pas ces contraintes de pyproject.toml : {missing}"

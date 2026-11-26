@@ -8,6 +8,7 @@ import re
 import shutil
 import socket
 import stat
+import time
 import zipfile
 from collections.abc import Iterator
 from pathlib import Path
@@ -279,24 +280,40 @@ def test_a_tiny_timeout_raises_conversion_error(card_dir: Path, fmt: Fmt) -> Non
     assert not (card_dir / f"rapport.{fmt}").exists()
 
 
+@pytest.mark.factory_green_ok(reason="test de durée réécrit : le code tue déjà le processus")
 def test_a_conversion_over_its_time_is_killed(
     tmp_path: Path, card_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    pidfile = tmp_path / "pid"
+    """Le PID vient de l'objet `Process` : il ne dépend pas de la vitesse d'un script sous charge."""
+    started: list[asyncio.subprocess.Process] = []
+    real_exec = asyncio.create_subprocess_exec
+
+    async def spy(*argv: str, **kwargs: object) -> asyncio.subprocess.Process:
+        process = await real_exec(*argv, **kwargs)  # type: ignore[arg-type]
+        started.append(process)
+        return process
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", spy)
     bindir = tmp_path / "slow"
     bindir.mkdir()
     script = bindir / "pandoc"
-    script.write_text(f'#!/bin/sh\necho $$ > "{pidfile}"\nexec sleep 30\n')
+    script.write_text("#!/bin/sh\nexec sleep 30\n")
     script.chmod(script.stat().st_mode | stat.S_IXUSR)
     monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ['PATH']}")
     (card_dir / "rapport.md").write_text(HEALTHY)
-    convert_refused(card_dir, "docx", timeout=0.5)
-    pid = int(pidfile.read_text())
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return
-    raise AssertionError("le processus de conversion tourne encore après le délai")
+    begun = time.monotonic()
+    convert_refused(card_dir, "docx", timeout=2.0)
+    assert time.monotonic() - begun < 15, "le processus n'a pas été tué au délai"
+    assert started, "aucun processus lancé"
+    for process in started:
+        assert process.returncode is not None, (
+            "le processus de conversion n'est pas terminé après le délai"
+        )
+        try:
+            os.kill(process.pid, 0)
+        except ProcessLookupError:
+            continue
+        raise AssertionError("le processus de conversion tourne encore après le délai")
 
 
 def test_a_failing_tool_raises_conversion_error_without_absolute_path(

@@ -8,8 +8,12 @@ from __future__ import annotations
 
 import asyncio
 import os
+import shutil
+import socket
 import stat
 import struct
+import time
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -301,20 +305,181 @@ def test_a_tiny_timeout_is_refused_as_a_delivery_error(tmp_path: Path) -> None:
     refused(files, "pdf")
 
 
+@pytest.mark.factory_green_ok(reason="test de durée réécrit : le code tue déjà le processus")
 def test_a_rendering_over_its_time_is_killed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    pidfile = tmp_path / "pid"
+    """Le PID vient de l'objet `Process` : il ne dépend pas de la vitesse d'un script sous charge."""
+    started: list[asyncio.subprocess.Process] = []
+    real_exec = asyncio.create_subprocess_exec
+
+    async def spy(*argv: str, **kwargs: Any) -> asyncio.subprocess.Process:
+        process = await real_exec(*argv, **kwargs)
+        started.append(process)
+        return process
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", spy)
     bindir = tmp_path / "slow"
     bindir.mkdir()
     script = bindir / "pandoc"
-    script.write_text(f'#!/bin/sh\necho $$ > "{pidfile}"\nexec sleep 30\n')
+    script.write_text("#!/bin/sh\nexec sleep 30\n")
     script.chmod(script.stat().st_mode | stat.S_IXUSR)
     monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ['PATH']}")
-    files = LocalCardFiles(tmp_path / "cards", convert_timeout=0.5)
+    files = LocalCardFiles(tmp_path / "cards", convert_timeout=2.0)
     (files.workdir(1) / "rapport.md").write_text(SHORT, encoding="utf-8")
+    begun = time.monotonic()
     refused(files, "pdf")
-    pid = int(pidfile.read_text())
+    assert time.monotonic() - begun < 15, "le processus n'a pas été tué au délai"
+    assert started, "aucun processus lancé"
+    for process in started:
+        assert process.returncode is not None, "le processus de rendu n'est pas terminé après le délai"
+        try:
+            os.kill(process.pid, 0)
+        except ProcessLookupError:
+            continue
+        raise AssertionError("le processus de rendu tourne encore après le délai")
+
+
+# --- durcissement 5, ticket 01 : pages bornées en Python, noms inattendus ignorés ---
+
+TWELVE_PAGES = "".join(f'printf "p{n}" > "$(page {n})"\n' for n in range(1, 13))
+EXPECTED_TEN = [f"p{n}".encode() for n in range(1, 11)]
+
+
+def test_twelve_pages_written_by_typst_give_the_first_ten_in_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_typst(tmp_path, monkeypatch, TWELVE_PAGES)  # ce faux typst ignore --pages
+    _, folder = card(tmp_path, SHORT)
+    pages = asyncio.run(render_pages(folder, timeout=60.0, max_pages=10))
+    assert pages == EXPECTED_TEN
+
+
+def test_twelve_pages_written_by_typst_give_the_first_ten_to_the_judge(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_typst(tmp_path, monkeypatch, TWELVE_PAGES)
+    files, _ = card(tmp_path, SHORT)
+    assert list(material(files, "pdf").pages) == EXPECTED_TEN
+
+
+@pytest.mark.factory_green_ok(reason="le tri par numéro existe déjà ; le test garde l'ordre numérique")
+def test_pages_are_ordered_by_number_not_by_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_typst(
+        tmp_path,
+        monkeypatch,
+        'printf "dix" > "$(page 10)"\nprintf "deux" > "$(page 02)"\n'
+        'printf "neuf" > "$(page 9)"\nprintf "un" > "$(page 1)"',
+    )
+    _, folder = card(tmp_path, SHORT)
+    pages = asyncio.run(render_pages(folder, timeout=60.0, max_pages=10))
+    assert pages == [b"un", b"deux", b"neuf", b"dix"]
+
+
+def test_files_with_unexpected_names_are_ignored_without_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_typst(
+        tmp_path,
+        monkeypatch,
+        'printf "bonne" > "$(page 1)"\nprintf "x" > "$(page x)"\n'
+        'printf "ar" > "$(dirname "$(page 1)")/autre.png"\n'
+        'printf "arabe" > "$(page ٣)"',
+    )
+    _, folder = card(tmp_path, SHORT)
     try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
+        pages = asyncio.run(render_pages(folder, timeout=60.0, max_pages=10))
+    except ValueError as error:
+        raise AssertionError("un nom de page inattendu a levé ValueError") from error
+    assert pages == [b"bonne"]
+
+
+def test_a_heavy_page_among_the_first_ten_does_not_let_page_eleven_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    heavy = 'head -c 4000000 /dev/zero > "$(page 3)"\n'
+    body = "".join(f'printf "p{n}" > "$(page {n})"\n' for n in range(1, 13) if n != 3) + heavy
+    fake_typst(tmp_path, monkeypatch, body)
+    _, folder = card(tmp_path, SHORT)
+    pages = asyncio.run(render_pages(folder, timeout=60.0, max_pages=10))
+    assert pages == [b"p1", b"p2"] + [f"p{n}".encode() for n in range(4, 11)]
+
+
+# --- rapport hostile sur le chemin du rendu des pages ---
+
+
+@pytest.fixture
+def listener() -> Iterator[socket.socket]:
+    server = socket.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen(5)
+    server.setblocking(False)
+    yield server
+    server.close()
+
+
+def _tiny_png() -> bytes:
+    import zlib
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        body = kind + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
+
+    rows = b"".join(b"\x00" + b"\xff\x00\x00" * 2 for _ in range(2))
+    header = struct.pack(">IIBBBBB", 2, 2, 8, 2, 0, 0, 0)
+    return (
+        PNG_SIGNATURE
+        + chunk(b"IHDR", header)
+        + chunk(b"IDAT", zlib.compress(rows))
+        + chunk(b"IEND", b"")
+    )
+
+
+@pytest.mark.factory_green_ok(reason="la chaîne pandoc → Typst est partagée avec convert_report")
+def test_a_hostile_report_gives_pages_without_planted_images_or_connections(
+    tmp_path: Path, listener: socket.socket, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    files, folder = card(tmp_path)
+    png = _tiny_png()
+    zeros = "0" * 32
+    (folder / "chart.png").write_bytes(png)
+    (folder / f".graphiques-{zeros}").mkdir()
+    (folder / f".graphiques-{zeros}" / "1.png").write_bytes(png)
+    secret = tmp_path / "secret.txt"
+    secret.write_text("SECRET")
+    port = listener.getsockname()[1]
+    report = (
+        f'# Rapport piégé\n\nTEXTE-VISIBLE-OK\n\n```{{=typst}}\n#read("{secret}")\n```\n\n'
+        f"![alt-un](chart.png)\n\n![alt-deux](.graphiques-{zeros}/1.png)\n\n"
+        "![alt-trois](data:image/png;base64,iVBORw0KGgo=)\n\n"
+        f"![alt-quatre](http://127.0.0.1:{port}/x.png)\n\n"
+        f"```chart\n{CHART}\n```\n"
+    )
+    (folder / "rapport.md").write_text(report, encoding="utf-8")
+    capture = tmp_path / "captured.typ"
+    real = shutil.which("typst")
+    assert real is not None
+    bindir = tmp_path / "wrappers"
+    bindir.mkdir()
+    script = bindir / "typst"
+    script.write_text(
+        '#!/bin/sh\nfor a in "$@"; do case "$a" in *.typ) cp "$a" "'
+        + str(capture)
+        + '";; esac; done\nexec "'
+        + real
+        + '" "$@"\n'
+    )
+    script.chmod(script.stat().st_mode | stat.S_IXUSR)
+    monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ['PATH']}")
+    pages = material(files, "pdf").pages
+    assert len(pages) >= 1
+    source = capture.read_text()
+    assert "TEXTE-VISIBLE-OK" in source
+    assert source.count("image(") == 1
+    assert "chart.png" not in source and zeros not in source
+    assert "#read" not in source and "data:" not in source
+    try:
+        listener.accept()
+    except BlockingIOError:
         return
-    raise AssertionError("le processus de rendu tourne encore après le délai")
+    raise AssertionError("le rendu a ouvert une connexion locale")
