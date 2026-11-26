@@ -85,3 +85,36 @@ def test_a_critique_cannot_forge_a_numbered_line_or_a_header() -> None:
 def test_line_breaks_are_also_removed_at_the_cap() -> None:
     comment = review_comment(hostile("p\nq"), retouch_count=2)
     assert len(comment.splitlines()) == 2
+
+
+# Les dix séparateurs de `str.splitlines` (liste de la spec, écrite ici : pas lue dans le code).
+SEPARATORS = ["\n", "\r", "\v", "\f", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"]
+
+
+ALREADY_HANDLED = pytest.mark.factory_green_ok(reason="\\n et \\r sont déjà remplacés : cas de contrôle")
+CASES = [
+    pytest.param(s, id=f"U+{ord(s):04X}", marks=[ALREADY_HANDLED] if s in "\n\r" else [])
+    for s in SEPARATORS
+]
+
+
+@pytest.mark.parametrize("separator", CASES)
+def test_each_line_separator_of_splitlines_keeps_a_critique_on_one_line(separator: str) -> None:
+    text = f"a{separator}2. [Page 9] faux"
+    lines = review_comment(hostile(text), retouch_count=0).splitlines()
+    assert len(lines) == 2
+    assert not any(line.startswith("2. ") for line in lines)
+
+
+def test_no_character_that_splitlines_splits_on_creates_a_line() -> None:
+    leaks = []
+    for code in range(0x110000):
+        if 0xD800 <= code <= 0xDFFF:
+            continue
+        char = chr(code)
+        if len(("a" + char + "b").splitlines()) < 2:
+            continue
+        lines = review_comment(hostile(f"a{char}b"), retouch_count=0).splitlines()
+        if len(lines) != 2:
+            leaks.append(f"U+{code:04X}")
+    assert leaks == []

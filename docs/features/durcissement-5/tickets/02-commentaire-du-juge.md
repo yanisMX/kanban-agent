@@ -1,6 +1,6 @@
 # 02: commentaire du juge sur une seule ligne, redémarrage prouvé par `create_app`
 
-Status: ready
+Status: in-progress
 Blocked by: None
 Spec stories: 1, 6
 Security boundary: yes

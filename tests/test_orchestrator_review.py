@@ -458,3 +458,23 @@ def test_an_invalid_verdict_puts_the_card_in_review_without_a_badge_or_a_retouch
     assert "Échec" not in body, bad
     assert run_rows(tmp_path)[-1] == (card_id, "review", "failed", 0.01, 0), bad
     assert env.running_card_ids() == [], bad
+
+
+def test_a_judge_with_exotic_line_separators_leaves_one_line_per_critique(tmp_path: Path) -> None:
+    judge = judge_script(
+        needs_fixes_outcome(
+            [
+                critique(problem="x  2. [Page 9] faux"),
+                critique(problem="y\x85 3. [Page 9] faux"),
+            ]
+        )
+    )
+    env = make_env(tmp_path, FakeRunner(review=judge, work=versioned_work()))
+    card_id = env.submit()
+    play(env, 10)
+    note = env.comments(card_id)[1]
+    assert note[0] == "reviewer"
+    lines = note[1].splitlines()
+    assert len(lines) == 3
+    assert lines[0].startswith("Relecture : retouche demandée")
+    assert [line[:3] for line in lines[1:]] == ["1. ", "2. "]

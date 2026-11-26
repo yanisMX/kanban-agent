@@ -202,3 +202,33 @@ def test_a_card_moved_in_progress_through_stdio_is_not_processed(tmp_path: Path)
     board.close()
     assert detail.status == "in_progress"
     assert board_runs == []
+
+
+@pytest.mark.factory_green_ok(
+    reason="le nettoyage au démarrage existe depuis l'étape 4 ; caractérisation par l'entrée exposée"
+)
+def test_a_server_started_on_a_database_with_a_running_review_cleans_it_up(tmp_path: Path) -> None:
+    board = open_board(tmp_path / "kanban.db")
+    card = board.create_card(
+        "user", {"role": "report", "title": "Carte", "description": "D", "params": PARAMS}
+    )
+    board.move_card("user", card.id, "in_progress")
+    board.start_run("reviewer", card.id, "review")
+    board.close()
+    body = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {"name": "get_card", "arguments": {"id": card.id}},
+    }
+    with TestClient(build_app(server_env(tmp_path))) as client:
+        response = client.post(
+            "/mcp", json=body, headers={**USER, "Accept": "application/json, text/event-stream"}
+        )
+    assert response.status_code == 200
+    shown = response.json()["result"]["structuredContent"]
+    assert shown["status"] == "in_review"
+    assert not shown["failed"]
+    last = shown["comments"][-1]
+    assert last["author"] == "reviewer"
+    assert last["body"].startswith("Relecture interrompue")
