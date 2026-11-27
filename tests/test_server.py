@@ -33,7 +33,13 @@ PARAMS = {
 
 
 def server_env(tmp_path: Path) -> dict[str, str]:
-    return {**TOKENS, "KANBAN_DB": str(tmp_path / "kanban.db"), "DOMAIN": PUBLIC_HOST}
+    return {
+        **TOKENS,
+        "KANBAN_DB": str(tmp_path / "kanban.db"),
+        "DOMAIN": PUBLIC_HOST,
+        "ADMIN_EMAIL": "admin@example.org",
+        "FIREBASE_PROJECT_ID": "kanban-test",
+    }
 
 
 def rpc(
@@ -169,3 +175,43 @@ def test_importing_the_root_has_no_side_effect_and_reads_no_variable() -> None:
         env={"PYTHONPATH": str(ROOT)},
     )
     assert result.returncode == 0, result.stderr
+
+
+# --- Configuration des comptes (ticket 00 des comptes, critère 34) -----------------------------
+
+
+@pytest.mark.parametrize("missing", ["ADMIN_EMAIL", "FIREBASE_PROJECT_ID"])
+@pytest.mark.parametrize("blank", [False, True])
+def test_the_server_refuses_to_start_without_admin_email_or_firebase_project_id(
+    tmp_path: Path, missing: str, blank: bool
+) -> None:
+    env = {
+        **server_env(tmp_path),
+        "ADMIN_EMAIL": "sentinelle-admin@example.org",
+        "FIREBASE_PROJECT_ID": "projet-sentinelle",
+    }
+    if blank:
+        env[missing] = ""
+    else:
+        del env[missing]
+    try:
+        create_app(env)
+    except Exception as exc:  # noqa: BLE001
+        message = str(exc)
+    else:
+        raise AssertionError(f"le serveur a démarré sans {missing}")
+    assert missing in message
+    for value in ("sentinelle-admin@example.org", "projet-sentinelle", TOKENS["KANBAN_TOKEN_USER"]):
+        assert value not in message
+
+
+@pytest.mark.factory_green_ok(reason="caractérisation : ANTHROPIC_API_KEY est déjà facultative")
+def test_the_server_starts_without_an_anthropic_api_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    env = server_env(tmp_path)
+    assert "ANTHROPIC_API_KEY" not in env
+
+    with TestClient(create_app(env)) as client:
+        assert client.get("/health").json() == {"ok": True}

@@ -42,6 +42,8 @@ def server_env(tmp_path: Path, **changes: str) -> dict[str, str]:
         "KANBAN_DB": str(tmp_path / "kanban.db"),
         "DOMAIN": PUBLIC_HOST,
         "WORK_ROOT": str(tmp_path / "work"),
+        "ADMIN_EMAIL": "admin@example.org",
+        "FIREBASE_PROJECT_ID": "kanban-test",
         **changes,
     }
 
@@ -153,7 +155,7 @@ def test_a_database_from_a_future_schema_refuses_startup(tmp_path: Path) -> None
     import sqlite3
 
     connection = sqlite3.connect(tmp_path / "kanban.db")
-    connection.execute("PRAGMA user_version = 4")
+    connection.execute("PRAGMA user_version = 5")
     connection.close()
     try:
         create_app(server_env(tmp_path))

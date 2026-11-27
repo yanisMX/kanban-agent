@@ -24,7 +24,13 @@ WAIT_SECONDS = 3.0
 
 
 def make_app(tmp_path: Path) -> Any:
-    env = {**TOKENS, "KANBAN_DB": str(tmp_path / "kanban.db"), "DOMAIN": PUBLIC_HOST}
+    env = {
+        **TOKENS,
+        "KANBAN_DB": str(tmp_path / "kanban.db"),
+        "DOMAIN": PUBLIC_HOST,
+        "ADMIN_EMAIL": "admin@example.org",
+        "FIREBASE_PROJECT_ID": "kanban-test",
+    }
     return create_app(env)
 
 

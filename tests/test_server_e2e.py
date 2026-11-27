@@ -69,6 +69,8 @@ def test_user_comment_is_signed_user_through_a_real_server(tmp_path: Path) -> No
         "KANBAN_TOKEN_REVIEWER": "r" * 16 + "-reviewer-token-" + "4" * 16,
         "KANBAN_DB": str(db),
         "DOMAIN": PUBLIC_HOST,
+        "ADMIN_EMAIL": "admin@example.org",
+        "FIREBASE_PROJECT_ID": "kanban-test",
     }
     port = free_port()
     server = uvicorn.Server(

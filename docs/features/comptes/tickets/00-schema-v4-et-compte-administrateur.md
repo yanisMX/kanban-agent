@@ -1,6 +1,6 @@
 # 00: Schéma v4 et compte administrateur
 
-Status: ready
+Status: in-progress
 Blocked by: None
 Spec stories: 26, 33, 62, 63, 64
 Security boundary: yes

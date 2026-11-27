@@ -15,6 +15,7 @@ from typing import Any, Protocol, get_args
 
 from pydantic import ValidationError
 
+from app.kanban.accounts import Accounts
 from app.kanban.errors import (
     ActorNotAllowed,
     CardFailed,
@@ -196,6 +197,11 @@ class Board:
     def __init__(self, store: Store, clock: Callable[[], datetime] | None = None) -> None:
         self._store = store
         self._clock: Callable[[], datetime] = clock or (lambda: datetime.now(UTC))
+
+    @property
+    def accounts(self) -> Accounts:
+        """Les règles de comptes, sur le même magasin et la même horloge."""
+        raise NotImplementedError
 
     def create_card(self, actor: str, data: Mapping[str, Any]) -> Card:
         """Valide `data` contre `NewCard` ; carte en `todo`, sans Échec, `revision_count = 0`."""
