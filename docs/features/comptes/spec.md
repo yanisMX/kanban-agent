@@ -152,7 +152,7 @@ Aujourd'hui, le Kanban n'a qu'un utilisateur : moi, reconnu par un seul jeton (`
 33. Les outils MCP restent exactement les six de l'étape 4 : aucune suppression. (61)
 34. Le serveur refuse de démarrer, avec un message sans valeur secrète, si `ADMIN_EMAIL` ou `FIREBASE_PROJECT_ID` manque. Il démarre sans `ANTHROPIC_API_KEY`. (63, 64)
 35. `docs/architecture.md`, `GLOSSARY.md`, `README.md` et `.env.example` décrivent les comptes, les sessions, les sources de facturation, les plafonds et les nouvelles variables. (65)
-36. **Production** : après sauvegarde de la base et déploiement par le pipeline, `/health` répond 200, `/api/me` sans cookie répond 401, et Claude Code sur le Mac relit les cartes 1 et 2 par le MCP `kanban`. (33, 34, 62)
+36. **Production** : après sauvegarde de la base et déploiement par le pipeline, `/health` répond 200, `/api/me` sans cookie répond 401, et Claude Code sur le Mac relit les cartes 1 et 2 par le MCP `kanban`. Une vérification en lecture seule montre qu'aucun `.credentials.json` n'existe dans `/home/app/.claude` du conteneur (ajouté le 2026-11-27). **Premier test réel** (demandé par l'élève le 2026-11-27) : une carte de l'administrateur, créée par le MCP, va jusqu'à « En revue » avec l'abonnement, **avant** que `ANTHROPIC_API_KEY` soit posée en production ; la console Anthropic ne montre aucune dépense de clé API pour cette carte. (18, 19, 33, 34, 36, 38, 62)
 
 ## Implementation Decisions
 
@@ -237,7 +237,7 @@ L'adaptateur web est fin : il traduit HTTP et cœur, sans règle métier. Il n'i
 ### Orchestrateur et facturation
 
 - `AgentRequest` gagne la **source de facturation** : `subscription` pour une carte d'un compte `admin`, `api_key` pour une carte d'un compte `member`. L'orchestrateur la choisit d'après le rôle du propriétaire.
-- `SdkRunner` pose explicitement les deux variables à chaque exécution : la valeur de la source choisie, et une chaîne vide pour l'autre. C'est nécessaire car `ANTHROPIC_API_KEY` est prioritaire dans le CLI et le processus du serveur connaît les deux valeurs.
+- `SdkRunner` pose explicitement les deux variables à chaque exécution : la valeur de la source choisie, et une chaîne vide pour l'autre. Il vide aussi `ANTHROPIC_AUTH_TOKEN` (ajouté le 2026-11-27). C'est nécessaire car `ANTHROPIC_API_KEY` est prioritaire dans le CLI et le processus du serveur connaît les deux valeurs.
 - Une carte ne part pas, sans Échec et avec un seul commentaire automatique, si : son propriétaire est désactivé (aucun commentaire dans ce cas), son plafond personnel serait dépassé, la clé API manque pour un `member`, ou le plafond de la clé API serait dépassé. Elle repart dès que la cause disparaît. Elle ne bloque pas les cartes suivantes.
 - La pause de limite d'usage devient **une pause par source** : `subscription` et `api_key` ont chacune leur heure de reprise.
 - `DAILY_BUDGET_USD` reste un **plafond absolu, toutes sources confondues**. Son défaut passe de 3 à 8 $ (3 $ pour moi plus 5 $ de clé API). Les plafonds réglables vivent en base.
@@ -294,6 +294,7 @@ L'adaptateur web est fin : il traduit HTTP et cœur, sans règle métier. Il n'i
   4. ✅ confirmé le 2026-11-27 : la pause de limite d'usage devient une pause par source. Les deux sources sont deux comptes distincts chez Anthropic, et le quota de l'abonnement est partagé avec Claude Code sur le Mac : une pause globale bloquerait les proches sans raison ;
   5. ✅ confirmé le 2026-11-27 : le cookie s'appelle `__Host-session`. Le navigateur refuse un cookie à ce préfixe sans `Secure`, sans `Path=/` ou avec un `Domain` : un sous-domaine ne peut ni le lire ni l'écraser (fixation de session). Le développement local du front (`localhost` ou HTTPS) se règle dans `interface` ;
   6. ✅ confirmé le 2026-11-27 : une connexion refusée répond le même `access_denied` (« Accès sur invitation »), que l'invitation manque ou que le compte soit désactivé. Le serveur ne révèle pas l'état d'un compte, et il n'y a qu'un chemin à tester.
+- **Avant d'inviter un proche** (ajouté le 2026-11-27, validé par l'élève) : poser le pare-feu de sortie du conteneur, un ticket `tooling` séparé. Avec des comptes, un proche peut pousser `WebFetch` vers une adresse privée par un nom DNS public (SSRF). Le README le dit.
 - **Production** : sans le front, aucune connexion par navigateur n'est possible après cette fonctionnalité. La vraie connexion Firebase sera vérifiée en production par `interface`. Ici, le critère 36 vérifie la migration et que le MCP n'a rien perdu.
 - **Menaces à porter dans l'architecture** : jeton Firebase rejoué ou forgé, fixation et vol de session, CSRF, confusion d'adresse (adresse non vérifiée, changement d'adresse), contournement de l'isolation par une route oubliée, mauvaise source de facturation, administrateur qui s'enferme dehors, suppression pendant une exécution, dépense hors plafond par un proche.
 - Ordre de fusion : `comptes`, puis `interface`, sur la même branche de l'étape 5 ou sur deux branches ; `comptes` part de `main` = `2b54694`, qui contient l'étape 4.
