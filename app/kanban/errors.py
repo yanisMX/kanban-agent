@@ -59,3 +59,8 @@ class ActorNotAllowed(KanbanError):
 class SchemaVersionError(KanbanError):
     """Base d'une version de schéma plus récente que le code ; le serveur refuse de démarrer et le
     message donne les deux versions."""
+
+
+class AccountConflict(KanbanError):
+    """Conflit de comptes (ticket 00 : l'adresse de l'administrateur est celle d'un autre compte) ;
+    le message ne cite jamais l'adresse."""

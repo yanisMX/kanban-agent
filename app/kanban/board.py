@@ -30,6 +30,7 @@ from app.kanban.errors import (
 )
 from app.kanban.model import (
     MAX_RETOUCHES,
+    Account,
     Actor,
     Card,
     CardDetail,
@@ -146,6 +147,8 @@ class Transaction(Protocol):
 
     def insert_card(self, draft: CardDraft) -> Card: ...
 
+    def admin_account(self) -> Account: ...
+
     def save_card(self, card: Card) -> None: ...
 
     def comments_of(self, card_id: int) -> list[Comment]: ...
@@ -197,11 +200,12 @@ class Board:
     def __init__(self, store: Store, clock: Callable[[], datetime] | None = None) -> None:
         self._store = store
         self._clock: Callable[[], datetime] = clock or (lambda: datetime.now(UTC))
+        self._accounts = Accounts(store, self._clock)
 
     @property
     def accounts(self) -> Accounts:
         """Les règles de comptes, sur le même magasin et la même horloge."""
-        raise NotImplementedError
+        return self._accounts
 
     def create_card(self, actor: str, data: Mapping[str, Any]) -> Card:
         """Valide `data` contre `NewCard` ; carte en `todo`, sans Échec, `revision_count = 0`."""
@@ -211,21 +215,22 @@ class Board:
         except ValidationError as error:
             raise InvalidInput(_describe(error)) from None
         now = self._clock()
-        draft = CardDraft(
-            role=new.role,
-            title=new.title,
-            description=new.description,
-            status="todo",
-            failed=False,
-            failure_reason=None,
-            revision_count=0,
-            workflow_override=new.workflow_override,
-            max_budget_usd=new.max_budget_usd,
-            params=new.params,
-            created_at=now,
-            updated_at=now,
-        )
         with self._store.transaction(write=True) as tx:
+            draft = CardDraft(
+                role=new.role,
+                title=new.title,
+                description=new.description,
+                status="todo",
+                failed=False,
+                failure_reason=None,
+                revision_count=0,
+                workflow_override=new.workflow_override,
+                max_budget_usd=new.max_budget_usd,
+                params=new.params,
+                created_at=now,
+                updated_at=now,
+                owner_id=tx.admin_account().id,  # provisoire : le propriétaire arrive au ticket 05
+            )
             return tx.insert_card(draft)
 
     def list_cards(

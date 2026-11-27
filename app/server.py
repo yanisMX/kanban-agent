@@ -22,6 +22,12 @@ from app.orchestrator.prompts import load_prompts
 from app.orchestrator.reconciler import Orchestrator
 from app.orchestrator.sdk_runner import SdkRunner
 
+
+class ConfigError(Exception):
+    """Configuration obligatoire manquante ; le message nomme la variable, jamais une valeur."""
+
+
+_REQUIRED = ("ADMIN_EMAIL", "FIREBASE_PROJECT_ID")
 _ALL_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]
 
 
@@ -42,6 +48,9 @@ def create_app(
 ) -> Starlette:
     """Application composée ; env None = os.environ, runner None = SDK (production)."""
     values = os.environ if env is None else env
+    for name in _REQUIRED:
+        if not (values.get(name) or "").strip():
+            raise ConfigError(f"{name} est obligatoire.")
     tokens = load_tokens(values)
     limits = load_limits(values)
     prompts = load_prompts()

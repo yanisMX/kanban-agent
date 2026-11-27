@@ -86,6 +86,26 @@ class CardDraft(BaseModel):
     updated_at: datetime
     stage: Stage | None = None
     retouch_count: int = 0
+    owner_id: int = 0  # compte propriétaire ; posé par le tableau (ticket 00 : l'administrateur)
+    deleted_at: datetime | None = None  # suppression logique (ticket 07)
+
+
+AccountRole = Literal["admin", "member"]
+AccountStatus = Literal["active", "disabled"]
+
+
+class Account(BaseModel):
+    """Compte : une personne admise sur le service. `uid` reste `None` jusqu'à la première
+    connexion de l'administrateur ; `email` est normalisée."""
+
+    id: int
+    uid: str | None
+    email: str
+    role: AccountRole
+    status: AccountStatus
+    daily_budget_usd: float
+    created_at: datetime
+    last_login_at: datetime | None
 
 
 class Card(CardDraft):

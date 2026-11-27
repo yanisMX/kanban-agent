@@ -859,3 +859,12 @@ Modèle de menaces de la fonctionnalité (skill security-threat-model). Il compl
 ## Changements d'architecture
 
 Écarts entre ce plan et le code, notés par le développeur à chaque ticket.
+
+**Ticket 00.**
+- `app/kanban/model.py` : `Account`, `AccountRole`, `AccountStatus` ajoutés ; `CardDraft.owner_id` (défaut `0`, car des tests construisent encore `Card` sans propriétaire ; le tableau le pose) et `CardDraft.deleted_at`.
+- `app/kanban/errors.py` : `AccountConflict` (adresse d'`ADMIN_EMAIL` prise par un autre compte ; message sans l'adresse).
+- `app/kanban/accounts.py` : `normalize_email` (message fixe, sans la valeur reçue) et `Accounts.admin()` ; `Store` importé sous `TYPE_CHECKING` (évite le cycle avec `board`).
+- `app/kanban/board.py` : port `Transaction.admin_account()` ; `Board.accounts` ; `create_card` rattache la carte à l'administrateur (provisoire jusqu'au ticket 05).
+- `app/kanban/sqlite_store.py` : schéma v4, migrations v1/v2/v3 → v4 en une transaction, `open_board(..., admin_email=)` (adresse normalisée avant tout accès à la base ; adoption de `ADMIN_EMAIL` tant que l'administrateur n'a pas d'`uid`).
+- `app/kanban/http_app.py` : passe `ADMIN_EMAIL` (facultatif) à `open_board`.
+- `app/server.py` : `ConfigError` ; refus de démarrer sans `ADMIN_EMAIL` ou `FIREBASE_PROJECT_ID` (le message nomme la variable). `FIREBASE_PROJECT_ID` n'est pas encore utilisé (ticket 02).

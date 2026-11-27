@@ -13,9 +13,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from app.kanban.accounts import normalize_email
 from app.kanban.board import Board, Transaction
-from app.kanban.errors import CardLocked, SchemaVersionError
+from app.kanban.errors import AccountConflict, CardLocked, SchemaVersionError
 from app.kanban.model import (
+    Account,
     Actor,
     Card,
     CardDraft,
@@ -27,7 +29,7 @@ from app.kanban.model import (
     Status,
 )
 
-_CARDS_COLUMNS = """
+_CARDS_FIELDS = """
   id                INTEGER PRIMARY KEY,
   role              TEXT NOT NULL CHECK (role IN ('report')),
   title             TEXT NOT NULL,
@@ -45,10 +47,19 @@ _CARDS_COLUMNS = """
   created_at        TEXT NOT NULL,
   updated_at        TEXT NOT NULL,
   stage             TEXT CHECK (stage IN ('triage','work','review')),
-  retouch_count     INTEGER NOT NULL DEFAULT 0 CHECK (retouch_count >= 0),
+  retouch_count     INTEGER NOT NULL DEFAULT 0 CHECK (retouch_count >= 0)"""
+_CARDS_CHECKS = """,
   CHECK ((failed = 1) = (failure_reason IS NOT NULL)),
   CHECK ((status = 'in_progress') = (stage IS NOT NULL))
 """
+_CARDS_COLUMNS = _CARDS_FIELDS + _CARDS_CHECKS  # schéma v3 (cibles des migrations v1 et v2)
+_CARDS_COLUMNS_V4 = (
+    _CARDS_FIELDS
+    + """,
+  owner_id          INTEGER NOT NULL REFERENCES users(id),
+  deleted_at        TEXT"""
+    + _CARDS_CHECKS
+)
 _RUNS_COLUMNS = """
   id               INTEGER PRIMARY KEY,
   card_id          INTEGER NOT NULL REFERENCES cards(id),
@@ -79,11 +90,48 @@ CREATE UNIQUE INDEX one_running_run_per_card ON runs(card_id) WHERE status = 'ru
 CREATE INDEX runs_by_started_at ON runs(started_at);
 """
 _INDEXES = "CREATE INDEX comments_by_card ON comments(card_id, id);\n" + _RUN_INDEXES
-_SCHEMA_VERSION = 3
+_SCHEMA_VERSION = 4
+_FALLBACK_ADMIN_EMAIL = "admin@kanban.invalid"
+_ADMIN_BUDGET_USD = 3.0
+_API_KEY_BUDGET_USD = 5.0
+
+_ACCOUNT_TABLES = """
+CREATE TABLE users (
+  id               INTEGER PRIMARY KEY,
+  uid              TEXT UNIQUE CHECK (uid IS NULL OR length(uid) BETWEEN 1 AND 128),
+  email            TEXT NOT NULL UNIQUE,
+  role             TEXT NOT NULL CHECK (role IN ('admin','member')),
+  status           TEXT NOT NULL CHECK (status IN ('active','disabled')),
+  daily_budget_usd REAL NOT NULL CHECK (daily_budget_usd >= 0),
+  created_at       TEXT NOT NULL,
+  last_login_at    TEXT
+);
+CREATE UNIQUE INDEX one_admin ON users(role) WHERE role = 'admin';
+CREATE TABLE invitations (
+  id          INTEGER PRIMARY KEY,
+  email       TEXT NOT NULL UNIQUE,
+  invited_by  INTEGER NOT NULL REFERENCES users(id),
+  created_at  TEXT NOT NULL,
+  consumed_at TEXT
+);
+CREATE TABLE sessions (
+  token_sha256 TEXT PRIMARY KEY CHECK (length(token_sha256) = 64),
+  user_id      INTEGER NOT NULL REFERENCES users(id),
+  created_at   TEXT NOT NULL,
+  last_seen_at TEXT NOT NULL
+);
+CREATE INDEX sessions_by_user ON sessions(user_id);
+CREATE TABLE settings (
+  id                       INTEGER PRIMARY KEY CHECK (id = 1),
+  api_key_daily_budget_usd REAL NOT NULL CHECK (api_key_daily_budget_usd >= 0)
+);
+"""
+_CARDS_BY_OWNER = "CREATE INDEX cards_by_owner ON cards(owner_id, id);\n"
 
 _SCHEMA = (
-    f"CREATE TABLE cards ({_CARDS_COLUMNS});\n{_COMMENTS_TABLE}"
-    f"CREATE TABLE runs ({_RUNS_COLUMNS});\n{_INDEXES}"
+    _ACCOUNT_TABLES
+    + f"CREATE TABLE cards ({_CARDS_COLUMNS_V4});\n{_CARDS_BY_OWNER}{_COMMENTS_TABLE}"
+    + f"CREATE TABLE runs ({_RUNS_COLUMNS});\n{_INDEXES}"
 )
 
 _V1_CARD_FIELDS = (
@@ -91,6 +139,7 @@ _V1_CARD_FIELDS = (
     "workflow_override, max_budget_usd, params, created_at, updated_at"
 )
 _V2_CARD_FIELDS = _V1_CARD_FIELDS + ", stage"
+_V3_CARD_FIELDS = _V2_CARD_FIELDS + ", retouch_count"
 _V1_RUN_FIELDS = "id, card_id, kind, status, cost_usd, duration_ms, session_id, started_at, ended_at"
 
 _MIGRATE_V1 = f"""
@@ -131,6 +180,21 @@ def _card(row: sqlite3.Row) -> Card:
         updated_at=_parse_datetime(row["updated_at"]),
         stage=row["stage"],
         retouch_count=row["retouch_count"],
+        owner_id=row["owner_id"],
+        deleted_at=_parse_datetime(row["deleted_at"]) if row["deleted_at"] else None,
+    )
+
+
+def _account(row: sqlite3.Row) -> Account:
+    return Account(
+        id=row["id"],
+        uid=row["uid"],
+        email=row["email"],
+        role=row["role"],
+        status=row["status"],
+        daily_budget_usd=row["daily_budget_usd"],
+        created_at=_parse_datetime(row["created_at"]),
+        last_login_at=_parse_datetime(row["last_login_at"]) if row["last_login_at"] else None,
     )
 
 
@@ -189,6 +253,12 @@ class _SqliteTransaction:
         row = self._conn.execute("SELECT * FROM cards WHERE id = ?", (card_id,)).fetchone()
         return _card(row) if row else None
 
+    def admin_account(self) -> Account:
+        row = self._conn.execute("SELECT * FROM users WHERE role = 'admin'").fetchone()
+        if row is None:  # impossible : la migration et la création de la base le posent
+            raise SchemaVersionError("Base sans compte administrateur.")
+        return _account(row)
+
     def find_cards(self, status: Status | None, role: Role | None) -> list[Card]:
         rows = self._conn.execute(
             "SELECT * FROM cards WHERE (?1 IS NULL OR status = ?1) AND (?2 IS NULL OR role = ?2) "
@@ -201,7 +271,8 @@ class _SqliteTransaction:
         cursor = self._conn.execute(
             "INSERT INTO cards (role, title, description, status, failed, failure_reason, "
             "revision_count, workflow_override, max_budget_usd, params, created_at, updated_at, "
-            "stage, retouch_count) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "stage, retouch_count, owner_id, deleted_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 draft.role,
                 draft.title,
@@ -217,6 +288,8 @@ class _SqliteTransaction:
                 _iso(draft.updated_at),
                 draft.stage,
                 draft.retouch_count,
+                draft.owner_id,
+                _iso(draft.deleted_at),
             ),
         )
         return Card(id=cursor.lastrowid or 0, **draft.model_dump())
@@ -358,7 +431,28 @@ class _SqliteStore:
             self._conn.close()
 
 
-def _migrate(conn: sqlite3.Connection, version: int) -> None:
+_MIGRATE_V3_CARDS = f"""
+CREATE TABLE cards_v4 ({_CARDS_COLUMNS_V4});
+INSERT INTO cards_v4 ({_V3_CARD_FIELDS}, owner_id, deleted_at)
+  SELECT {_V3_CARD_FIELDS}, (SELECT id FROM users WHERE role = 'admin'), NULL FROM cards;
+DROP TABLE cards;
+ALTER TABLE cards_v4 RENAME TO cards;
+{_CARDS_BY_OWNER}
+"""
+_INSERT_ADMIN = (
+    "INSERT INTO users (uid, email, role, status, daily_budget_usd, created_at) "
+    "VALUES (NULL, ?, 'admin', 'active', ?, ?)"
+)
+_INSERT_SETTINGS = "INSERT INTO settings (id, api_key_daily_budget_usd) VALUES (1, ?)"
+
+
+def _seed_accounts(conn: sqlite3.Connection, admin_email: str, now: datetime) -> None:
+    """Crée l'administrateur et les réglages ; adresse et date passent en paramètres SQL."""
+    conn.execute(_INSERT_ADMIN, (admin_email, _ADMIN_BUDGET_USD, _iso(now)))
+    conn.execute(_INSERT_SETTINGS, (_API_KEY_BUDGET_USD,))
+
+
+def _migrate(conn: sqlite3.Connection, version: int, admin_email: str, now: datetime) -> None:
     """Met la base au schéma courant, en une transaction ; une base plus récente est refusée."""
     if version > _SCHEMA_VERSION:
         raise SchemaVersionError(
@@ -382,12 +476,17 @@ def _migrate(conn: sqlite3.Connection, version: int) -> None:
             if current == _SCHEMA_VERSION:
                 conn.execute("ROLLBACK")
                 return
-            if current in (1, 2):
-                _run_statements(conn, _MIGRATE_V1 if current == 1 else _MIGRATE_V2)
+            if current == 0:
+                _run_statements(conn, _SCHEMA)
+                _seed_accounts(conn, admin_email, now)
+            else:
+                if current in (1, 2):
+                    _run_statements(conn, _MIGRATE_V1 if current == 1 else _MIGRATE_V2)
+                _run_statements(conn, _ACCOUNT_TABLES)
+                _seed_accounts(conn, admin_email, now)
+                _run_statements(conn, _MIGRATE_V3_CARDS)
                 if conn.execute("PRAGMA foreign_key_check").fetchall():
                     raise sqlite3.IntegrityError("foreign_key_check non vide après migration")
-            else:
-                _run_statements(conn, _SCHEMA)
             conn.execute(f"PRAGMA user_version = {_SCHEMA_VERSION}")
         except BaseException:
             if conn.in_transaction:
@@ -396,6 +495,22 @@ def _migrate(conn: sqlite3.Connection, version: int) -> None:
         conn.execute("COMMIT")
     finally:
         conn.execute("PRAGMA foreign_keys = ON")
+
+
+def _adopt_admin_email(conn: sqlite3.Connection, admin_email: str) -> None:
+    """Tant que l'administrateur n'est pas lié à un `uid`, `ADMIN_EMAIL` remplace son adresse."""
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        admin = conn.execute("SELECT id, uid, email FROM users WHERE role = 'admin'").fetchone()
+        if admin is not None and admin["uid"] is None and admin["email"] != admin_email:
+            taken = conn.execute("SELECT 1 FROM users WHERE email = ?", (admin_email,)).fetchone()
+            if taken:
+                raise AccountConflict("ADMIN_EMAIL est l'adresse d'un autre compte.")
+            conn.execute("UPDATE users SET email = ? WHERE id = ?", (admin_email, admin["id"]))
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+    conn.execute("COMMIT")
 
 
 def _run_statements(conn: sqlite3.Connection, script: str) -> None:
@@ -408,12 +523,23 @@ def _run_statements(conn: sqlite3.Connection, script: str) -> None:
             statement = ""
 
 
-def open_board(database: str | Path, *, clock: Callable[[], datetime] | None = None) -> Board:
-    """Ouvre (et crée au besoin) la base, la met au schéma v3, puis renvoie le tableau.
+def open_board(
+    database: str | Path,
+    *,
+    clock: Callable[[], datetime] | None = None,
+    admin_email: str | None = None,
+) -> Board:
+    """Ouvre (et crée au besoin) la base, la met au schéma v4, puis renvoie le tableau.
+
+    `admin_email` (normalisée avant tout accès à la base) est l'adresse du compte administrateur ;
+    absente : `admin@kanban.invalid`. Tant que l'administrateur n'a pas d'`uid`, elle remplace son
+    adresse à chaque ouverture ; l'adresse d'un autre compte est refusée (`AccountConflict`).
 
     `":memory:"` donne une base en mémoire ; un fichier passe en mode WAL et son dossier
     parent est créé s'il manque. Une base plus récente que le code lève `SchemaVersionError`.
     """
+    email = normalize_email(admin_email if admin_email is not None else _FALLBACK_ADMIN_EMAIL)
+    now = (clock or (lambda: datetime.now(UTC)))()
     target: Any = database
     if str(database) != ":memory:":
         path = Path(database)
@@ -426,7 +552,9 @@ def open_board(database: str | Path, *, clock: Callable[[], datetime] | None = N
         if str(database) != ":memory:" and version <= _SCHEMA_VERSION:
             conn.execute("PRAGMA journal_mode = WAL")
         conn.execute("PRAGMA foreign_keys = ON")
-        _migrate(conn, version)
+        _migrate(conn, version, email, now)
+        if admin_email is not None:
+            _adopt_admin_email(conn, email)
     except BaseException:
         conn.close()
         raise
