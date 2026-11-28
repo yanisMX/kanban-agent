@@ -259,6 +259,64 @@ class _SqliteTransaction:
             raise SchemaVersionError("Base sans compte administrateur.")
         return _account(row)
 
+    def account_by_uid(self, uid: str) -> Account | None:
+        row = self._conn.execute("SELECT * FROM users WHERE uid = ?", (uid,)).fetchone()
+        return _account(row) if row else None
+
+    def account_by_email(self, email: str) -> Account | None:
+        row = self._conn.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
+        return _account(row) if row else None
+
+    def save_account(self, account: Account) -> None:
+        self._conn.execute(
+            "UPDATE users SET uid = ?, status = ?, daily_budget_usd = ?, last_login_at = ? WHERE id = ?",
+            (
+                account.uid,
+                account.status,
+                account.daily_budget_usd,
+                _iso(account.last_login_at),
+                account.id,
+            ),
+        )
+
+    def insert_session(self, digest: str, account_id: int, at: datetime) -> None:
+        self._conn.execute(
+            "INSERT INTO sessions (token_sha256, user_id, created_at, last_seen_at) VALUES (?, ?, ?, ?)",
+            (digest, account_id, _iso(at), _iso(at)),
+        )
+
+    def get_session(self, digest: str) -> tuple[Account, datetime, datetime] | None:
+        row = self._conn.execute(
+            "SELECT u.*, s.created_at AS s_created, s.last_seen_at AS s_seen "
+            "FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_sha256 = ?",
+            (digest,),
+        ).fetchone()
+        if row is None:
+            return None
+        return _account(row), _parse_datetime(row["s_created"]), _parse_datetime(row["s_seen"])
+
+    def touch_session(self, digest: str, at: datetime) -> None:
+        self._conn.execute(
+            "UPDATE sessions SET last_seen_at = ? WHERE token_sha256 = ?", (_iso(at), digest)
+        )
+
+    def delete_session(self, digest: str) -> None:
+        self._conn.execute("DELETE FROM sessions WHERE token_sha256 = ?", (digest,))
+
+    def delete_expired_sessions(self, idle_before: datetime, created_before: datetime) -> int:
+        rows = self._conn.execute(
+            "SELECT token_sha256, created_at, last_seen_at FROM sessions"
+        ).fetchall()
+        expired = [
+            r["token_sha256"]
+            for r in rows
+            if _parse_datetime(r["last_seen_at"]) < idle_before
+            or _parse_datetime(r["created_at"]) < created_before
+        ]
+        for digest in expired:
+            self._conn.execute("DELETE FROM sessions WHERE token_sha256 = ?", (digest,))
+        return len(expired)
+
     def find_cards(self, status: Status | None, role: Role | None) -> list[Card]:
         rows = self._conn.execute(
             "SELECT * FROM cards WHERE (?1 IS NULL OR status = ?1) AND (?2 IS NULL OR role = ?2) "

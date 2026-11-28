@@ -880,3 +880,12 @@ Modèle de menaces de la fonctionnalité (skill security-threat-model). Il compl
 - `app/identity/ports.py` : `IdentityVerifier` (Protocol), `IdentityError`, `IdentityUnavailable`.
 - `app/identity/firebase.py` : `KeysResponse` (dataclass), `FirebaseVerifier`, `fetch_google_keys` (non testé : aucun point d'injection HTTP). `fetch_keys` vaut `None` par défaut et prend alors `fetch_google_keys`. `load_firebase_project_id` n'est pas encore écrit (ticket 03 ou serveur).
 
+
+**Ticket 03.**
+- `app/kanban/errors.py` : `IdentityRefused` (401) et `AccessDenied` (403, message fixe « Accès sur invitation. »). `AdminOnly`, `AccountNotFound` et `InvitationNotFound` viennent au ticket 04.
+- `app/kanban/accounts.py` : `sign_in` (adresse vérifiée, `uid` connu fait foi, liaison de l'administrateur par son adresse), `session_account`, `sign_out`, `purge_expired_sessions`. La branche « invitation consommée » de `sign_in` n'existe pas encore (ticket 04) : un inconnu reçoit `AccessDenied`.
+- `app/kanban/board.py`, `sqlite_store.py` : port `Transaction` étendu (`account_by_uid`, `account_by_email`, `save_account`, `insert_session`, `get_session`, `touch_session`, `delete_session`, `delete_expired_sessions`).
+- `app/kanban/http_app.py` : purge des sessions expirées au démarrage.
+- `app/identity/firebase.py` : `load_firebase_project_id`.
+- `app/web/session.py` : `SessionGuard`, `account_of`, `secret_of`, `session_cookie`, `cleared_cookie`, `send_error`. `app/web/api.py` : `create_api(board, verifier)` (sans `files`, `domain` ni `pause_of`, qui viennent avec les tickets 06 et 11) ; routes `POST`/`DELETE /api/session`, `GET /api/me`.
+- `app/server.py` : paramètre `verifier` ; `FIREBASE_PROJECT_ID` validé ; route `/api/{rest:path}` gardée par `SessionGuard` (chemin complet conservé, pas de `Mount`).

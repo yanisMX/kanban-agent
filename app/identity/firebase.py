@@ -6,7 +6,7 @@ import asyncio
 import json
 import logging
 import re
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -90,6 +90,17 @@ def _parse_keys(body: bytes) -> dict[str, rsa.RSAPublicKey]:
 
 def _is_int(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
+
+
+_PROJECT_ID = re.compile(r"[a-z0-9-]{4,30}")
+
+
+def load_firebase_project_id(env: Mapping[str, str]) -> str:
+    """Identifiant du projet Firebase ; `ValueError` (sans la valeur) s'il est absent ou invalide."""
+    value = (env.get("FIREBASE_PROJECT_ID") or "").strip()
+    if not _PROJECT_ID.fullmatch(value):
+        raise ValueError("FIREBASE_PROJECT_ID invalide.")
+    return value
 
 
 class FirebaseVerifier:

@@ -71,6 +71,7 @@ def create_kanban_app(env: Mapping[str, str], clock: Callable[[], datetime] | No
     async def lifespan(_app: Starlette) -> AsyncIterator[None]:
         try:
             board.recover_interrupted_runs("user")
+            board.accounts.purge_expired_sessions()
             async with server.session_manager.run():
                 yield
         finally:

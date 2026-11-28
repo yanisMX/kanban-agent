@@ -64,3 +64,12 @@ class SchemaVersionError(KanbanError):
 class AccountConflict(KanbanError):
     """Conflit de comptes (ticket 00 : l'adresse de l'administrateur est celle d'un autre compte) ;
     le message ne cite jamais l'adresse."""
+
+
+class IdentityRefused(KanbanError):
+    """Identité refusée par le cœur : adresse non vérifiée par le fournisseur d'identité (401)."""
+
+
+class AccessDenied(KanbanError):
+    """Connexion refusée : sans invitation, compte désactivé ou adresse liée à un autre `uid`.
+    Message fixe, identique dans tous les cas (le serveur ne révèle pas l'état d'un compte)."""
