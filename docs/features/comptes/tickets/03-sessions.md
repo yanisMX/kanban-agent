@@ -1,6 +1,6 @@
 # 03: Sessions
 
-Status: ready
+Status: in-progress
 Blocked by: 00, 02
 Spec stories: 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 26, 54
 Security boundary: yes
