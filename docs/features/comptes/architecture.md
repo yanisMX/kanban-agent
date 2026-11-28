@@ -889,3 +889,10 @@ Modèle de menaces de la fonctionnalité (skill security-threat-model). Il compl
 - `app/identity/firebase.py` : `load_firebase_project_id`.
 - `app/web/session.py` : `SessionGuard`, `account_of`, `secret_of`, `session_cookie`, `cleared_cookie`, `send_error`. `app/web/api.py` : `create_api(board, verifier)` (sans `files`, `domain` ni `pause_of`, qui viennent avec les tickets 06 et 11) ; routes `POST`/`DELETE /api/session`, `GET /api/me`.
 - `app/server.py` : paramètre `verifier` ; `FIREBASE_PROJECT_ID` validé ; route `/api/{rest:path}` gardée par `SessionGuard` (chemin complet conservé, pas de `Mount`).
+
+**Ticket 04.**
+- `app/kanban/model.py` : `AccountView`, `Invitation`, `BudgetSettings` ajoutés (prévus au plan).
+- `app/kanban/errors.py` : `AdminOnly`, `AccountNotFound`, `InvitationNotFound` ; `AccountConflict` couvre aussi invitation en double, invitation consommée et désactivation de soi.
+- `app/kanban/accounts.py` : branche « invitation » de `sign_in` (compte `member` à 1 $, invitation consommée), `list_accounts`, `update_account`, `list_invitations`, `invite`, `revoke_invitation`, `settings`, `update_settings`. Plafond : nombre de 0 à 1 000, booléen refusé.
+- `app/kanban/board.py`, `sqlite_store.py` : port `Transaction` étendu (`get_account`, `insert_account`, `list_accounts`, `spent_by_owner`, `*_invitation`, `delete_sessions_of`, `get_settings`, `save_settings`).
+- `app/web/api.py` : routes `/api/admin/*` ; `AdminOnly` → 403 `admin_only`, comptes et invitations inconnus → 404.

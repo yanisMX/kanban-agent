@@ -7,12 +7,27 @@ Interface complète : section « Interfaces » de docs/features/comptes/architec
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Callable
-from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Final
+import math
+from collections.abc import Callable, Mapping
+from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING, Any, Final
 
-from app.kanban.errors import AccessDenied, IdentityRefused, InvalidInput
-from app.kanban.model import Account, VerifiedIdentity
+from app.kanban.errors import (
+    AccessDenied,
+    AccountConflict,
+    AccountNotFound,
+    AdminOnly,
+    IdentityRefused,
+    InvalidInput,
+    InvitationNotFound,
+)
+from app.kanban.model import (
+    Account,
+    AccountView,
+    BudgetSettings,
+    Invitation,
+    VerifiedIdentity,
+)
 
 if TYPE_CHECKING:
     from app.kanban.board import Store
@@ -21,6 +36,8 @@ SESSION_IDLE: Final = timedelta(days=7)
 SESSION_MAX: Final = timedelta(days=30)
 LAST_SEEN_STEP: Final = timedelta(hours=1)
 ACCESS_DENIED_MESSAGE: Final = "Accès sur invitation."
+DEFAULT_MEMBER_BUDGET_USD: Final = 1.0
+MAX_BUDGET_USD: Final = 1_000.0
 _MAX_SECRET = 100
 
 _FORBIDDEN_CHARS = frozenset('<>,;:"()[]\\')
@@ -71,9 +88,16 @@ class Accounts:
             account = tx.account_by_uid(identity.uid)
             if account is None:
                 account = tx.account_by_email(email)
-                if account is None or account.uid is not None:
+                if account is None:
+                    invitation = tx.invitation_by_email(email)
+                    if invitation is None or invitation.consumed_at is not None:
+                        raise AccessDenied(ACCESS_DENIED_MESSAGE)
+                    account = tx.insert_account(email, identity.uid, DEFAULT_MEMBER_BUDGET_USD, now)
+                    tx.consume_invitation(invitation.id, now)
+                elif account.uid is not None:
                     raise AccessDenied(ACCESS_DENIED_MESSAGE)
-                account = account.model_copy(update={"uid": identity.uid})
+                else:
+                    account = account.model_copy(update={"uid": identity.uid})
             if account.status != "active":
                 raise AccessDenied(ACCESS_DENIED_MESSAGE)
             account = account.model_copy(update={"last_login_at": now})
@@ -108,6 +132,83 @@ class Accounts:
         with self._store.transaction(write=True) as tx:
             tx.delete_session(_digest(session_secret))
 
+    def list_accounts(self, caller: int) -> list[AccountView]:
+        with self._store.transaction(write=False) as tx:
+            _require_admin(tx, caller)
+            spent = tx.spent_by_owner(_midnight(self._clock()))
+            return [
+                AccountView(**a.model_dump(), spent_today_usd=spent.get(a.id, 0.0))
+                for a in tx.list_accounts()
+            ]
+
+    def update_account(self, caller: int, account_id: int, changes: Mapping[str, Any]) -> AccountView:
+        """Change le statut ou le plafond ; désactiver supprime les sessions dans la même transaction."""
+        with self._store.transaction(write=True) as tx:
+            _require_admin(tx, caller)
+            if not changes:
+                raise InvalidInput("Aucune modification demandée.")
+            if set(changes) - {"status", "daily_budget_usd"}:
+                raise InvalidInput("Champ non modifiable.")
+            if "status" in changes and changes["status"] not in ("active", "disabled"):
+                raise InvalidInput("Statut invalide : active ou disabled.")
+            if "daily_budget_usd" in changes:
+                _check_budget(changes["daily_budget_usd"])
+            account = tx.get_account(account_id)
+            if account is None:
+                raise AccountNotFound("Compte inconnu.")
+            if changes.get("status") == "disabled" and account.id == caller:
+                raise AccountConflict("Un administrateur ne peut pas désactiver son propre compte.")
+            update = dict(changes)
+            if "daily_budget_usd" in update:
+                update["daily_budget_usd"] = float(update["daily_budget_usd"])
+            updated = account.model_copy(update=update)
+            tx.save_account(updated)
+            if updated.status == "disabled":
+                tx.delete_sessions_of(account.id)
+            spent = tx.spent_by_owner(_midnight(self._clock()))
+            return AccountView(**updated.model_dump(), spent_today_usd=spent.get(account.id, 0.0))
+
+    def list_invitations(self, caller: int) -> list[Invitation]:
+        with self._store.transaction(write=False) as tx:
+            _require_admin(tx, caller)
+            return tx.list_invitations()
+
+    def invite(self, caller: int, email: object) -> Invitation:
+        address = normalize_email(email)
+        with self._store.transaction(write=True) as tx:
+            _require_admin(tx, caller)
+            if tx.invitation_by_email(address) is not None or tx.account_by_email(address) is not None:
+                raise AccountConflict("Cette adresse est déjà invitée ou liée à un compte.")
+            return tx.insert_invitation(address, caller, self._clock())
+
+    def revoke_invitation(self, caller: int, invitation_id: int) -> None:
+        with self._store.transaction(write=True) as tx:
+            _require_admin(tx, caller)
+            invitation = tx.get_invitation(invitation_id)
+            if invitation is None:
+                raise InvitationNotFound("Invitation inconnue.")
+            if invitation.consumed_at is not None:
+                raise AccountConflict("Cette invitation est déjà utilisée.")
+            tx.delete_invitation(invitation.id)
+
+    def settings(self, caller: int) -> BudgetSettings:
+        with self._store.transaction(write=False) as tx:
+            _require_admin(tx, caller)
+            return tx.get_settings()
+
+    def update_settings(self, caller: int, changes: Mapping[str, Any]) -> BudgetSettings:
+        with self._store.transaction(write=True) as tx:
+            _require_admin(tx, caller)
+            if not changes:
+                raise InvalidInput("Aucune modification demandée.")
+            if set(changes) - {"api_key_daily_budget_usd"}:
+                raise InvalidInput("Champ non modifiable.")
+            value = changes["api_key_daily_budget_usd"]
+            _check_budget(value)
+            settings = BudgetSettings(api_key_daily_budget_usd=float(value))
+            tx.save_settings(settings)
+            return settings
+
     def purge_expired_sessions(self) -> int:
         """Supprime les sessions expirées ; rend leur nombre."""
         now = self._clock()
@@ -117,3 +218,20 @@ class Accounts:
 
 def _digest(session_secret: str) -> str:
     return hashlib.sha256(session_secret.encode()).hexdigest()
+
+
+def _require_admin(tx: Any, caller: int) -> None:
+    account = tx.get_account(caller)
+    if account is None or account.role != "admin" or account.status != "active":
+        raise AdminOnly("Réservé à l'administrateur.")
+
+
+def _check_budget(value: object) -> None:
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise InvalidInput("Le plafond doit être un nombre.")
+    if not math.isfinite(value) or not 0 <= value <= MAX_BUDGET_USD:
+        raise InvalidInput("Le plafond doit être fini, de 0 à 1 000 $.")
+
+
+def _midnight(now: datetime) -> datetime:
+    return now.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)

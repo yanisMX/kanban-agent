@@ -108,6 +108,28 @@ class Account(BaseModel):
     last_login_at: datetime | None
 
 
+class AccountView(Account):
+    """Compte avec sa dépense du jour UTC (vue de l'administration)."""
+
+    spent_today_usd: float
+
+
+class Invitation(BaseModel):
+    """Adresse admise par l'administrateur ; `consumed_at` vide tant qu'elle n'est pas utilisée."""
+
+    id: int
+    email: str
+    invited_by: int
+    created_at: datetime
+    consumed_at: datetime | None
+
+
+class BudgetSettings(BaseModel):
+    """Réglages d'administration : plafond quotidien de la clé API."""
+
+    api_key_daily_budget_usd: float
+
+
 class Card(CardDraft):
     """Carte enregistrée."""
 

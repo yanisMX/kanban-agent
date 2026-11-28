@@ -19,9 +19,11 @@ from app.kanban.errors import AccountConflict, CardLocked, SchemaVersionError
 from app.kanban.model import (
     Account,
     Actor,
+    BudgetSettings,
     Card,
     CardDraft,
     Comment,
+    Invitation,
     ReportParams,
     Role,
     Run,
@@ -198,6 +200,16 @@ def _account(row: sqlite3.Row) -> Account:
     )
 
 
+def _invitation(row: sqlite3.Row) -> Invitation:
+    return Invitation(
+        id=row["id"],
+        email=row["email"],
+        invited_by=row["invited_by"],
+        created_at=_parse_datetime(row["created_at"]),
+        consumed_at=_parse_datetime(row["consumed_at"]) if row["consumed_at"] else None,
+    )
+
+
 def _comment(row: sqlite3.Row) -> Comment:
     return Comment(
         id=row["id"],
@@ -277,6 +289,80 @@ class _SqliteTransaction:
                 _iso(account.last_login_at),
                 account.id,
             ),
+        )
+
+    def get_account(self, account_id: int) -> Account | None:
+        if not 0 < account_id < 2**63:
+            return None
+        row = self._conn.execute("SELECT * FROM users WHERE id = ?", (account_id,)).fetchone()
+        return _account(row) if row else None
+
+    def insert_account(self, email: str, uid: str, budget_usd: float, at: datetime) -> Account:
+        cursor = self._conn.execute(
+            "INSERT INTO users (uid, email, role, status, daily_budget_usd, created_at) "
+            "VALUES (?, ?, 'member', 'active', ?, ?)",
+            (uid, email, budget_usd, _iso(at)),
+        )
+        row = self._conn.execute("SELECT * FROM users WHERE id = ?", (cursor.lastrowid,)).fetchone()
+        return _account(row)
+
+    def list_accounts(self) -> list[Account]:
+        rows = self._conn.execute("SELECT * FROM users ORDER BY id").fetchall()
+        return [_account(r) for r in rows]
+
+    def spent_by_owner(self, since: datetime) -> dict[int, float]:
+        rows = self._conn.execute(
+            "SELECT c.owner_id AS owner, "
+            "SUM(CASE WHEN r.status = 'running' THEN COALESCE(r.budget_usd, 0) "
+            "ELSE COALESCE(r.cost_usd, 0) END) AS spent "
+            "FROM runs r JOIN cards c ON c.id = r.card_id WHERE r.started_at >= ? GROUP BY c.owner_id",
+            (_iso(since),),
+        ).fetchall()
+        return {int(r["owner"]): float(r["spent"]) for r in rows}
+
+    def invitation_by_email(self, email: str) -> Invitation | None:
+        row = self._conn.execute("SELECT * FROM invitations WHERE email = ?", (email,)).fetchone()
+        return _invitation(row) if row else None
+
+    def get_invitation(self, invitation_id: int) -> Invitation | None:
+        if not 0 < invitation_id < 2**63:
+            return None
+        row = self._conn.execute("SELECT * FROM invitations WHERE id = ?", (invitation_id,)).fetchone()
+        return _invitation(row) if row else None
+
+    def list_invitations(self) -> list[Invitation]:
+        rows = self._conn.execute("SELECT * FROM invitations ORDER BY id").fetchall()
+        return [_invitation(r) for r in rows]
+
+    def insert_invitation(self, email: str, invited_by: int, at: datetime) -> Invitation:
+        cursor = self._conn.execute(
+            "INSERT INTO invitations (email, invited_by, created_at) VALUES (?, ?, ?)",
+            (email, invited_by, _iso(at)),
+        )
+        row = self._conn.execute(
+            "SELECT * FROM invitations WHERE id = ?", (cursor.lastrowid,)
+        ).fetchone()
+        return _invitation(row)
+
+    def consume_invitation(self, invitation_id: int, at: datetime) -> None:
+        self._conn.execute(
+            "UPDATE invitations SET consumed_at = ? WHERE id = ?", (_iso(at), invitation_id)
+        )
+
+    def delete_invitation(self, invitation_id: int) -> None:
+        self._conn.execute("DELETE FROM invitations WHERE id = ?", (invitation_id,))
+
+    def delete_sessions_of(self, account_id: int) -> None:
+        self._conn.execute("DELETE FROM sessions WHERE user_id = ?", (account_id,))
+
+    def get_settings(self) -> BudgetSettings:
+        row = self._conn.execute("SELECT api_key_daily_budget_usd FROM settings WHERE id = 1").fetchone()
+        return BudgetSettings(api_key_daily_budget_usd=row[0])
+
+    def save_settings(self, settings: BudgetSettings) -> None:
+        self._conn.execute(
+            "UPDATE settings SET api_key_daily_budget_usd = ? WHERE id = 1",
+            (settings.api_key_daily_budget_usd,),
         )
 
     def insert_session(self, digest: str, account_id: int, at: datetime) -> None:

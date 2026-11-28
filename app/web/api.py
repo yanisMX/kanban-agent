@@ -19,13 +19,16 @@ from app.kanban.board import Board
 from app.kanban.errors import (
     AccessDenied,
     AccountConflict,
+    AccountNotFound,
     ActorNotAllowed,
+    AdminOnly,
     CardFailed,
     CardLocked,
     CardNotFound,
     EditRefused,
     IdentityRefused,
     InvalidInput,
+    InvitationNotFound,
     KanbanError,
     TransitionRefused,
 )
@@ -42,6 +45,9 @@ logger = logging.getLogger(__name__)
 MAX_BODY: Final = 256 * 1024
 _CORE_ERRORS: Final[tuple[tuple[type[KanbanError], int, str], ...]] = (
     (CardNotFound, 404, "not_found"),
+    (AccountNotFound, 404, "not_found"),
+    (InvitationNotFound, 404, "not_found"),
+    (AdminOnly, 403, "admin_only"),
     (InvalidInput, 422, "invalid_input"),
     (EditRefused, 422, "edit_refused"),
     (TransitionRefused, 409, "transition_refused"),
@@ -151,6 +157,44 @@ def create_api(board: Board, verifier: IdentityVerifier) -> ASGIApp:
             return _error(401, "unauthenticated", "Session absente ou expirée.")
         return _json({"email": account.email, "role": account.role})
 
+    def caller(request: Request) -> int:
+        account = account_of(request.scope)
+        if account is None:  # le gardien l'exclut ; défense en profondeur
+            raise AdminOnly("Réservé à l'administrateur.")
+        return account.id
+
+    async def list_users(request: Request) -> Response:
+        views = board.accounts.list_accounts(caller(request))
+        return _json({"users": [v.model_dump(mode="json", exclude={"uid"}) for v in views]})
+
+    async def update_user(request: Request) -> Response:
+        who = caller(request)
+        data = await _read_object(request, ("status", "daily_budget_usd"))
+        view = board.accounts.update_account(who, int(request.path_params["account_id"]), data)
+        return _json(view.model_dump(mode="json", exclude={"uid"}))
+
+    async def list_invitations(request: Request) -> Response:
+        found = board.accounts.list_invitations(caller(request))
+        return _json({"invitations": [i.model_dump(mode="json") for i in found]})
+
+    async def create_invitation(request: Request) -> Response:
+        who = caller(request)
+        data = await _read_object(request, ("email",))
+        invitation = board.accounts.invite(who, data.get("email"))
+        return _json(invitation.model_dump(mode="json"), 201)
+
+    async def delete_invitation(request: Request) -> Response:
+        board.accounts.revoke_invitation(caller(request), int(request.path_params["invitation_id"]))
+        return Response(status_code=204, headers=_headers())
+
+    async def read_settings(request: Request) -> Response:
+        return _json(board.accounts.settings(caller(request)).model_dump(mode="json"))
+
+    async def update_settings(request: Request) -> Response:
+        who = caller(request)
+        data = await _read_object(request, ("api_key_daily_budget_usd",))
+        return _json(board.accounts.update_settings(who, data).model_dump(mode="json"))
+
     async def not_found(_request: Request, _exc: Exception) -> Response:
         return _error(404, "not_found", "Route inconnue.")
 
@@ -162,6 +206,17 @@ def create_api(board: Board, verifier: IdentityVerifier) -> ASGIApp:
             Route("/api/session", _handled(open_session), methods=["POST"]),
             Route("/api/session", _handled(close_session), methods=["DELETE"]),
             Route("/api/me", _handled(me), methods=["GET"]),
+            Route("/api/admin/users", _handled(list_users), methods=["GET"]),
+            Route("/api/admin/users/{account_id:int}", _handled(update_user), methods=["PATCH"]),
+            Route("/api/admin/invitations", _handled(list_invitations), methods=["GET"]),
+            Route("/api/admin/invitations", _handled(create_invitation), methods=["POST"]),
+            Route(
+                "/api/admin/invitations/{invitation_id:int}",
+                _handled(delete_invitation),
+                methods=["DELETE"],
+            ),
+            Route("/api/admin/settings", _handled(read_settings), methods=["GET"]),
+            Route("/api/admin/settings", _handled(update_settings), methods=["PATCH"]),
         ],
         exception_handlers={404: not_found, 405: not_allowed},
     )
