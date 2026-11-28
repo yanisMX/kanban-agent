@@ -30,7 +30,7 @@ from app.kanban.model import (
 )
 
 if TYPE_CHECKING:
-    from app.kanban.board import Store
+    from app.kanban.board import Store, Transaction
 
 SESSION_IDLE: Final = timedelta(days=7)
 SESSION_MAX: Final = timedelta(days=30)
@@ -77,8 +77,8 @@ class Accounts:
     def sign_in(self, identity: VerifiedIdentity, session_secret: str) -> Account:
         """Ouvre une session ; `IdentityRefused` ou `AccessDenied` sans rien écrire.
 
-        Ticket 03 : l'`uid` connu fait foi ; l'administrateur pas encore lié se lie par son adresse.
-        Les invitations (création d'un proche) arrivent au ticket 04.
+        L'`uid` connu fait foi ; l'administrateur pas encore lié se lie par son adresse ;
+        une adresse invitée et vérifiée crée un compte `member` et consomme l'invitation.
         """
         if not identity.email_verified:
             raise IdentityRefused("Adresse non vérifiée.")
@@ -220,7 +220,7 @@ def _digest(session_secret: str) -> str:
     return hashlib.sha256(session_secret.encode()).hexdigest()
 
 
-def _require_admin(tx: Any, caller: int) -> None:
+def _require_admin(tx: Transaction, caller: int) -> None:
     account = tx.get_account(caller)
     if account is None or account.role != "admin" or account.status != "active":
         raise AdminOnly("Réservé à l'administrateur.")
@@ -229,7 +229,9 @@ def _require_admin(tx: Any, caller: int) -> None:
 def _check_budget(value: object) -> None:
     if isinstance(value, bool) or not isinstance(value, int | float):
         raise InvalidInput("Le plafond doit être un nombre.")
-    if not math.isfinite(value) or not 0 <= value <= MAX_BUDGET_USD:
+    if isinstance(value, float) and not math.isfinite(value):
+        raise InvalidInput("Le plafond doit être fini, de 0 à 1 000 $.")
+    if not 0 <= value <= MAX_BUDGET_USD:
         raise InvalidInput("Le plafond doit être fini, de 0 à 1 000 $.")
 
 
