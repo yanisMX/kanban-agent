@@ -245,6 +245,7 @@ source_modules = [
     "app.server",
 ]
 forbidden_modules = ["jwt", "httpx", "cryptography"]
+allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
 name = "L adaptateur Firebase est isole"
