@@ -145,7 +145,9 @@ class Transaction(Protocol):
 
     def get_card(self, card_id: int) -> Card | None: ...
 
-    def find_cards(self, status: Status | None, role: Role | None) -> list[Card]: ...
+    def find_cards(self, status: Status | None, role: Role | None, owner: int) -> list[Card]:
+        """Cartes non supprimées du compte `owner`, par `id`."""
+        ...
 
     def insert_card(self, draft: CardDraft) -> Card: ...
 
@@ -239,6 +241,19 @@ def parse_actor(value: str | None) -> Actor:
     return value  # type: ignore[return-value]
 
 
+def _owner_id(tx: Transaction, owner: int | None) -> int:
+    """Écart provisoire à Q1 : `None` désigne l'administrateur."""
+    return tx.admin_account().id if owner is None else owner
+
+
+def _owned(tx: Transaction, card_id: int, owner: int | None) -> Card:
+    """La carte du compte `owner`, sinon `CardNotFound` : absente, supprimée ou d'un autre compte."""
+    card = tx.get_card(card_id)
+    if card is None or card.deleted_at is not None or card.owner_id != _owner_id(tx, owner):
+        raise CardNotFound(f"Carte inconnue : {card_id}.")
+    return card
+
+
 class Board:
     """Le tableau. Chaque opération reçoit l'acteur en premier argument et le vérifie.
 
@@ -257,8 +272,8 @@ class Board:
         """Les règles de comptes, sur le même magasin et la même horloge."""
         return self._accounts
 
-    def create_card(self, actor: str, data: Mapping[str, Any]) -> Card:
-        """Valide `data` contre `NewCard` ; carte en `todo`, sans Échec, `revision_count = 0`."""
+    def create_card(self, actor: str, data: Mapping[str, Any], *, owner: int | None = None) -> Card:
+        """Valide `data` contre `NewCard` ; carte en `todo` du compte `owner`, sans Échec."""
         parse_actor(actor)
         try:
             new = NewCard.model_validate(dict(data))
@@ -279,31 +294,36 @@ class Board:
                 params=new.params,
                 created_at=now,
                 updated_at=now,
-                owner_id=tx.admin_account().id,  # provisoire : le propriétaire arrive au ticket 05
+                owner_id=_owner_id(tx, owner),
             )
             return tx.insert_card(draft)
 
     def list_cards(
-        self, actor: str, *, status: str | None = None, role: str | None = None
+        self,
+        actor: str,
+        *,
+        status: str | None = None,
+        role: str | None = None,
+        owner: Any = None,  # int | None ; `Any` : un test déplie `**dict[str, str]` de filtres
     ) -> list[Card]:
         """Cartes par `id` croissant ; filtres combinables ; filtre hors liste → `InvalidInput`."""
         parse_actor(actor)
         _check_filter("status", status, _STATUSES)
         _check_filter("role", role, _ROLES)
         with self._store.transaction(write=False) as tx:
-            return tx.find_cards(status, role)  # type: ignore[arg-type]
+            return tx.find_cards(status, role, _owner_id(tx, owner))  # type: ignore[arg-type]
 
-    def get_card(self, actor: str, card_id: int) -> CardDetail:
+    def get_card(self, actor: str, card_id: int, *, owner: int | None = None) -> CardDetail:
         """La carte et ses commentaires dans l'ordre chronologique."""
         parse_actor(actor)
         with self._store.transaction(write=False) as tx:
-            card = tx.get_card(card_id)
-            if card is None:
-                raise CardNotFound(f"Carte inconnue : {card_id}.")
+            card = _owned(tx, card_id, owner)
             comments = tx.comments_of(card_id)
         return CardDetail(**card.model_dump(), comments=comments)
 
-    def update_card(self, actor: str, card_id: int, changes: Mapping[str, Any]) -> Card:
+    def update_card(
+        self, actor: str, card_id: int, changes: Mapping[str, Any], *, owner: int | None = None
+    ) -> Card:
         """Modifie les champs éditables ; `params` fusionné champ à champ puis revalidé.
 
         Permis hors verrou, et en `todo`, en `needs_info` ou avec le badge Échec.
@@ -321,9 +341,7 @@ class Board:
         if not changes:
             raise InvalidInput(f"Modification vide. Champs modifiables : {', '.join(_EDITABLE)}.")
         with self._store.transaction(write=True) as tx:
-            card = tx.get_card(card_id)
-            if card is None:
-                raise CardNotFound(f"Carte inconnue : {card_id}.")
+            card = _owned(tx, card_id, owner)
             run = tx.running_run(card_id)
             if run is not None:
                 raise CardLocked(f"Carte verrouillée par l'exécution n° {run.id}.")
@@ -362,16 +380,14 @@ class Board:
             tx.save_card(updated)
             return updated
 
-    def move_card(self, actor: str, card_id: int, status: str) -> Card:
+    def move_card(self, actor: str, card_id: int, status: str, *, owner: int | None = None) -> Card:
         """Déplace selon la machine à états ; le 3e rejet pose l'Échec `too_many_rejections`."""
         parse_actor(actor)
         _check_filter("status", status, _STATUSES)
         if status == "done" and actor != "user":
             raise ActorNotAllowed("Seul l'acteur user passe une carte en done.")
         with self._store.transaction(write=True) as tx:
-            card = tx.get_card(card_id)
-            if card is None:
-                raise CardNotFound(f"Carte inconnue : {card_id}.")
+            card = _owned(tx, card_id, owner)
             run = tx.running_run(card_id)
             if run is not None:
                 if actor == "user" and card.status == "in_progress" and status == "todo":
@@ -406,6 +422,10 @@ class Board:
             return moved
 
     def add_comment(self, actor: str, card_id: int, body: str) -> Comment:
+        """Commentaire sur une carte de l'administrateur (provisoire, voir `add_comment_for`)."""
+        return self.add_comment_for(actor, card_id, body, owner=None)
+
+    def add_comment_for(self, actor: str, card_id: int, body: str, *, owner: int | None) -> Comment:
         """Ajoute un commentaire dont l'auteur est `actor` ; permis même sur une carte verrouillée."""
         author = parse_actor(actor)
         text = body.strip()
@@ -415,8 +435,7 @@ class Board:
                 f"après retrait des espaces ({len(text)} reçus)."
             )
         with self._store.transaction(write=True) as tx:
-            if tx.get_card(card_id) is None:
-                raise CardNotFound(f"Carte inconnue : {card_id}.")
+            _owned(tx, card_id, owner)
             return tx.insert_comment(card_id, author, text, self._clock())
 
     def start_run(self, actor: str, card_id: int, kind: str, *, budget_usd: float | None = None) -> Run:

@@ -98,7 +98,9 @@ def create_app(
             Route("/mcp", endpoint=kanban),
             Route(
                 "/cards/{card_id:int}/deliverable",
-                endpoint=BearerGuard(deliverable_app(board, files), tokens),
+                endpoint=BearerGuard(
+                    deliverable_app(board, files, owner=board.accounts.admin().id), tokens
+                ),
             ),
             Route("/{path:path}", endpoint=_not_found, methods=_ALL_METHODS),
         ],

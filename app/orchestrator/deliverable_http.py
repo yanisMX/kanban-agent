@@ -27,7 +27,7 @@ _CHUNK = 64 * 1024
 _OPEN_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
 
 
-def deliverable_app(board: Board, files: CardFiles) -> ASGIApp:
+def deliverable_app(board: Board, files: CardFiles, *, owner: int | None = None) -> ASGIApp:
     """Application ASGI qui sert le livrable en pièce jointe ; 404 si carte ou livrable absents."""
 
     async def app(scope: Scope, receive: Receive, send: Send) -> None:
@@ -44,15 +44,15 @@ def deliverable_app(board: Board, files: CardFiles) -> ASGIApp:
                 {"detail": "Méthode non autorisée."}, status_code=405, headers={"Allow": "GET"}
             )
         else:
-            response = _serve(board, files, int(request.path_params["card_id"]))
+            response = _serve(board, files, int(request.path_params["card_id"]), owner)
         await response(scope, receive, send)
 
     return app
 
 
-def _serve(board: Board, files: CardFiles, card_id: int) -> Response:
+def _serve(board: Board, files: CardFiles, card_id: int, owner: int | None) -> Response:
     try:
-        card = board.get_card("user", card_id)
+        card = board.get_card("user", card_id, owner=owner)
     except KanbanError:
         return JSONResponse(_NOT_FOUND, status_code=404)
     fmt = card.params.output_format

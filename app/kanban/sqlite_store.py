@@ -403,11 +403,11 @@ class _SqliteTransaction:
             self._conn.execute("DELETE FROM sessions WHERE token_sha256 = ?", (digest,))
         return len(expired)
 
-    def find_cards(self, status: Status | None, role: Role | None) -> list[Card]:
+    def find_cards(self, status: Status | None, role: Role | None, owner: int) -> list[Card]:
         rows = self._conn.execute(
             "SELECT * FROM cards WHERE (?1 IS NULL OR status = ?1) AND (?2 IS NULL OR role = ?2) "
-            "ORDER BY id",
-            (status, role),
+            "AND owner_id = ?3 AND deleted_at IS NULL ORDER BY id",
+            (status, role, owner),
         ).fetchall()
         return [_card(r) for r in rows]
 

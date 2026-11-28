@@ -59,7 +59,7 @@ def create_kanban_app(env: Mapping[str, str], clock: Callable[[], datetime] | No
     board = open_board(
         env.get("KANBAN_DB") or _DEFAULT_DB, clock=clock, admin_email=env.get("ADMIN_EMAIL") or None
     )
-    server = build_server(board, _http_actor)
+    server = build_server(board, _http_actor, owner=board.accounts.admin().id)
     mcp_app = server.streamable_http_app(
         streamable_http_path="/mcp",
         stateless_http=True,

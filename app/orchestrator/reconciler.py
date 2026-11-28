@@ -92,6 +92,7 @@ class Orchestrator:
         self._cancel_seen: set[int] = set()
         self._pause_until: datetime | None = None
         self._cap_notified: set[tuple[int, str]] = set()
+        self._owners: dict[int, int] = {}  # carte → propriétaire, appris au lancement
 
     def _in_flight(self) -> int:
         return sum(1 for task in self._tasks if not task.done())
@@ -148,6 +149,7 @@ class Orchestrator:
         self._close_cancelled(run, run.card_id, profile["actor"], budget)
 
     def _notify_cap(self, card: Card, profile: AgentProfile, spent: float, now: datetime) -> None:
+        self._owners[card.id] = card.owner_id
         key = (card.id, now.astimezone(UTC).date().isoformat())
         if key in self._cap_notified:
             return
@@ -161,7 +163,7 @@ class Orchestrator:
 
     def _comment(self, actor: str, card_id: int, text: str) -> None:
         try:
-            self._board.add_comment(actor, card_id, text)
+            self._board.add_comment_for(actor, card_id, text, owner=self._owners.get(card_id))
         except KanbanError as error:
             logger.warning("Commentaire refusé sur la carte %s : %s", card_id, error)
 
@@ -203,8 +205,9 @@ class Orchestrator:
         outcome: AgentOutcome | None = None
         guard = asyncio.timeout(profile["max_run_seconds"])
         is_review = profile["kind"] == "review"
+        self._owners[card.id] = card.owner_id  # propriétaire connu pour les commentaires de la carte
         try:
-            detail = self._board.get_card(actor, card.id)
+            detail = self._board.get_card(actor, card.id, owner=card.owner_id)
             async with guard:
                 material: ReviewMaterial | None = None
                 if is_review:
