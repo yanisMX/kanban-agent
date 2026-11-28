@@ -1,0 +1,16 @@
+# Security review 02, cycle 2
+
+Status: clean
+
+I reviewed ticket 02 (`7eed32c~1..HEAD`) again after tests-fix-2. Since review 02-security-1 (`397991f`), the only change to code or tests is in `/Users/yanismohamed/dev/kanban-agent/tests/test_firebase_verifier.py`: 7 tests for `fetch_google_keys`. They run the real `httpx` against a local asyncio server, with `KEYS_URL` replaced by `monkeypatch`. `/Users/yanismohamed/dev/kanban-agent/app/identity/firebase.py` has not changed since cycle 1. The blocking C28 finding from 02-security-1 is fixed: redirects, a status other than 200, a body over 64 KiB (with the exact-limit case), the timeout and the environment proxy each have a test. Review 02-3 re-ran the mutations, and each one turns a test red. I traced both entry points of F12 again: the identity token (C1 to C4, C27) and Google's response (C28). Each mitigation is in the code and has a test. `make check` ran to the end: 1533 passed, exit code 0. The tool moved it to the background after 180 s. I waited for it to finish and read the result, and no task is still running.
+
+## Sécurité
+- [minor] [missing-mitigation] tests/test_firebase_verifier.py: no test checks that `KEYS_URL` (app/identity/firebase.py:25) is Google's fixed HTTPS URL, because every download test replaces it. Entry point: the key download. Asset: the trusted keys. Fix: a test that reads the production constant and checks the `https://www.googleapis.com/...securetoken@system.gserviceaccount.com` scheme and host (F-018). This is minor because the constant is fixed in code and no input can reach it.
+- [minor] [tests] tests/test_firebase_verifier.py: the slow server stalls for 8 s, so the test only proves the timeout is below 8 s (`timeout=7.0` would pass). Also, `timeout=5.0` and `follow_redirects=False` are httpx defaults, so removing them changes nothing. A 6 s stall would pin the 5 s limit better. Carried over from 02-3.
+- [minor] [cost] app/identity/firebase.py:162-176: every `verify` takes the same `asyncio.Lock`, even when the key is already in the cache. With no valid cache and Google unreachable, each request starts its own download, one after another (5 s per httpx operation). The impact is limited: the service becomes unavailable, but no bad token is accepted. Carried over from 02-security-1.
+- [minor] [hardening] requirements.txt:5, pyproject.toml:11: `pyjwt[crypto]>=2.10` allows 2.10.0, which compares `iss` as a substring (CVE-2024-53861). The image installs without the lock file. The exact `aud` check closes the path. Fix: raise the bound to `>=2.10.1` in a `tooling` ticket (F-012). Carried over.
+- [minor] [hardening] app/identity/firebase.py:119-121: an unexpected download exception becomes `IdentityError` (401) instead of `IdentityUnavailable` (503). This fails safe but is misclassified. Carried over.
+
+## Open questions
+1. Should the stale lines in `/Users/yanismohamed/dev/kanban-agent/docs/features/comptes/architecture.md` be updated? Line 820 (C28, "Seam 6 (faux téléchargement)") and line 881 ("`fetch_google_keys` (non testé…)") no longer match the tests. Recommendation: yes, in the code step of ticket 03 or by the integrator, without reopening ticket 02.
+2. Should the PyJWT bound be raised to `>=2.10.1`? Recommendation: yes, in a small separate `tooling` ticket (F-012).
