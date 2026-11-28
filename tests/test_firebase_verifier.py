@@ -464,3 +464,187 @@ def test_a_failed_new_download_refuses_the_unknown_kid_and_keeps_the_old_keys() 
 @pytest.mark.factory_green_ok(reason="exp est déjà exigé par l'adaptateur")
 def test_a_token_without_exp_is_refused() -> None:
     expect_refused(make_verifier(), sign(claims(exp=ABSENT)))
+
+
+# --- Téléchargement des clés (C28) : vrai client HTTP contre un serveur local ---
+
+
+class LocalServer:
+    """Petit serveur HTTP brut : `reply` donne les octets de la réponse ; `hits` compte les requêtes."""
+
+    def __init__(self, reply: bytes | None, stall: bool = False) -> None:
+        self.reply = reply
+        self.stall = stall
+        self.hits = 0
+        self.port = 0
+
+    async def _handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        try:
+            await reader.readuntil(b"\r\n\r\n")
+            self.hits += 1
+            if self.stall:
+                await asyncio.sleep(8)
+            if self.reply is not None:
+                writer.write(self.reply)
+                await writer.drain()
+        except (asyncio.IncompleteReadError, ConnectionError, asyncio.CancelledError):
+            pass
+        finally:
+            writer.close()
+
+
+def http_reply(status: str, body: bytes, headers: str = "") -> bytes:
+    head = f"HTTP/1.1 {status}\r\nContent-Length: {len(body)}\r\nConnection: close\r\n{headers}\r\n"
+    return head.encode() + body
+
+
+async def _serve(reply: bytes | None, stall: bool = False) -> tuple[LocalServer, asyncio.Server]:
+    local = LocalServer(reply, stall)
+    server = await asyncio.start_server(local._handle, "127.0.0.1", 0)
+    local.port = server.sockets[0].getsockname()[1]
+    return local, server
+
+
+def download(monkeypatch: pytest.MonkeyPatch, reply: bytes | None, stall: bool = False) -> Any:
+    """Télécharge via `fetch_google_keys` depuis un serveur local ; rend la réponse ou l'exception."""
+    from app.identity import firebase
+
+    async def run() -> Any:
+        local, server = await _serve(reply, stall)
+        monkeypatch.setattr(firebase, "KEYS_URL", f"http://127.0.0.1:{local.port}/keys")
+        try:
+            return await firebase.fetch_google_keys()
+        except Exception as error:
+            return error
+        finally:
+            server.close()
+
+    return asyncio.run(run())
+
+
+def expect_download_unavailable(result: Any) -> None:
+    if not isinstance(result, IdentityUnavailable):
+        raise AssertionError(f"IdentityUnavailable attendue, reçu {result!r}")
+
+
+@pytest.mark.factory_green_ok(reason="le téléchargement existe déjà")
+def test_a_download_returns_the_body_and_the_cache_control() -> None:
+    mp = pytest.MonkeyPatch()
+    try:
+        result = download(mp, http_reply("200 OK", b'{"a": "b"}', "Cache-Control: max-age=300\r\n"))
+    finally:
+        mp.undo()
+
+    assert isinstance(result, KeysResponse)
+    assert result.body == b'{"a": "b"}'
+    assert result.cache_control == "max-age=300"
+
+
+@pytest.mark.factory_green_ok(reason="le téléchargement existe déjà")
+def test_a_download_refuses_a_redirect() -> None:
+    from app.identity import firebase
+
+    mp = pytest.MonkeyPatch()
+    seen: dict[str, Any] = {}
+
+    async def run() -> Any:
+        target, target_server = await _serve(http_reply("200 OK", b"{}"))
+        seen["target"] = target
+        redirect = http_reply("302 Found", b"", f"Location: http://127.0.0.1:{target.port}/ailleurs\r\n")
+        origin, origin_server = await _serve(redirect)
+        mp.setattr(firebase, "KEYS_URL", f"http://127.0.0.1:{origin.port}/keys")
+        try:
+            return await firebase.fetch_google_keys()
+        except Exception as error:
+            return error
+        finally:
+            target_server.close()
+            origin_server.close()
+
+    try:
+        result = asyncio.run(run())
+    finally:
+        mp.undo()
+
+    expect_download_unavailable(result)
+    assert seen["target"].hits == 0
+
+
+@pytest.mark.factory_green_ok(reason="le téléchargement existe déjà")
+def test_a_download_refuses_a_status_other_than_200() -> None:
+    mp = pytest.MonkeyPatch()
+    try:
+        result = download(mp, http_reply("500 Internal Server Error", b"{}"))
+    finally:
+        mp.undo()
+
+    expect_download_unavailable(result)
+
+
+@pytest.mark.factory_green_ok(reason="le téléchargement existe déjà")
+def test_a_download_refuses_a_body_over_64_kib() -> None:
+    mp = pytest.MonkeyPatch()
+    try:
+        result = download(mp, http_reply("200 OK", b"x" * (64 * 1024 + 1)))
+    finally:
+        mp.undo()
+
+    expect_download_unavailable(result)
+
+
+@pytest.mark.factory_green_ok(reason="le téléchargement existe déjà")
+def test_a_download_accepts_a_body_of_exactly_64_kib() -> None:
+    mp = pytest.MonkeyPatch()
+    try:
+        result = download(mp, http_reply("200 OK", b"x" * (64 * 1024)))
+    finally:
+        mp.undo()
+
+    assert isinstance(result, KeysResponse)
+    assert len(result.body) == 64 * 1024
+
+
+@pytest.mark.factory_green_ok(reason="le téléchargement existe déjà")
+def test_a_download_gives_up_on_a_server_that_never_answers() -> None:
+    mp = pytest.MonkeyPatch()
+    try:
+        result = download(mp, http_reply("200 OK", b"{}"), stall=True)
+    finally:
+        mp.undo()
+
+    expect_download_unavailable(result)
+
+
+@pytest.mark.factory_green_ok(reason="le téléchargement existe déjà")
+def test_a_download_ignores_the_proxy_of_the_environment() -> None:
+    from app.identity import firebase
+
+    mp = pytest.MonkeyPatch()
+    seen: dict[str, Any] = {}
+
+    async def run() -> Any:
+        target, target_server = await _serve(http_reply("200 OK", b"{}"))
+        proxy, proxy_server = await _serve(http_reply("200 OK", b'{"proxy": "1"}'))
+        seen["target"], seen["proxy"] = target, proxy
+        for name in ("HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"):
+            mp.setenv(name, f"http://127.0.0.1:{proxy.port}")
+        for name in ("NO_PROXY", "no_proxy"):
+            mp.delenv(name, raising=False)
+        mp.setattr(firebase, "KEYS_URL", f"http://127.0.0.1:{target.port}/keys")
+        try:
+            return await firebase.fetch_google_keys()
+        except Exception as error:
+            return error
+        finally:
+            target_server.close()
+            proxy_server.close()
+
+    try:
+        result = asyncio.run(run())
+    finally:
+        mp.undo()
+
+    assert seen["proxy"].hits == 0
+    assert seen["target"].hits == 1
+    assert isinstance(result, KeysResponse)
+    assert result.body == b"{}"
