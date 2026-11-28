@@ -6,13 +6,15 @@ propriétés de stockage (lignes créées, sessions supprimées, invitation reti
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Iterator
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
 from api_fakes import ADMIN_EMAIL, ADMIN_TOKEN, ADMIN_UID, Api, FakeVerifier, running
-from orchestrator_fakes import FakeClock
+from orchestrator_fakes import T0, FakeClock
 
 PROCHE_EMAIL = "proche@example.org"
 PROCHE_TOKEN = "firebase-token-proche"
@@ -89,6 +91,26 @@ def member_in(api: Api, admin: str) -> tuple[str, int]:
 
 def patch_user(api: Api, admin: str, account_id: int, body: Any = None, **kwargs: Any) -> Any:
     return api.call("PATCH", f"/api/admin/users/{account_id}", secret=admin, json=body, **kwargs)
+
+
+def add_run(api: Api, owner_id: int, *, cost: float, started_at: str, status: str = "success") -> None:
+    """Pose une carte du compte et une exécution terminée, directement dans le fichier."""
+    connection = sqlite3.connect(api.database)
+    try:
+        cursor = connection.execute(
+            "INSERT INTO cards (role, title, description, status, failed, failure_reason, "
+            "revision_count, params, created_at, updated_at, owner_id) VALUES ('report', 't', 'd', "
+            "'todo', 0, NULL, 0, '{}', ?, ?, ?)",
+            (started_at, started_at, owner_id),
+        )
+        connection.execute(
+            "INSERT INTO runs (card_id, kind, status, cost_usd, duration_ms, started_at, ended_at) "
+            "VALUES (?, 'work', ?, ?, 1, ?, ?)",
+            (cursor.lastrowid, status, cost, started_at, started_at),
+        )
+        connection.commit()
+    finally:
+        connection.close()
 
 
 def login_response(api: Api, token: str) -> Any:
@@ -451,3 +473,73 @@ def test_the_admin_reads_and_sets_the_api_key_budget(api: Api, admin: str) -> No
         "api_key_daily_budget_usd": 7.5
     }
     assert api.rows("SELECT api_key_daily_budget_usd FROM settings") == [(7.5,)]
+
+
+@pytest.mark.factory_green_ok(
+    reason="la dépense du jour existe déjà ; le test comble un trou de la review 04-1"
+)
+def test_the_listed_spending_of_the_day_counts_each_account_since_midnight_utc(
+    api: Api, admin: str
+) -> None:
+    _, member_id = member_in(api, admin)
+    admin_id = int(user_of(api, admin, ADMIN_EMAIL)["id"])
+    midnight = T0.replace(hour=0, minute=0, second=0, microsecond=0)
+    today = T0.replace(hour=1).isoformat()
+    before_midnight = (midnight - timedelta(seconds=1)).isoformat()
+    add_run(api, member_id, cost=0.25, started_at=today)
+    add_run(api, member_id, cost=0.5, started_at=today)
+    add_run(api, member_id, cost=7.0, started_at=before_midnight)
+    add_run(api, admin_id, cost=1.5, started_at=today)
+
+    assert user_of(api, admin, PROCHE_EMAIL)["spent_today_usd"] == pytest.approx(0.75)
+    assert user_of(api, admin, ADMIN_EMAIL)["spent_today_usd"] == pytest.approx(1.5)
+
+
+@pytest.mark.factory_green_ok(reason="la dépense existe déjà ; le test comble un trou de la review 04-1")
+def test_an_account_update_answers_with_the_spending_of_the_day(api: Api, admin: str) -> None:
+    _, member_id = member_in(api, admin)
+    add_run(api, member_id, cost=0.4, started_at=T0.replace(hour=2).isoformat())
+    response = patch_user(api, admin, member_id, {"daily_budget_usd": 2})
+    assert response.status_code == 200
+    assert response.json()["spent_today_usd"] == pytest.approx(0.4)
+
+
+@pytest.mark.factory_green_ok(
+    reason="le refus existe déjà ; le test ajoute le contrôle des lignes (review 04-1)"
+)
+def test_a_refused_disabled_login_creates_no_row_and_no_session(api: Api, admin: str) -> None:
+    _, account_id = member_in(api, admin)
+    assert patch_user(api, admin, account_id, {"status": "disabled"}).status_code == 200
+    users_before, sessions_before = count(api, "users"), count(api, "sessions")
+    response = login_response(api, PROCHE_TOKEN)
+    assert_error(response, 403, "access_denied")
+    assert response.headers.get_list("set-cookie") == []
+    assert count(api, "users") == users_before
+    assert count(api, "sessions") == sessions_before
+
+
+@pytest.mark.parametrize("value", ["1" + "0" * 400, "-1" + "0" * 400], ids=["positif", "negatif"])
+def test_a_huge_integer_account_budget_is_refused_with_422(api: Api, admin: str, value: str) -> None:
+    _, account_id = member_in(api, admin)
+    response = api.call(
+        "PATCH",
+        f"/api/admin/users/{account_id}",
+        secret=admin,
+        content=f'{{"daily_budget_usd": {value}}}'.encode(),
+    )
+    assert_error(response, 422, "invalid_input")
+    assert user_of(api, admin, PROCHE_EMAIL)["daily_budget_usd"] == 1.0
+
+
+@pytest.mark.parametrize("value", ["1" + "0" * 400, "-1" + "0" * 400], ids=["positif", "negatif"])
+def test_a_huge_integer_api_key_budget_is_refused_with_422(api: Api, admin: str, value: str) -> None:
+    response = api.call(
+        "PATCH",
+        "/api/admin/settings",
+        secret=admin,
+        content=f'{{"api_key_daily_budget_usd": {value}}}'.encode(),
+    )
+    assert_error(response, 422, "invalid_input")
+    assert api.call("GET", "/api/admin/settings", secret=admin).json() == {
+        "api_key_daily_budget_usd": 5.0
+    }
