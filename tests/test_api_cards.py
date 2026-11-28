@@ -21,12 +21,14 @@ from typing import Any, get_args
 import pytest
 from api_fakes import ADMIN_EMAIL, ADMIN_TOKEN, ADMIN_UID, MCP_TOKEN, UNSET, Api, FakeVerifier, running
 from orchestrator_fakes import PARAMS, T0, FakeClock
+from pydantic import BaseModel
 
 from app.kanban.board import _ACKNOWLEDGE, _MAX_COMMENT, _TRANSITIONS, Board
 from app.kanban.model import (
     Depth,
     NewCard,
     OutputFormat,
+    ReportParams,
     Role,
     Status,
     TaskType,
@@ -284,6 +286,24 @@ def test_reading_a_card_gives_its_comments_runs_and_total_cost(
         assert {"id", "duration_ms", "started_at", "ended_at"} <= set(run)
         assert run["duration_ms"] == 1200
     assert card["total_cost_usd"] == pytest.approx(0.85)
+
+
+@pytest.mark.factory_green_ok(
+    reason="comportement existant : le total exclut déjà les exécutions en cours"
+)
+def test_total_cost_ignores_a_run_still_running(
+    api: Api, world: World, sessions: dict[str, str]
+) -> None:
+    card = world.cards["proche"]
+    sql(
+        world.db,
+        "INSERT INTO runs (card_id, kind, status, started_at, budget_usd, cost_usd) "
+        "VALUES (?, 'work', 'running', ?, 0.5, 0.7)",
+        (card, T0.isoformat()),
+    )
+    response = send(api, sessions["proche"], "GET", f"/api/cards/{card}")
+    assert response.status_code == 200, response.text
+    assert response.json()["total_cost_usd"] == pytest.approx(0.85)
 
 
 def test_a_card_without_run_costs_nothing(api: Api, world: World, sessions: dict[str, str]) -> None:
@@ -583,12 +603,20 @@ def test_a_missing_deliverable_is_a_json_not_found(
 # --- `GET /api/meta` : les listes du modèle, lues dans le code (critère 27, F-018) ---
 
 
-def max_length(model: type[NewCard], name: str) -> int:
+def max_length(model: type[BaseModel], name: str) -> int:
     for item in model.model_fields[name].metadata:
         limit = getattr(item, "max_length", None)
         if limit is not None:
             return int(limit)
     raise AssertionError(f"pas de max_length sur {name}")
+
+
+def exclusive_minimum(model: type[BaseModel], name: str) -> float:
+    for item in model.model_fields[name].metadata:
+        limit = getattr(item, "gt", None)
+        if limit is not None:
+            return float(limit)
+    raise AssertionError(f"pas de gt sur {name}")
 
 
 def test_meta_gives_the_closed_lists_transitions_and_bounds_of_the_model(
@@ -608,6 +636,11 @@ def test_meta_gives_the_closed_lists_transitions_and_bounds_of_the_model(
         "title_max_length": max_length(NewCard, "title"),
         "description_max_length": max_length(NewCard, "description"),
         "comment_max_length": _MAX_COMMENT,
+        "workflow_override_max_length": max_length(NewCard, "workflow_override"),
+        "subject_max_length": max_length(ReportParams, "subject"),
+        "goal_max_length": max_length(ReportParams, "goal"),
+        "audience_max_length": max_length(ReportParams, "audience"),
+        "max_budget_usd_exclusive_minimum": exclusive_minimum(NewCard, "max_budget_usd"),
     }
 
 
