@@ -1,6 +1,6 @@
 # 05: Isolation dans le cœur
 
-Status: ready
+Status: in-progress
 Blocked by: 04
 Spec stories: 28, 29, 31, 32, 34, 35, 61
 Security boundary: yes
