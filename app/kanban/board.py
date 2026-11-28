@@ -36,15 +36,19 @@ from app.kanban.model import (
     Card,
     CardDetail,
     CardDraft,
+    CardRuns,
     Comment,
+    Depth,
     Invitation,
     NewCard,
+    OutputFormat,
     Role,
     Run,
     RunKind,
     RunOutcome,
     Schedule,
     Status,
+    TaskType,
 )
 
 _ACTORS: tuple[str, ...] = get_args(Actor)
@@ -204,6 +208,8 @@ class Transaction(Protocol):
     def save_card(self, card: Card) -> None: ...
 
     def comments_of(self, card_id: int) -> list[Comment]: ...
+
+    def runs_of(self, card_id: int) -> list[Run]: ...
 
     def insert_comment(self, card_id: int, author: Actor, body: str, at: datetime) -> Comment: ...
 
@@ -438,6 +444,15 @@ class Board:
             _owned(tx, card_id, owner)
             return tx.insert_comment(card_id, author, text, self._clock())
 
+    def list_runs(self, actor: str, card_id: int, *, owner: int | None = None) -> CardRuns:
+        """Exécutions de la carte et coût total des exécutions closes."""
+        parse_actor(actor)
+        with self._store.transaction(write=False) as tx:
+            _owned(tx, card_id, owner)
+            runs = tx.runs_of(card_id)
+        total = sum(r.cost_usd or 0.0 for r in runs if r.status != "running")
+        return CardRuns(runs=runs, total_cost_usd=total)
+
     def start_run(self, actor: str, card_id: int, kind: str, *, budget_usd: float | None = None) -> Run:
         """Ouvre une exécution `running` ; `CardLocked` si une autre tourne, `CardFailed` si Échec.
 
@@ -666,3 +681,29 @@ class Board:
     def close(self) -> None:
         """Ferme le stockage."""
         self._store.close()
+
+
+def meta() -> dict[str, Any]:
+    """Listes fermées, transitions, acquittement et bornes du modèle, lues dans le cœur."""
+
+    def limit(name: str) -> int:
+        for item in NewCard.model_fields[name].metadata:
+            found = getattr(item, "max_length", None)
+            if found is not None:
+                return int(found)
+        raise LookupError(name)
+
+    return {
+        "roles": list(_ROLES),
+        "statuses": list(_STATUSES),
+        "task_types": list(get_args(TaskType)),
+        "depths": list(get_args(Depth)),
+        "output_formats": list(get_args(OutputFormat)),
+        "transitions": {status: list(targets) for status, targets in _TRANSITIONS.items()},
+        "acknowledge": list(_ACKNOWLEDGE),
+        "limits": {
+            "title_max_length": limit("title"),
+            "description_max_length": limit("description"),
+            "comment_max_length": _MAX_COMMENT,
+        },
+    }

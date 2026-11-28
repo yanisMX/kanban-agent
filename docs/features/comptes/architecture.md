@@ -906,3 +906,8 @@ Modèle de menaces de la fonctionnalité (skill security-threat-model). Il compl
 - `app/kanban/sqlite_store.py` : `find_cards` filtre `owner_id` et `deleted_at IS NULL`.
 - `/mcp` (`http_app`), stdio (`create_server`), route Bearer du livrable (`server.py`) passent `owner=` l'identifiant de l'administrateur ; `build_server` et `deliverable_app` acceptent `owner` (facultatif pour les tests existants).
 - `app/orchestrator/reconciler.py` : `get_card` passe `owner=card.owner_id` ; les commentaires automatiques utilisent un cache `_owners` (carte → propriétaire, appris au lancement). Une clôture d'exécution orpheline d'une carte jamais vue par ce processus retombe sur l'administrateur : son commentaire est alors refusé et journalisé pour la carte d'un proche (cas rare, après redémarrage).
+
+**Ticket 06.**
+- `app/kanban/model.py` : `CardRuns` ajouté. `app/kanban/board.py` : `Board.list_runs` (propriété par `_owned`, coût total des exécutions closes), `meta()` (listes, transitions, acquittement, bornes lus dans le cœur ; clés `roles`, `statuses`, `task_types`, `depths`, `output_formats`, `transitions`, `acknowledge`, `limits`), `Transaction.runs_of` ; `sqlite_store.py` : `runs_of`.
+- `app/orchestrator/deliverable_http.py` : `serve_deliverable(board, files, card_id, *, owner)` rend `None` si carte ou livrable absent ; `owner` reste `int | None` (écart du ticket 05).
+- `app/web/api.py` : `create_api(board, verifier, files)` ; routes `GET /api/meta`, `GET/POST /api/cards`, `GET/PATCH /api/cards/{id}`, `move`, `comments`, `deliverable`. Chaque route passe `owner=` pris de la session. `GET /api/cards/{id}` ajoute `runs` et `total_cost_usd` à la carte. `app/server.py` crée `files` avant l'API.

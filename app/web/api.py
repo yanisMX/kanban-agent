@@ -15,7 +15,7 @@ from starlette.routing import Route
 from starlette.types import ASGIApp
 
 from app.identity.ports import IdentityError, IdentityUnavailable, IdentityVerifier
-from app.kanban.board import Board
+from app.kanban.board import Board, meta
 from app.kanban.errors import (
     AccessDenied,
     AccountConflict,
@@ -32,6 +32,8 @@ from app.kanban.errors import (
     KanbanError,
     TransitionRefused,
 )
+from app.orchestrator.deliverable_http import serve_deliverable
+from app.orchestrator.ports import CardFiles
 from app.web.session import (
     account_of,
     cleared_cookie,
@@ -77,7 +79,7 @@ def _json(body: Any, status: int = 200) -> JSONResponse:
     return JSONResponse(body, status_code=status, headers=_headers())
 
 
-async def _read_object(request: Request, allowed: tuple[str, ...]) -> dict[str, Any]:
+async def _read_object(request: Request, allowed: tuple[str, ...] | None) -> dict[str, Any]:
     """Corps JSON objet aux clés permises, 256 Kio au plus ; sinon `InvalidInput`/`_PayloadTooLarge`."""
     declared = request.headers.get("content-length")
     if declared is not None and declared.isdigit() and int(declared) > MAX_BODY:
@@ -96,7 +98,7 @@ async def _read_object(request: Request, allowed: tuple[str, ...]) -> dict[str, 
     refused = [key for key in _IDENTITY_FIELDS if key in data]
     if refused:
         raise InvalidInput(f"Champ d'identité interdit : {', '.join(refused)}.")
-    if set(data) - set(allowed):
+    if allowed is not None and set(data) - set(allowed):
         raise InvalidInput("Champ inconnu dans le corps.")
     return data
 
@@ -128,7 +130,7 @@ def _handled(handler: Handler) -> Handler:
     return wrapper
 
 
-def create_api(board: Board, verifier: IdentityVerifier) -> ASGIApp:
+def create_api(board: Board, verifier: IdentityVerifier, files: CardFiles) -> ASGIApp:
     """Application des routes `/api` ; le gardien de session l'enveloppe (`app.server`)."""
 
     async def open_session(request: Request) -> Response:
@@ -162,6 +164,74 @@ def create_api(board: Board, verifier: IdentityVerifier) -> ASGIApp:
         if account is None:  # le gardien l'exclut ; défense en profondeur
             raise AdminOnly("Réservé à l'administrateur.")
         return account.id
+
+    def owner(request: Request) -> int:
+        """Propriétaire des cartes : le compte de la session, jamais le corps (F-007)."""
+        account = account_of(request.scope)
+        if account is None:  # le gardien l'exclut ; défense en profondeur
+            raise CardNotFound("Carte inconnue.")
+        return account.id
+
+    def card_id(request: Request) -> int:
+        return int(request.path_params["card_id"])
+
+    def text_field(data: dict[str, Any], name: str) -> str:
+        value = data.get(name)
+        if not isinstance(value, str):
+            raise InvalidInput(f"`{name}` doit être une chaîne.")
+        return value
+
+    async def read_meta(_request: Request) -> Response:
+        return _json(meta())
+
+    async def list_cards(request: Request) -> Response:
+        cards = board.list_cards(
+            "user",
+            owner=owner(request),
+            status=request.query_params.get("status"),
+            role=request.query_params.get("role"),
+        )
+        return _json({"cards": [c.model_dump(mode="json") for c in cards]})
+
+    async def read_card(request: Request) -> Response:
+        who, cid = owner(request), card_id(request)
+        detail = board.get_card("user", cid, owner=who)
+        runs = board.list_runs("user", cid, owner=who)
+        body = detail.model_dump(mode="json")
+        body["runs"] = [r.model_dump(mode="json") for r in runs.runs]
+        body["total_cost_usd"] = runs.total_cost_usd
+        return _json(body)
+
+    async def create_card(request: Request) -> Response:
+        who = owner(request)
+        data = await _read_object(request, None)
+        return _json(board.create_card("user", data, owner=who).model_dump(mode="json"), 201)
+
+    async def update_card(request: Request) -> Response:
+        who = owner(request)
+        data = await _read_object(request, None)
+        card = board.update_card("user", card_id(request), data, owner=who)
+        return _json(card.model_dump(mode="json"))
+
+    async def move_card(request: Request) -> Response:
+        who = owner(request)
+        data = await _read_object(request, ("status",))
+        card = board.move_card("user", card_id(request), text_field(data, "status"), owner=who)
+        return _json(card.model_dump(mode="json"))
+
+    async def add_comment(request: Request) -> Response:
+        who = owner(request)
+        data = await _read_object(request, ("body",))
+        body = text_field(data, "body")
+        comment = board.add_comment_for("user", card_id(request), body, owner=who)
+        return _json(comment.model_dump(mode="json"), 201)
+
+    async def deliverable(request: Request) -> Response:
+        response = serve_deliverable(board, files, card_id(request), owner=owner(request))
+        if response is None:
+            return _error(404, "not_found", "Livrable introuvable.")
+        response.headers["cache-control"] = "no-store"
+        return response
 
     async def list_users(request: Request) -> Response:
         views = board.accounts.list_accounts(caller(request))
@@ -206,6 +276,14 @@ def create_api(board: Board, verifier: IdentityVerifier) -> ASGIApp:
             Route("/api/session", _handled(open_session), methods=["POST"]),
             Route("/api/session", _handled(close_session), methods=["DELETE"]),
             Route("/api/me", _handled(me), methods=["GET"]),
+            Route("/api/meta", _handled(read_meta), methods=["GET"]),
+            Route("/api/cards", _handled(list_cards), methods=["GET"]),
+            Route("/api/cards", _handled(create_card), methods=["POST"]),
+            Route("/api/cards/{card_id:int}", _handled(read_card), methods=["GET"]),
+            Route("/api/cards/{card_id:int}", _handled(update_card), methods=["PATCH"]),
+            Route("/api/cards/{card_id:int}/move", _handled(move_card), methods=["POST"]),
+            Route("/api/cards/{card_id:int}/comments", _handled(add_comment), methods=["POST"]),
+            Route("/api/cards/{card_id:int}/deliverable", _handled(deliverable), methods=["GET"]),
             Route("/api/admin/users", _handled(list_users), methods=["GET"]),
             Route("/api/admin/users/{account_id:int}", _handled(update_user), methods=["PATCH"]),
             Route("/api/admin/invitations", _handled(list_invitations), methods=["GET"]),

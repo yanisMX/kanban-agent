@@ -479,6 +479,10 @@ class _SqliteTransaction:
         row = self._conn.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
         return _run(row) if row else None
 
+    def runs_of(self, card_id: int) -> list[Run]:
+        rows = self._conn.execute("SELECT * FROM runs WHERE card_id = ? ORDER BY id", (card_id,))
+        return [_run(r) for r in rows.fetchall()]
+
     def running_run(self, card_id: int) -> Run | None:
         row = self._conn.execute(
             "SELECT * FROM runs WHERE card_id = ? AND status = 'running'", (card_id,)

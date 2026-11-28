@@ -67,9 +67,11 @@ def create_app(
 
     board = kanban.state.board
     identity = FirebaseVerifier(project_id, clock=clock) if verifier is None else verifier
-    api = SessionGuard(create_api(board, identity), board.accounts, domain=values.get("DOMAIN") or "")
     work_root = Path(values.get("WORK_ROOT") or "/work")
     files = LocalCardFiles(work_root / "cards")
+    api = SessionGuard(
+        create_api(board, identity, files), board.accounts, domain=values.get("DOMAIN") or ""
+    )
     orchestrator = Orchestrator(
         board,
         SdkRunner() if runner is None else runner,

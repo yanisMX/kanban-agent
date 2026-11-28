@@ -44,33 +44,37 @@ def deliverable_app(board: Board, files: CardFiles, *, owner: int | None = None)
                 {"detail": "Méthode non autorisée."}, status_code=405, headers={"Allow": "GET"}
             )
         else:
-            response = _serve(board, files, int(request.path_params["card_id"]), owner)
+            served = serve_deliverable(board, files, int(request.path_params["card_id"]), owner=owner)
+            response = served or JSONResponse(_NOT_FOUND, status_code=404)
         await response(scope, receive, send)
 
     return app
 
 
-def _serve(board: Board, files: CardFiles, card_id: int, owner: int | None) -> Response:
+def serve_deliverable(
+    board: Board, files: CardFiles, card_id: int, *, owner: int | None
+) -> Response | None:
+    """Livrable en pièce jointe ; `None` si la carte ou le livrable est absent."""
     try:
         card = board.get_card("user", card_id, owner=owner)
     except KanbanError:
-        return JSONResponse(_NOT_FOUND, status_code=404)
+        return None
     fmt = card.params.output_format
     path = files.deliverable(card_id, fmt)
     if path is None:
-        return JSONResponse(_NOT_FOUND, status_code=404)
+        return None
     try:  # O_NOFOLLOW : un lien posé après le contrôle donne ELOOP, jamais la lecture de sa cible (D7)
         fd = os.open(path, _OPEN_FLAGS)
     except OSError:
-        return JSONResponse(_NOT_FOUND, status_code=404)
+        return None
     try:
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode):
             os.close(fd)
-            return JSONResponse(_NOT_FOUND, status_code=404)
+            return None
     except OSError:
         os.close(fd)
-        return JSONResponse(_NOT_FOUND, status_code=404)
+        return None
     stream = os.fdopen(fd, "rb", buffering=0)  # prend le descripteur ; close() est idempotent
     return StreamingResponse(
         _chunks(stream),

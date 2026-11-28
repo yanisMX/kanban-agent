@@ -178,6 +178,13 @@ class Run(BaseModel):
     cancel_requested: bool = False
 
 
+class CardRuns(BaseModel):
+    """Exécutions d'une carte par `id` croissant et somme des coûts des exécutions closes."""
+
+    runs: list[Run]
+    total_cost_usd: float
+
+
 class Schedule(BaseModel):
     """Vue de la file, lue en une transaction par l'orchestrateur.
 
