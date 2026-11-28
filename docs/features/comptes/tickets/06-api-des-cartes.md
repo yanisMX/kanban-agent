@@ -14,6 +14,7 @@ Les routes de cartes de `/api` : lister, lire (avec commentaires, exécutions et
 - [ ] `GET /api/meta` égale les listes et bornes du modèle (critère 27)
 - [ ] Chaque erreur du cœur a la forme et le code de la table de la spec ; une exception imprévue donne 500 générique et une trace `ERROR` (critère 28)
 - [ ] `author`, `owner_id`, `actor` ou `user_id` dans le corps : 422 ; le commentaire est signé par la session (critère 29)
+- [ ] `web.api` passe toujours `owner=` explicitement, pris de la session, à chaque méthode du cœur ; le test paramétré du critère 14 est joué avec A = un proche et B = l'administrateur, si bien qu'une route qui oublie `owner=` (défaut provisoire : administrateur, ticket 05) rend un test rouge (reviews 05-2 et 05-security-1)
 - [ ] Tous les tests existants passent
 
 ## Seams under test
