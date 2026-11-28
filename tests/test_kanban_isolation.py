@@ -26,6 +26,7 @@ from app.kanban.board import Board
 from app.kanban.mcp_server import create_server
 from app.kanban.model import VerifiedIdentity
 from app.kanban.sqlite_store import open_board
+from app.orchestrator.profiles import ServerLimits
 
 PROCHE_EMAIL = "proche@example.org"
 SIX_TOOLS = {"list_cards", "get_card", "create_card", "update_card", "move_card", "add_comment"}
@@ -396,3 +397,50 @@ def test_the_orchestrator_still_runs_the_card_of_a_member_to_review(tmp_path: Pa
     card = env.board.get_card("user", card_id, **owned(env.board.get_card, proche.id))
     assert card.status == "in_review"
     assert [comment.author for comment in card.comments][-1] == "reviewer"
+
+
+# --- création et commentaires automatiques : le propriétaire vient de l'appelant (F-016) ---------
+
+
+@pytest.mark.factory_green_ok(
+    reason="`create_card` accepte déjà `owner=` ; garde contre un rattachement à l'administrateur"
+)
+def test_a_card_created_for_a_member_belongs_to_the_member_without_any_correction(
+    tmp_path: Path,
+) -> None:
+    db = tmp_path / "kanban.db"
+    board = open_board(db, admin_email=ADMIN_EMAIL)
+    admin = board.accounts.admin()
+    board.accounts.invite(admin.id, PROCHE_EMAIL)
+    proche = board.accounts.sign_in(
+        VerifiedIdentity(uid="uid-proche", email=PROCHE_EMAIL, email_verified=True), "secret-proche"
+    )
+    data = {**CARD, "params": {**PARAMS, "output_format": "pdf"}}
+    card = board.create_card("user", data, owner=proche.id)
+    board.close()
+    assert card.owner_id == proche.id
+    assert sql(db, "SELECT owner_id FROM cards WHERE id = ?", (card.id,)) == [(proche.id,)]
+
+
+@pytest.mark.factory_green_ok(
+    reason="le plafond commente déjà la carte du proche ; garde contre `owner=None` dans `_comment`"
+)
+def test_the_orchestrator_writes_its_cap_comment_on_the_card_of_a_member(tmp_path: Path) -> None:
+    limits = ServerLimits(max_turns=20, max_budget_usd=0.5, daily_budget_usd=0.07, max_concurrent_runs=1)
+    env = make_env(tmp_path, limits=limits)
+    admin = env.board.accounts.admin()
+    env.board.accounts.invite(admin.id, PROCHE_EMAIL)
+    proche = env.board.accounts.sign_in(
+        VerifiedIdentity(uid="uid-proche", email=PROCHE_EMAIL, email_verified=True), "secret-proche"
+    )
+    opened = env.submit()
+    member_card = new_card(env.board, proche.id, output_format="md")
+    sql(tmp_path / "kanban.db", "UPDATE cards SET owner_id = ? WHERE id = ?", (proche.id, member_card))
+    env.board.move_card("user", member_card, "in_progress", owner=proche.id)
+    env.board.start_run("triage", opened, "triage", budget_usd=0.05)  # ouverte à la main, jamais close
+
+    asyncio.run(settle(env, 3))
+
+    thread = env.board.get_card("user", member_card, owner=proche.id).comments
+    assert [comment.author for comment in thread] == ["triage"]
+    assert "Budget du jour atteint" in thread[0].body
