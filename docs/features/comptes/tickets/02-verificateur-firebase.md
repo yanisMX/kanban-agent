@@ -1,6 +1,6 @@
 # 02: Vérificateur Firebase
 
-Status: ready
+Status: in-progress
 Blocked by: 01
 Spec stories: 2, 13, 20
 Security boundary: yes
