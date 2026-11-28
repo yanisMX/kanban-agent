@@ -874,3 +874,9 @@ Modèle de menaces de la fonctionnalité (skill security-threat-model). Il compl
 - `app/identity/{__init__,ports,firebase}.py` et `app/web/{__init__,session,api}.py` créés vides (docstring seule), pour que les contrats citent des modules existants ; les tickets 02 et suivants les remplissent.
 - `.env.example` et `.github/workflows/deploy.yml` : `ADMIN_EMAIL`, `FIREBASE_PROJECT_ID`, `DAILY_BUDGET_USD=8`, commentaire des deux sources.
 - Revue 01-1 : le contrat « Seul l adaptateur Firebase importe JWT et le client HTTP » gagne `allow_indirect_imports = true`. Sans cela, la chaîne `app.server -> app.identity.firebase -> jwt` serait refusée, et `create_app` ne pourrait pas construire `FirebaseVerifier`. Un import direct de `jwt`, `httpx` ou `cryptography` dans `app.server`, `app.web` ou `app.kanban` reste interdit.
+
+**Ticket 02.**
+- `app/kanban/model.py` : `VerifiedIdentity` ajouté (prévu au plan, absent des squelettes).
+- `app/identity/ports.py` : `IdentityVerifier` (Protocol), `IdentityError`, `IdentityUnavailable`.
+- `app/identity/firebase.py` : `KeysResponse` (dataclass), `FirebaseVerifier`, `fetch_google_keys` (non testé : aucun point d'injection HTTP). `fetch_keys` vaut `None` par défaut et prend alors `fetch_google_keys`. `load_firebase_project_id` n'est pas encore écrit (ticket 03 ou serveur).
+

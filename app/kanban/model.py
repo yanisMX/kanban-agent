@@ -169,3 +169,13 @@ class Schedule(BaseModel):
     cancelling: list[Run]
     running: list[Run]
     spent_usd: float
+
+
+class VerifiedIdentity(BaseModel):
+    """Identité rendue par un `IdentityVerifier` ; l'adresse n'est pas encore normalisée."""
+
+    model_config = ConfigDict(frozen=True)
+
+    uid: str = Field(min_length=1, max_length=128)
+    email: str = Field(min_length=1, max_length=320)
+    email_verified: bool
