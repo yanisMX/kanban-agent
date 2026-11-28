@@ -1,6 +1,6 @@
 # 04: Invitations et comptes
 
-Status: ready
+Status: in-progress
 Blocked by: 03
 Spec stories: 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 27, 42
 Security boundary: yes
