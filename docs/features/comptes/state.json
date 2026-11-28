@@ -16,10 +16,10 @@
       "attempts": 0
     },
     "02": {
-      "phase": "security-review",
+      "phase": "tests-fix",
       "security_boundary": true,
       "review_cycles": 1,
-      "security_cycles": 0,
+      "security_cycles": 1,
       "attempts": 0
     },
     "03": {
