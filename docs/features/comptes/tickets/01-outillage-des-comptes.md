@@ -1,6 +1,6 @@
 # 01: Outillage des comptes
 
-Status: in-progress
+Status: done
 Blocked by: 00
 Spec stories: 13, 64
 Security boundary: no
