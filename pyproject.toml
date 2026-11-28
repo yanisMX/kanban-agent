@@ -4,9 +4,11 @@ version = "0.1.0"
 requires-python = ">=3.11"
 dependencies = [
     "claude-agent-sdk",
+    "httpx>=0.28,<1",
     "matplotlib==3.11.2",
     "mcp>=2.3,<3",
     "pydantic>=2",
+    "pyjwt[crypto]>=2.10,<3",
     "starlette",
     "uvicorn[standard]",
 ]
@@ -54,7 +56,12 @@ forbidden_modules = ["pytest"]
 [[tool.importlinter.contracts]]
 name = "Le coeur du Kanban est pur"
 type = "forbidden"
-source_modules = ["app.kanban.model", "app.kanban.errors", "app.kanban.board"]
+source_modules = [
+    "app.kanban.model",
+    "app.kanban.errors",
+    "app.kanban.board",
+    "app.kanban.accounts",
+]
 forbidden_modules = [
     "sqlite3",
     "os",
@@ -66,6 +73,12 @@ forbidden_modules = [
     "claude_agent_sdk",
     "app.kanban.sqlite_store",
     "app.kanban.mcp_server",
+    "app.kanban.http_app",
+    "app.web",
+    "app.identity.firebase",
+    "jwt",
+    "httpx",
+    "cryptography",
 ]
 
 [[tool.importlinter.contracts]]
@@ -97,6 +110,10 @@ forbidden_modules = [
     "app.orchestrator.deliverable_http",
     "app.orchestrator.chart_draw",
     "matplotlib",
+    "app.web",
+    "app.identity.firebase",
+    "jwt",
+    "httpx",
 ]
 
 [[tool.importlinter.contracts]]
@@ -115,6 +132,8 @@ source_modules = [
     "app.orchestrator.deliverable_http",
     "app.orchestrator.charts",
     "app.orchestrator.chart_draw",
+    "app.web",
+    "app.identity",
 ]
 forbidden_modules = ["claude_agent_sdk"]
 
@@ -134,6 +153,8 @@ source_modules = [
     "app.orchestrator.deliverable_http",
     "app.orchestrator.sdk_runner",
     "app.orchestrator.charts",
+    "app.web",
+    "app.identity",
 ]
 forbidden_modules = ["matplotlib"]
 
@@ -185,5 +206,73 @@ forbidden_modules = [
 [[tool.importlinter.contracts]]
 name = "La racine de composition est au sommet"
 type = "forbidden"
-source_modules = ["app.kanban", "app.orchestrator"]
+source_modules = ["app.kanban", "app.orchestrator", "app.web", "app.identity"]
 forbidden_modules = ["app.server"]
+
+[[tool.importlinter.contracts]]
+name = "Le tableau ignore le web et l identite"
+type = "forbidden"
+source_modules = ["app.kanban"]
+forbidden_modules = ["app.web", "app.identity"]
+
+[[tool.importlinter.contracts]]
+name = "Le port d identite est pur"
+type = "forbidden"
+source_modules = ["app.identity.ports"]
+forbidden_modules = [
+    "sqlite3",
+    "os",
+    "subprocess",
+    "socket",
+    "starlette",
+    "mcp",
+    "claude_agent_sdk",
+    "jwt",
+    "httpx",
+    "cryptography",
+    "app.identity.firebase",
+    "app.kanban.sqlite_store",
+]
+
+[[tool.importlinter.contracts]]
+name = "Seul l adaptateur Firebase importe JWT et le client HTTP"
+type = "forbidden"
+source_modules = [
+    "app.kanban",
+    "app.orchestrator",
+    "app.web",
+    "app.identity.ports",
+    "app.server",
+]
+forbidden_modules = ["jwt", "httpx", "cryptography"]
+
+[[tool.importlinter.contracts]]
+name = "L adaptateur Firebase est isole"
+type = "forbidden"
+source_modules = ["app.identity.firebase"]
+forbidden_modules = [
+    "app.kanban.board",
+    "app.kanban.accounts",
+    "app.kanban.sqlite_store",
+    "app.kanban.mcp_server",
+    "app.web",
+    "app.orchestrator",
+    "starlette",
+    "mcp",
+    "claude_agent_sdk",
+]
+
+[[tool.importlinter.contracts]]
+name = "L adaptateur web n importe ni MCP ni le SDK"
+type = "forbidden"
+source_modules = ["app.web"]
+forbidden_modules = [
+    "mcp",
+    "claude_agent_sdk",
+    "app.kanban.mcp_server",
+    "app.kanban.http_app",
+    "app.kanban.sqlite_store",
+    "app.identity.firebase",
+    "app.orchestrator.sdk_runner",
+    "app.orchestrator.reconciler",
+]

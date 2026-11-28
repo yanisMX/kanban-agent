@@ -868,3 +868,8 @@ Modèle de menaces de la fonctionnalité (skill security-threat-model). Il compl
 - `app/kanban/sqlite_store.py` : schéma v4, migrations v1/v2/v3 → v4 en une transaction, `open_board(..., admin_email=)` (adresse normalisée avant tout accès à la base ; adoption de `ADMIN_EMAIL` tant que l'administrateur n'a pas d'`uid`).
 - `app/kanban/http_app.py` : passe `ADMIN_EMAIL` (facultatif) à `open_board`.
 - `app/server.py` : `ConfigError` ; refus de démarrer sans `ADMIN_EMAIL` ou `FIREBASE_PROJECT_ID` (le message nomme la variable). `FIREBASE_PROJECT_ID` n'est pas encore utilisé (ticket 02).
+
+**Ticket 01.**
+- `pyproject.toml`, `requirements.txt`, `uv.lock` : `pyjwt[crypto]>=2.10,<3` et `httpx>=0.28,<1` déclarés ; contrats d'import de la section « Contrats d'import » ajoutés.
+- `app/identity/{__init__,ports,firebase}.py` et `app/web/{__init__,session,api}.py` créés vides (docstring seule), pour que les contrats citent des modules existants ; les tickets 02 et suivants les remplissent.
+- `.env.example` et `.github/workflows/deploy.yml` : `ADMIN_EMAIL`, `FIREBASE_PROJECT_ID`, `DAILY_BUDGET_USD=8`, commentaire des deux sources.
