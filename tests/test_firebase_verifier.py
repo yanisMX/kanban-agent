@@ -395,3 +395,72 @@ def test_an_unknown_kid_is_refused_even_after_a_new_download() -> None:
     expect_refused(verifier, sign(claims(), kid="kid-inconnu"))
 
     assert keys.calls == 2
+
+
+# --- Corrections de la review 02-1 ----------------------------------------------------------------
+
+_OTHER_RSA_ALGORITHMS = [
+    pytest.param(
+        algorithm,
+        marks=pytest.mark.factory_green_ok(
+            reason="le contrôle d'algorithme existe déjà dans l'adaptateur"
+        ),
+        id=algorithm,
+    )
+    for algorithm in ("RS384", "RS512", "PS256")
+]
+
+
+@pytest.mark.parametrize("algorithm", _OTHER_RSA_ALGORITHMS)
+def test_a_token_really_signed_with_another_rsa_algorithm_is_refused(algorithm: str) -> None:
+    token = jwt.encode(claims(), KEY, algorithm=algorithm, headers={"kid": KID})
+
+    expect_refused(make_verifier(), token)
+
+
+_SKEW_CASES = [
+    pytest.param(
+        NOW_TS + 61,
+        True,
+        marks=pytest.mark.factory_green_ok(reason="la borne de 60 s existe déjà dans l'adaptateur"),
+        id="61s_ahead_is_refused",
+    ),
+    pytest.param(
+        NOW_TS + 60,
+        False,
+        marks=pytest.mark.factory_green_ok(reason="la borne de 60 s existe déjà dans l'adaptateur"),
+        id="60s_ahead_is_accepted",
+    ),
+]
+
+
+@pytest.mark.parametrize("stamp, refused", _SKEW_CASES)
+@pytest.mark.parametrize("field", ["iat", "auth_time"])
+def test_the_clock_skew_is_sixty_seconds(field: str, stamp: int, refused: bool) -> None:
+    token = sign(claims(**{field: stamp}))
+
+    if refused:
+        expect_refused(make_verifier(), token)
+    else:
+        assert verify(make_verifier(), token).uid == "uid-1"
+
+
+@pytest.mark.factory_green_ok(reason="le chemin d'échec du nouveau téléchargement existe déjà")
+def test_a_failed_new_download_refuses_the_unknown_kid_and_keeps_the_old_keys() -> None:
+    keys = FakeKeys({KID: KEY})
+    clock = FakeClock()
+    verifier = make_verifier(keys, clock)
+    verify(verifier, sign(claims(exp=NOW_TS + 9_000)))
+    keys.fail()
+    clock.advance(120)
+
+    expect_refused(verifier, sign(claims(exp=NOW_TS + 9_000), kid="kid-inconnu"))
+    identity = verify(verifier, sign(claims(exp=NOW_TS + 9_000)))
+
+    assert identity.uid == "uid-1"
+    assert keys.calls == 2
+
+
+@pytest.mark.factory_green_ok(reason="exp est déjà exigé par l'adaptateur")
+def test_a_token_without_exp_is_refused() -> None:
+    expect_refused(make_verifier(), sign(claims(exp=ABSENT)))
