@@ -1,6 +1,6 @@
 # 12: Documentation des comptes
 
-Status: ready
+Status: done
 Blocked by: 02, 08, 11
 Spec stories: 65
 Security boundary: no

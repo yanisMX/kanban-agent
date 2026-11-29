@@ -4,17 +4,170 @@
 
 > Le badge s'affiche quand le dépôt est public ; tant qu'il est privé, l'image reste vide pour un visiteur non connecté. La CI (`make check` : formatage, lint, types stricts, contrats d'imports, recherche de secrets, puis `pytest`) tourne à chaque push et à chaque pull request.
 
-Un **Kanban agentique** : un tableau dont les cartes décrivent des demandes de travail, réalisées par des agents spécialisés. On passe une carte « En cours », et un agent la réalise ; un juge relit la présentation du livrable et demande au besoin des retouches ; la carte arrive ensuite « En revue » avec son livrable en Markdown, PDF ou Word. Seul l'utilisateur la passe « Terminé ». Le dépôt contient trois choses :
+Un **Kanban agentique** : un tableau dont les cartes décrivent des demandes de travail, réalisées par des agents spécialisés. On passe une carte « En cours », et un agent la réalise ; un juge relit la présentation du livrable et demande au besoin des retouches ; la carte arrive ensuite « En revue » avec son livrable en Markdown, PDF ou Word. Seul son propriétaire la passe « Terminé ». Depuis l'étape 5a, le tableau a des **comptes** : l'administrateur et quelques proches invités, chacun avec ses cartes et son plafond de dépense. Le dépôt contient quatre choses :
 
 1. **Le tableau Kanban** (`app/kanban/`) : le tableau, ses règles et deux portes d'entrée MCP, avec les mêmes six outils.
    - En **stdio**, sur le poste (étape 1) : Claude Code lance le serveur, l'identité est fixée par `KANBAN_ACTOR`. Ce mode ne lance jamais d'agent.
    - En **HTTP**, en ligne sous `/mcp` (étape 2) : chaque requête est authentifiée par le jeton de l'utilisateur, et l'identité se déduit du jeton.
 2. **L'orchestrateur et ses agents** (`app/orchestrator/`, étape 3) : du code déterministe qui fait avancer chaque carte « En cours », un agent de **tri** (Haiku), un **agent Rapport** (Sonnet) et un **juge** (Sonnet, étape 4), une conversion isolée vers PDF ou Word avec des graphiques dessinés par le serveur, et une route qui sert le livrable.
-3. **Le déploiement sur Hetzner** : Docker, Caddy et GitHub Actions.
+3. **Les comptes et l'API web** (`app/kanban/accounts.py`, `app/identity/`, `app/web/`, étape 5a) : invitations, connexion par Firebase, sessions serveur, isolation des cartes, deux sources de facturation, plafonds par personne et une API JSON sous `/api` pour le futur front.
+4. **Le déploiement sur Hetzner** : Docker, Caddy et GitHub Actions.
 
-En production, un seul processus sert le tout : `app/server.py` monte le tableau sous `/mcp`, la route du livrable et `/health`, et démarre l'orchestrateur avec l'application. Le tableau n'importe jamais l'orchestrateur : seule cette racine les assemble.
+En production, un seul processus sert le tout : `app/server.py` monte le tableau sous `/mcp`, l'API web sous `/api`, la route du livrable et `/health`, et démarre l'orchestrateur avec l'application. Le tableau n'importe jamais l'orchestrateur : seule cette racine les assemble.
 
-La langue du domaine (carte, statut, phase, déplacement, rejet, Échec, acquittement, verrou, acteur, tri, réalisation, relecture, retouche, livrable…) est fixée par [`GLOSSARY.md`](GLOSSARY.md).
+La langue du domaine (carte, statut, phase, déplacement, rejet, Échec, acquittement, verrou, acteur, tri, réalisation, relecture, retouche, livrable, compte, propriétaire, invitation, session, source de facturation, plafond personnel…) est fixée par [`GLOSSARY.md`](GLOSSARY.md).
+
+---
+
+## Les comptes : invitations, sessions et facturation (étape 5a)
+
+L'étape 5 ouvre le tableau au navigateur et à quelques proches. Elle se fait en deux fonctionnalités : **`comptes`** (le serveur, décrit ici), puis **`interface`** (le front React). Après `comptes`, le serveur a tout ce dont le front aura besoin, mais aucune page web : la connexion par navigateur arrive avec `interface`. Claude Code sur le Mac continue de marcher sans changement.
+
+```
+navigateur ──HTTPS──▶ Caddy ──▶ app/server.py
+                                 ├─ /api/* ─▶ gardien de session (Origin, cookie __Host-session)
+                                 │             └─▶ app/web/api.py ─▶ cœur (compte = celui de la session)
+                                 │                  POST /api/session ─▶ vérificateur Firebase (app/identity/firebase.py)
+                                 ├─ /mcp, /cards/{id}/deliverable ─▶ jeton Bearer ─▶ cœur (compte = administrateur)
+                                 └─ orchestrateur ─▶ source de la carte : abonnement (administrateur) ou clé API (proche)
+```
+
+### Qui entre, et comment
+
+- **Firebase prouve qui est la personne** (lien par e-mail ou compte Google). Le serveur vérifie lui-même le jeton d'identité : signature RS256 seule, clés publiques de Google, audience et émetteur du projet, dates, adresse vérifiée. Le jeton ne sert qu'à ouvrir la session. Firebase est derrière un adaptateur (`app/identity/firebase.py`) : le reste du code ne connaît qu'une identité vérifiée.
+- **L'accès se fait sur invitation.** L'administrateur invite une adresse. La première connexion avec cette adresse, vérifiée par Firebase, crée le compte et consomme l'invitation. Ensuite, l'identifiant stable de Firebase (`uid`) fait foi, pas l'adresse : un changement d'adresse ne donne pas le compte à un autre. Sans invitation, ou pour un compte désactivé, le serveur répond 403 `access_denied`, la même réponse dans les deux cas, et rien n'est écrit en base.
+- **Le compte administrateur naît à la migration**, depuis `ADMIN_EMAIL`, sans `uid`. La première connexion vérifiée avec cette adresse le lie à son `uid`. Tant qu'il n'est pas lié, le serveur reprend `ADMIN_EMAIL` à chaque démarrage : une faute de frappe se corrige en changeant la variable.
+- **La session vit en base.** Après la vérification, le serveur tire un secret de 256 bits et le pose dans le cookie `__Host-session` (`HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/`, sans `Domain`). La base ne garde que son empreinte SHA-256 : une base volée n'ouvre aucune session. Une session expire après 7 jours sans usage, et 30 jours après la connexion dans tous les cas. `DELETE /api/session` la supprime. Désactiver un compte supprime aussitôt toutes ses sessions.
+- **Un seul mode par route.** `/api/*` s'ouvre par le cookie seul : un jeton Bearer y reçoit 401. `/mcp` et `/cards/{id}/deliverable` s'ouvrent par le jeton seul : un cookie y reçoit 401.
+- **CSRF.** Toute écriture sur `/api` (`POST`, `PATCH`, `DELETE`, connexion comprise) exige un en-tête `Origin` égal à `https://<DOMAIN>`. Sinon, le serveur répond 403 sans rien faire.
+
+### Chacun ses cartes
+
+- **Chaque carte a un propriétaire**, le compte qui l'a créée. Le cœur du tableau applique l'isolation, pour toutes les portes d'entrée. La carte d'un autre compte répond 404, avec le même corps qu'une carte qui n'existe pas : le serveur ne révèle même pas qu'elle existe.
+- **L'administrateur gère des comptes, jamais le contenu des autres.** Il ne voit aucune carte d'un proche, ni par le web ni par le MCP.
+- **Le jeton MCP agit comme l'administrateur**, comme le mode stdio et la route du livrable par jeton. La migration rattache toutes les cartes existantes à son compte.
+- **L'identité vient de la session**, jamais du corps de la requête : un champ `author`, `owner_id`, `actor` ou `user_id` reçoit 422. Un commentaire est signé `user` ; le propriétaire de la carte dit de quelle personne il s'agit.
+- **Seul le propriétaire, sous `user`, passe sa carte « Terminé ».**
+- **La suppression** (`DELETE /api/cards/{id}`) n'existe que dans l'API web, jamais dans le MCP. La carte disparaît partout (web, MCP, file de l'orchestrateur) et son dossier est effacé du disque. Ses exécutions restent en base et comptent toujours dans les dépenses du jour : supprimer une carte ne remet aucun plafond à zéro. Pendant une exécution, la suppression est refusée (409).
+- **Paramètres facultatifs.** `subject`, `goal`, `audience` et `depth` sont facultatifs ; `depth` vaut alors `summary`. L'agent déduit le sujet du titre et de la description ; le tri demande des précisions s'il manque l'essentiel.
+
+### Deux sources de facturation
+
+| | Administrateur | Proche |
+|---|---|---|
+| Source | abonnement (`CLAUDE_CODE_OAUTH_TOKEN`) | clé API (`ANTHROPIC_API_KEY`) |
+| Plafond personnel par défaut | 3 $ par jour | 1 $ par jour (à la création du compte) |
+| Identifiant absent | la carte prend l'Échec `error` | la carte attend « En cours », sans Échec, avec un seul commentaire |
+
+- **Pourquoi.** L'abonnement est personnel : les conditions d'Anthropic interdisent de le partager. La carte d'un proche ne part jamais avec l'abonnement, même si la clé API manque. Il n'y a aucun repli.
+- **Comment.** À chaque exécution, le serveur pose la valeur de la source choisie et une chaîne vide pour l'autre (il vide aussi `ANTHROPIC_AUTH_TOKEN`). Le processus du serveur connaît les deux valeurs, et le CLI de Claude donne la priorité à `ANTHROPIC_API_KEY` : la chaîne vide l'empêche de prendre la mauvaise.
+- **La clé API est facultative.** Le serveur démarre sans elle, et les cartes de l'administrateur partent. Elle n'est lue qu'au **démarrage** : après l'avoir ajoutée ou retirée, relance le dernier run Deploy. Sans redémarrage, le serveur garde l'état du démarrage : les cartes des proches continuent d'attendre, ou partent encore avec l'ancienne clé.
+- **Une limite d'usage par source.** Une limite atteinte sur l'abonnement met en pause les cartes de l'abonnement seulement ; une carte d'un proche part pendant cette pause. L'inverse vaut pour la clé API. Le quota de l'abonnement est partagé avec Claude Code sur le Mac.
+
+### Les plafonds
+
+Avant chaque lancement, l'orchestrateur vérifie, dans cet ordre :
+
+1. **Le plafond quotidien** (`DAILY_BUDGET_USD`, 8 $ par défaut) : le filet absolu, toutes sources et tous comptes confondus. Il vit hors de la base : une erreur de réglage dans l'administration ne peut pas le dépasser.
+2. **Le plafond personnel** du propriétaire de la carte (3 $ pour l'administrateur, 1 $ pour un proche).
+3. **Le plafond de la clé API** (5 $ par jour), pour toutes les cartes des proches ensemble.
+
+Une carte bloquée attend « En cours », sans Échec, avec un seul commentaire par jour. Elle repart d'elle-même après minuit UTC. Elle ne bloque pas les autres : l'orchestrateur essaie la carte suivante au même passage. Les plafonds 2 et 3 vivent en base : l'administrateur les règle par `/api/admin`, et la valeur s'applique au passage suivant, sans redémarrage. Les exécutions des cartes supprimées comptent toujours. Pose en plus une **limite mensuelle de 20 $** dans la console Anthropic, hors code.
+
+### L'API `/api`
+
+Toutes les routes répondent en JSON, sauf le livrable. Une erreur a toujours la forme `{"error": "<code>", "detail": "<message>"}` : 401 sans session valide, 403 pour un rôle ou une `Origin` refusés, 404 pour une carte introuvable, 409 pour un conflit, 422 pour une entrée invalide, 503 si les clés de Google sont inaccessibles, 500 sans détail pour une erreur imprévue.
+
+| Route | Rôle |
+|---|---|
+| `POST /api/session` `{"id_token"}`, `DELETE /api/session` | ouvrir, fermer la session |
+| `GET /api/me` | adresse et rôle du compte |
+| `GET /api/meta` | listes fermées, transitions et bornes du modèle |
+| `GET`, `POST /api/cards` ; `GET`, `PATCH`, `DELETE /api/cards/{id}` | mes cartes (la lecture donne aussi les commentaires, les exécutions et le coût total) |
+| `POST /api/cards/{id}/move` `{"status"}`, `POST /api/cards/{id}/comments` `{"body"}` | déplacer, commenter |
+| `GET /api/cards/{id}/deliverable` | le livrable, en pièce jointe |
+| `GET /api/schedule` | ma dépense du jour, mon plafond, la pause de ma source |
+| `GET /api/admin/users`, `PATCH /api/admin/users/{id}` `{"status"?, "daily_budget_usd"?}` | comptes : lister, désactiver, réactiver, régler le plafond |
+| `GET`, `POST /api/admin/invitations` `{"email"}`, `DELETE /api/admin/invitations/{id}` | invitations : lister, inviter, retirer une invitation pas encore utilisée |
+| `GET`, `PATCH /api/admin/settings` `{"api_key_daily_budget_usd"}` | plafond de la clé API |
+
+Un compte `member` reçoit 403 sur toute route `/api/admin`. L'administrateur ne peut pas désactiver son propre compte (409).
+
+### Mettre en place les comptes
+
+Fais ces étapes dans l'ordre.
+
+**1. Créer le projet Firebase.** Dans la [console Firebase](https://console.firebase.google.com) :
+
+1. Crée un projet (Google Analytics est inutile).
+2. Dans **Authentication**, onglet **Sign-in method**, active **E-mail/Mot de passe** avec **Lien envoyé par e-mail (connexion sans mot de passe)**, puis **Google**.
+3. Dans **Authentication**, onglet **Settings**, **Domaines autorisés** : ajoute ton `DOMAIN` (par exemple `203-0-113-42.sslip.io`).
+4. Dans les **Paramètres du projet**, relève l'**ID du projet** : c'est `FIREBASE_PROJECT_ID`. Il n'est pas secret. La configuration Web du projet servira au front (`interface`).
+5. Défense en profondeur, si la console le permet (après le passage à Identity Platform) : ferme les inscriptions publiques. Le serveur ne s'y fie pas : l'invitation reste la vraie défense.
+
+L'offre gratuite (Spark) envoie 5 liens de connexion par e-mail par jour pour tout le projet. Cela suffit pour un petit cercle : une session dure 7 à 30 jours, et la connexion Google n'envoie aucun e-mail.
+
+**2. Poser les variables du dépôt.** `ADMIN_EMAIL` est l'adresse vérifiée de ton compte Google ou Firebase. Vérifie son orthographe : une faute vers une adresse réelle donnerait le rôle d'administrateur à son titulaire.
+
+```bash
+# Mac
+gh variable set ADMIN_EMAIL --body "moi@example.org"
+gh variable set FIREBASE_PROJECT_ID --body "kanban-agent-1234"
+gh variable set DAILY_BUDGET_USD --body "8"
+```
+
+Si `DAILY_BUDGET_USD` valait 3 dans GitHub, cette valeur l'emporte sur le défaut : remets-la à 8 (3 $ pour toi, plus 5 $ de clé API). Sans `ADMIN_EMAIL` ou `FIREBASE_PROJECT_ID`, le serveur refuse de démarrer, avec un message qui nomme la variable. Ne pose pas encore `ANTHROPIC_API_KEY` (voir l'étape 5).
+
+**3. Sauvegarder la base avant la migration.** Le premier démarrage migre la base en version 4, en une seule transaction. L'ancien code refuse ensuite une base v4 : pour revenir en arrière, il faut restaurer la sauvegarde.
+
+```bash
+# Mac : lancer la sauvegarde, puis attendre la fin du run
+gh workflow run backup.yml
+gh run watch "$(gh run list --workflow backup.yml --limit 1 --json databaseId -q '.[0].databaseId')"
+```
+
+Vérifie que le run a produit son artefact (voir [La base](#la-base--un-volume-à-part-et-sa-sauvegarde)) avant de fusionner.
+
+**4. Déployer et vérifier.** Fusionne dans `main`. Après le déploiement :
+
+```bash
+# Mac
+curl -fsS https://<DOMAIN>/health        # {"ok": true}
+curl -i https://<DOMAIN>/api/me          # 401 : aucune session
+```
+
+Dans Claude Code sur le Mac, relis les cartes 1 et 2 par le MCP `kanban` : elles doivent être là, inchangées. Vérifie ensuite, en lecture seule, qu'aucun fichier d'identifiants du CLI n'existe dans le volume `claude-state` :
+
+```bash
+# Serveur (console web Hetzner), dans ~/kanban-agent
+docker compose exec agent find /home/app/.claude -name .credentials.json
+```
+
+La commande ne doit rien afficher. Si elle affiche un fichier, arrête-toi : le CLI pourrait s'en servir en repli. Traite-le avant d'aller plus loin.
+
+**5. Le premier test réel, avant la clé API.** `ANTHROPIC_API_KEY` n'est pas encore posée en production. Depuis Claude Code, crée une carte Rapport (titre, description, type de tâche et format suffisent), puis passe-la « En cours ». Elle doit aller jusqu'à « En revue » avec l'abonnement. La console Anthropic ne doit montrer aucune dépense de clé API pour cette carte. Ce test prouve que tes cartes partent bien sur l'abonnement, et qu'un jeton d'abonnement manquant se verrait aussitôt. Ensuite seulement, pose la limite mensuelle dans la console Anthropic, puis la clé, et relance le déploiement (la clé n'est lue qu'au démarrage) :
+
+```bash
+# Mac : la commande lit la clé au clavier, sans l'afficher
+gh secret set ANTHROPIC_API_KEY
+gh run rerun "$(gh run list --workflow deploy.yml --branch main --limit 1 --json databaseId -q '.[0].databaseId')"
+```
+
+**6. Se connecter juste après le déploiement.** Ta première connexion lie le compte administrateur à ton `uid` Firebase ; ensuite, `ADMIN_EMAIL` n'est plus lue. Fais-la donc juste après le déploiement qui apporte la connexion par navigateur (le front de `interface`). Elle passe par `POST /api/session` avec le jeton d'identité que le front obtient de Firebase.
+
+**7. Inviter un proche.**
+
+> ⚠️ **N'invite aucun proche avant le pare-feu de sortie du conteneur.** Un proche peut demander à l'agent `WebFetch` vers un nom DNS public qui résout vers une adresse privée (SSRF), ou vers un site qui reçoit des données. Le garde de chemins refuse les adresses privées écrites en clair, pas les noms qui y mènent. Le pare-feu de sortie est un ticket `tooling` séparé, pas encore fait.
+
+Une fois le pare-feu en place, l'administrateur invite par l'API, avec sa session et l'en-tête `Origin` :
+
+```bash
+# Mac : cookie de session de l'administrateur dans ~/.kanban-cookie (fichier en 600)
+curl -fsS -b ~/.kanban-cookie -H "Origin: https://<DOMAIN>" -H "Content-Type: application/json" \
+  -d '{"email": "proche@example.org"}' https://<DOMAIN>/api/admin/invitations
+```
+
+Le front de `interface` fera la même chose par un formulaire. Le serveur n'envoie aucun e-mail : préviens le proche toi-même. Il se connecte ensuite avec l'adresse invitée, par un lien e-mail ou par Google. Son compte démarre à 1 $ par jour. Tu peux changer son plafond, ou le désactiver, par `PATCH /api/admin/users/{id}`.
 
 ---
 
@@ -76,7 +229,7 @@ L'agent Rapport n'a pas `Bash` : il ne trace rien lui-même. Il peut écrire dan
 | Rend | `{"verdict": "satisfied" \| "needs_fixes", "critiques": [{"location", "problem", "fix"}]}` |
 | Durée, tours, budget | 120 s, 3 tours, 0,15 $ (le budget de la carte ne s'applique pas) |
 
-Son prompt système ne dépend que du rôle et du type de tâche : deux cartes de même rôle et de même type reçoivent le même, octet pour octet. Coût au pire d'une carte : 3 réalisations à 0,50 $ et 3 jugements à 0,15 $, soit environ 2 $ ; le plafond quotidien (3 $) reste le disjoncteur.
+Son prompt système ne dépend que du rôle et du type de tâche : deux cartes de même rôle et de même type reçoivent le même, octet pour octet. Coût au pire d'une carte : 3 réalisations à 0,50 $ et 3 jugements à 0,15 $, soit environ 2 $ ; le plafond personnel (3 $ pour l'administrateur, 1 $ pour un proche) et le plafond quotidien (8 $) restent les disjoncteurs.
 
 ---
 
@@ -97,13 +250,13 @@ Orchestrateur (dans le serveur, un passage toutes les ~2 s)   │ lit la file
 Mac ── GET /cards/{id}/deliverable (jeton user) ──▶ livrable.md | rapport.pdf | rapport.docx
 ```
 
-1. **Le déclenchement.** Passer une carte « En cours » suffit, quelle que soit la porte d'entrée : l'orchestrateur ne réagit pas à un événement, il **réconcilie**. Un passage (`reconcile_once`) lit l'état du tableau et fait avancer la plus ancienne carte « En cours », sans badge et sans exécution en cours. Une carte passée « En cours » pendant un redémarrage est donc traitée au démarrage suivant.
+1. **Le déclenchement.** Passer une carte « En cours » suffit, quelle que soit la porte d'entrée : l'orchestrateur ne réagit pas à un événement, il **réconcilie**. Un passage (`reconcile_once`) lit l'état du tableau et fait avancer la plus ancienne carte « En cours », sans badge, sans exécution en cours et que rien ne bloque (plafond, clé API absente, compte désactivé). Une carte passée « En cours » pendant un redémarrage est donc traitée au démarrage suivant.
 2. **La phase.** Une carte « En cours » porte une **phase** (champ `stage`, visible par `get_card` et `list_cards`) : `triage` quand `user` la passe « En cours » (depuis « À faire », « Besoin de précisions » ou par un acquittement), `work` quand le tri l'a jugée prête, `review` pendant la relecture (étape 4). Seul le cœur la pose : `update_card` refuse de la modifier.
 3. **Le tri.** Un agent Haiku, **sans aucun outil**, juge la carte d'après la *Definition of Ready* du rôle Rapport. Il rend un verdict structuré : `ready`, ou `needs_info` avec une à cinq questions. Les questions sont publiées en commentaire et la carte passe « Besoin de précisions ». On la complète, on la repasse « En cours », et le tri juge à nouveau.
 4. **La réalisation.** L'agent Rapport suit le workflow par défaut du type de tâche (`create_report`, `benchmark`, `market_study`, `case_study`), ou la surcharge de workflow de la carte. Il cherche sur le web, écrit `rapport.md` à la racine du dossier de la carte, cite ses sources et écrit en français sauf demande contraire. La profondeur `in_depth` active la réflexion adaptative du modèle, `summary` non.
 5. **Le livrable.** L'orchestrateur vérifie que `rapport.md` existe, le convertit si le format demandé est `pdf` ou `docx`, publie le résumé de l'agent en commentaire et passe la carte en phase `review` : le juge la relit avant « En revue » (voir [Le juge](#le-juge--relecture-retouches-et-validation-humaine-étape-4)). Sans `rapport.md`, ou si la conversion échoue, la carte prend l'Échec `error` : elle ne prétend jamais avoir un livrable qu'elle n'a pas.
 
-Une seule exécution tourne à la fois (`MAX_CONCURRENT_RUNS=1`) ; les autres cartes attendent, dans l'ordre de création. Une carte en Échec n'est jamais lancée. Seul l'utilisateur passe une carte « En revue » à « Terminé » : aucun agent ne valide (étape 4).
+Une seule exécution tourne à la fois (`MAX_CONCURRENT_RUNS=1`) ; les autres cartes attendent, dans l'ordre de création. Une carte bloquée par un plafond ou par l'absence de clé API laisse partir la suivante (étape 5a). Une carte en Échec n'est jamais lancée. Seul le propriétaire passe une carte « En revue » à « Terminé » : aucun agent ne valide (étape 4).
 
 ### Ce que chaque agent peut et ne peut pas faire
 
@@ -128,8 +281,8 @@ Aucun agent n'a `Bash`, de serveur MCP, de jeton du tableau ni les réglages Cla
 |---|---|
 | **Limites par profil** | Chaque agent a ses propres tours, budget et durée (tableau ci-dessus). Ces limites sont plafonnées par `MAX_TURNS` et `MAX_BUDGET_USD`. Le `max_budget_usd` d'une carte ne peut que **baisser** celui de l'agent Rapport. |
 | **Durée maximale** | Une exécution qui dépasse la durée de son profil est arrêtée (le CLI est tué). Elle est clôturée `timeout` au coût de son budget, et la carte prend l'Échec `timeout`. |
-| **Plafond quotidien** | Aucune exécution ne démarre si la dépense du jour (UTC) plus le budget de l'agent à lancer dépasse `DAILY_BUDGET_USD` (3 $ par défaut, variable GitHub : réglable sans livrer de code). La dépense est comptée au pire cas : les exécutions en cours comptent pour leur budget, et un coût inconnu vaut le budget. La carte attend sans badge, reçoit un seul commentaire par jour et repart d'elle-même après minuit UTC. |
-| **Limite d'usage de l'abonnement** | Si le quota de l'abonnement Claude est atteint, l'exécution est clôturée `rate_limited` et l'orchestrateur se met en pause jusqu'à l'heure de remise à zéro annoncée (15 minutes si elle manque). La carte reste « En cours », sans badge, avec un seul commentaire qui donne l'heure de reprise. |
+| **Plafond quotidien** | Aucune exécution ne démarre si la dépense du jour (UTC) plus le budget de l'agent à lancer dépasse `DAILY_BUDGET_USD` (8 $ par défaut, toutes sources confondues, variable GitHub : réglable sans livrer de code). Le plafond personnel et le plafond de la clé API s'ajoutent à lui (voir [Les plafonds](#les-plafonds)). La dépense est comptée au pire cas : les exécutions en cours comptent pour leur budget, et un coût inconnu vaut le budget. La carte attend sans badge, reçoit un seul commentaire par jour et repart d'elle-même après minuit UTC. |
+| **Limite d'usage** | Si le quota d'une source (abonnement ou clé API) est atteint, l'exécution est clôturée `rate_limited` et les cartes de cette source se mettent en pause jusqu'à l'heure de remise à zéro annoncée (15 minutes si elle manque, 24 h au plus). Les cartes de l'autre source continuent. La carte reste « En cours », sans badge, avec un seul commentaire qui donne l'heure de reprise. |
 | **Échecs** | `error`, `budget_exceeded`, `max_turns` et `timeout` posent le badge Échec (sauf pour le juge : « Relecture impossible », sans badge). Une carte en Échec n'est jamais relancée avant un acquittement. Chaque échec ajoute un commentaire : la cause (une phrase fixe, jamais un texte d'erreur du SDK), les tours consommés, le coût (« estimé » s'il s'agit du pire cas) et les fichiers déjà produits. |
 | **Traçabilité** | Toute exécution clôturée porte un coût et une durée. L'orchestrateur écrit dans le tableau sous l'identité de l'acteur concerné (`triage` pour le verdict, `worker` pour la réalisation, `reviewer` pour la relecture) : le fil dit qui a fait quoi. |
 | **Annulation** | Voir ci-dessous. |
@@ -168,7 +321,7 @@ Le jeton est lu dans le trousseau et passé à `curl` par l'entrée standard, co
 
 ### Le retrait de l'ancienne API
 
-Le socle d'origine exposait une API qui lançait, pour une consigne libre, un agent doté de `Bash`, avec sa page web et son propre jeton. Cet agent tournait sous le même utilisateur que le serveur : il pouvait lire les jetons dans son environnement et écrire dans la base du tableau sans passer par ses règles. Cette API, sa page et son jeton sont **supprimés**. Le serveur ne répond plus qu'à `/health`, `/mcp` et `/cards/{id}/deliverable` ; toute autre route reçoit 404.
+Le socle d'origine exposait une API qui lançait, pour une consigne libre, un agent doté de `Bash`, avec sa page web et son propre jeton. Cet agent tournait sous le même utilisateur que le serveur : il pouvait lire les jetons dans son environnement et écrire dans la base du tableau sans passer par ses règles. Cette API, sa page et son jeton sont **supprimés**. Le serveur ne répond qu'à `/health`, `/mcp`, `/cards/{id}/deliverable` et, depuis l'étape 5a, `/api/*` ; toute autre route reçoit 404.
 
 Les jetons HTTP des autres acteurs ont disparu avec elle. `/mcp` n'accepte plus que `KANBAN_TOKEN_USER`, et le serveur démarre avec ce seul jeton. Les agents n'ont plus besoin de jeton, puisqu'ils n'accèdent pas au tableau ; un ancien jeton reçoit 401. Les acteurs `triage`, `worker` et `reviewer` existent toujours dans le tableau, mais seul l'orchestrateur les endosse, en code.
 
@@ -195,20 +348,20 @@ L'orchestrateur appelle le cœur du tableau (`Board`) directement, sans MCP, sou
 
 Les tests passent par trois seams : un **faux `AgentRunner`** scripté (tri prêt ou à préciser, rapport écrit ou non, plantage, limite d'usage, agent bloqué), une **horloge injectée** (minuit UTC, heure de reprise, durées) et **`reconcile_once()`** appelé directement, sans attente, sur une vraie base SQLite. Les fonctions pures (garde de chemins, options de chaque profil, prompts) ont leurs tests ; la conversion est testée en CI avec les vrais pandoc et Typst.
 
-À l'ouverture, le schéma de la base passe à la version 3 (depuis la version 1 ou 2) en une seule transaction, sans perte de cartes, de commentaires ni d'exécutions ; le compteur de retouches vaut 0 pour les cartes existantes. Une base d'une version future fait refuser le démarrage.
+À l'ouverture, le schéma de la base passe à la version 4 (depuis la version 1, 2 ou 3) en une seule transaction, sans perte de cartes, de commentaires ni d'exécutions : le compte administrateur est créé depuis `ADMIN_EMAIL` et toutes les cartes lui sont rattachées. Une base d'une version future fait refuser le démarrage.
 
 ### Limites assumées
 
-Le projet n'a qu'un utilisateur. Ces limites sont connues et assumées :
+Le service n'a que quelques comptes : l'administrateur et des proches invités. Ces limites sont connues et assumées :
 
-- **Usage personnel du jeton d'abonnement.** Le serveur peut s'authentifier auprès de Claude avec un jeton d'abonnement (`CLAUDE_CODE_OAUTH_TOKEN`, obtenu par `claude setup-token`) au lieu d'une clé API. Ce jeton est réservé à l'usage personnel de l'abonné : c'est le cas ici, puisque seul l'utilisateur peut créer des cartes. Ouvrir le service à d'autres personnes demanderait une clé API (`ANTHROPIC_API_KEY`, facturée à l'usage). Ce quota est partagé avec Claude Code sur le Mac : le plafond quotidien et la pause sur limite d'usage évitent qu'une dérive l'épuise. Si l'usage supplémentaire (*extra usage*) de l'abonnement est activé, la limite d'usage ne bloque plus et la consommation devient payante : le plafond quotidien reste alors la seule protection.
-- **`WebFetch` peut faire sortir des données.** Une page piégée peut demander à l'agent d'envoyer le contenu de son dossier vers une URL de son choix. Le dossier ne contient que le travail de la carte : ni la base, ni un secret.
+- **Usage personnel du jeton d'abonnement.** Le jeton d'abonnement (`CLAUDE_CODE_OAUTH_TOKEN`, obtenu par `claude setup-token`) est réservé à l'usage personnel de l'abonné : seules les cartes de l'administrateur l'utilisent. Les cartes des proches partent avec la clé API (`ANTHROPIC_API_KEY`, facturée à l'usage), et jamais avec l'abonnement (voir [Deux sources de facturation](#deux-sources-de-facturation)). Le quota de l'abonnement est partagé avec Claude Code sur le Mac : le plafond personnel, le plafond quotidien et la pause sur limite d'usage évitent qu'une dérive l'épuise. Si l'usage supplémentaire (*extra usage*) de l'abonnement est activé, la limite d'usage ne bloque plus et la consommation devient payante : les plafonds restent alors la seule protection.
+- **`WebFetch` peut faire sortir des données.** Une page piégée peut demander à l'agent d'envoyer le contenu de son dossier vers une URL de son choix. Le dossier ne contient que le travail de la carte : ni la base, ni un secret. Avec des comptes, un proche peut aussi viser une adresse privée par un nom DNS public (SSRF) : d'où la règle « aucun proche avant le pare-feu de sortie ».
 - **L'agent tourne sous le même utilisateur que le serveur.** La protection des fichiers repose sur le hook du SDK et sur l'absence de `Bash`, pas sur le système. Une faille du CLI qui contournerait les hooks donnerait accès à la base et au jeton Claude, présent dans l'environnement du CLI. Le futur rôle Dev, qui aura besoin d'exécuter du code, demandera une isolation par le système (un conteneur par exécution).
 - **État en mémoire.** La pause de limite d'usage et le dédoublonnage des commentaires du plafond sont perdus au redémarrage : au pire, une tentative ou un commentaire de plus. Un redémarrage pendant une exécution la clôt en Échec `interrupted`, au coût de son budget, à acquitter.
 - **Coût au pire cas.** Une exécution arrêtée (durée maximale, annulation) compte pour tout son budget, faute de connaître son coût réel.
 - Le Markdown est servi tel que l'agent l'a écrit, en pièce jointe, jamais affiché par le serveur. L'interface web de l'étape 5 devra l'afficher sans HTML.
 - Rien ne limite le débit sur la route du livrable, comme sur `/mcp`. Avec 256 bits d'aléa dans le jeton, l'essai est vain.
-- Les valeurs des profils (60 s, 600 s, 3 $ par jour) sont des valeurs de départ, à ajuster d'après les durées et les coûts mesurés.
+- Les valeurs des profils et des plafonds (60 s, 600 s ; 8 $ par jour en tout, 3 $ pour l'administrateur, 1 $ par proche, 5 $ pour la clé API) sont des valeurs de départ, à ajuster d'après les durées et les coûts mesurés.
 
 ---
 
@@ -229,15 +382,15 @@ Le serveur stdio ne déclenche jamais d'agent : c'est un simple accès au tablea
 | `move_card(id, status)` | Déplacement selon la machine à états ; un déplacement interdit renvoie les statuts possibles. |
 | `add_comment(id, body)` | Ajoute un commentaire, signé de l'acteur de la connexion. |
 
-Il n'y a volontairement **aucun outil de suppression**, ni d'ouverture ou de clôture d'exécution : un client MCP ne peut ni détruire de données, ni lever un verrou, ni falsifier l'historique des exécutions.
+Il n'y a volontairement **aucun outil de suppression**, ni d'ouverture ou de clôture d'exécution : un client MCP ne peut ni détruire de données, ni lever un verrou, ni falsifier l'historique des exécutions. La suppression d'une carte n'existe que dans l'API web (étape 5a). Les outils agissent comme le compte administrateur : ils ne voient ni ne touchent les cartes des proches.
 
-**Paramètres d'une carte Rapport** (`role = "report"`), tous obligatoires :
+**Paramètres d'une carte Rapport** (`role = "report"`) ; `task_type` et `output_format` sont obligatoires, les autres facultatifs depuis l'étape 5a :
 
 | Champ | Valeurs |
 |---|---|
 | `task_type` (type de tâche) | `create_report`, `benchmark`, `market_study`, `case_study` |
-| `subject`, `goal`, `audience` | texte, 1 à 1 000 caractères |
-| `depth` | `summary`, `in_depth` |
+| `subject`, `goal`, `audience` | texte, 1 à 1 000 caractères ; facultatifs (l'agent déduit le sujet du titre et de la description) |
+| `depth` | `summary` (par défaut), `in_depth` |
 | `output_format` | `md`, `pdf`, `docx` |
 
 Le titre fait au plus 200 caractères, la description, la surcharge de workflow et un commentaire au plus 10 000 ; le budget `max_budget_usd`, s'il est fourni, est strictement positif et fini (vide = limite du serveur).
@@ -379,7 +532,7 @@ Claude Code (Mac) ──HTTPS──▶ Caddy :443 ──▶ agent :8000  app/ser
 - **Un gardien unique, avant le protocole.** Un middleware ASGI (`app/kanban/guard.py`) se place devant `/mcp` et devant la route du livrable. Sans jeton, avec un jeton inconnu ou avec un autre schéma que `Bearer`, il répond lui-même `401 {"detail": "Jeton manquant ou invalide."}`. Il le fait sans lire le corps ni appeler le SDK MCP : un anonyme n'atteint jamais le code du protocole. Le jeton reçu est comparé en temps constant (`hmac.compare_digest`), et chaque cause de refus reçoit la même réponse.
 - **Aucune exception pour localhost.** Une requête venue de `127.0.0.1` sans jeton valide reçoit 401, comme une autre. Le gardien ignore l'adresse d'origine et `X-Forwarded-For`. Ainsi, un processus du conteneur ou une requête piégée (SSRF) n'obtient aucun privilège : le serveur ne joue pas le « député confus ».
 - **Protection du `Host` (DNS rebinding).** Pour une requête authentifiée, le SDK MCP n'accepte que deux en-têtes `Host` : la valeur de `DOMAIN` (ici `2-29-182-174.sslip.io`, transmise telle quelle par Caddy) et `127.0.0.1:8000`. Tout autre `Host` reçoit 421, y compris `localhost:8000`. Une `Origin` de navigateur autre que `https://<DOMAIN>` ou `http://127.0.0.1:8000` reçoit 403. Un site malveillant ne peut donc pas viser le serveur sous un autre nom.
-- **Sans état.** Le transport tourne en `stateless_http=True` : chaque requête est authentifiée seule, et aucune session n'est gardée côté serveur. Une identité ne peut pas déborder d'une requête sur la suivante.
+- **Sans état.** Le transport tourne en `stateless_http=True` : chaque requête est authentifiée seule, et aucune session n'est gardée côté serveur. Une identité ne peut pas déborder d'une requête sur la suivante. Cela vaut pour `/mcp` ; l'API web `/api` de l'étape 5a a, elle, des sessions serveur (voir [Les comptes](#les-comptes--invitations-sessions-et-facturation-étape-5a)).
 - **Refus de démarrer.** Le serveur refuse de démarrer si le jeton manque, est vide ou fait moins de 32 caractères. Le message nomme la variable, jamais sa valeur :
 
   ```
@@ -509,10 +662,11 @@ docker compose up -d
 ```bash
 export KANBAN_DB=/tmp/kanban-essai.db WORK_ROOT=/tmp/kanban-work DAILY_BUDGET_USD=1
 export KANBAN_TOKEN_USER=$(openssl rand -hex 32)
+export ADMIN_EMAIL=moi@example.org FIREBASE_PROJECT_ID=kanban-essai
 uv run uvicorn app.server:create_app --factory --host 127.0.0.1 --port 8000
 ```
 
-Vise `http://127.0.0.1:8000/mcp`, et non `localhost:8000` : ce `Host` n'est pas autorisé. Attention : l'orchestrateur démarre avec le serveur, et passer une carte « En cours » lance de vrais agents, sur le compte Claude de ta session. D'où une base d'essai et un plafond quotidien bas ; pandoc et Typst doivent être installés pour les formats PDF et Word.
+Sans `ADMIN_EMAIL` ou `FIREBASE_PROJECT_ID`, le serveur refuse de démarrer. Vise `http://127.0.0.1:8000/mcp`, et non `localhost:8000` : ce `Host` n'est pas autorisé. Attention : l'orchestrateur démarre avec le serveur, et passer une carte « En cours » lance de vrais agents, sur le compte Claude de ta session. D'où une base d'essai et un plafond quotidien bas ; pandoc et Typst doivent être installés pour les formats PDF et Word.
 
 Les tests (`make check`, et la CI) n'appellent jamais Claude : ils passent un faux runner à `create_app`. Ils couvrent le gardien seul, l'application composée (refus de démarrer, `Host`, route du livrable, nettoyage, routes retirées en 404) et un test de bout en bout, qui démarre un vrai uvicorn et s'y connecte avec le client MCP officiel et le jeton `user`.
 
@@ -542,15 +696,17 @@ Internet ──HTTPS──▶ Caddy :443 ──réseau Docker interne──▶ a
 
 | Fichier | Rôle |
 |---|---|
-| `app/server.py` | La racine : `/health`, le tableau (`/mcp`), la route du livrable et l'orchestrateur, dans un seul processus lancé par `uvicorn app.server:create_app --factory` |
-| `app/kanban/` | Le tableau : cœur, stockage SQLite, adaptateurs MCP, gardien |
+| `app/server.py` | La racine : `/health`, le tableau (`/mcp`), l'API web (`/api`), la route du livrable et l'orchestrateur, dans un seul processus lancé par `uvicorn app.server:create_app --factory` |
+| `app/kanban/` | Le tableau : cœur (cartes et comptes), stockage SQLite, adaptateurs MCP, gardien |
+| `app/identity/` | Le vérificateur du jeton d'identité Firebase, derrière un port |
+| `app/web/` | L'API `/api` et son gardien de session |
 | `app/orchestrator/` | L'orchestrateur, les profils et prompts des agents, l'adaptateur SDK, la conversion, la route du livrable |
 | `Dockerfile` | Image Python, pandoc et Typst épinglés, utilisateur non-root, healthcheck |
 | `docker-compose.yml` | L'agent (non exposé) + Caddy (seul à écouter sur 80/443) ; volumes `kanban-data` (base) et `agent-work` (dossiers de cartes) |
 | `Caddyfile` | Reverse proxy + certificat HTTPS automatique |
-| `.env.example` | Les variables à remplir (identifiants Claude, domaine, plafonds, jeton du tableau) |
+| `.env.example` | Les variables à remplir (identifiants Claude, administrateur, projet Firebase, domaine, plafonds, jeton du tableau) |
 
-Garde-fous en place : jeton obligatoire sur `/mcp` et sur le livrable, limites de tours, de budget et de durée par agent, plafond quotidien, une exécution à la fois, un dossier par carte, agents sans `Bash`, conteneur non-root, limite de RAM/CPU, serveur jamais exposé en direct.
+Garde-fous en place : jeton obligatoire sur `/mcp` et sur le livrable, session obligatoire sur `/api`, isolation des cartes par compte, limites de tours, de budget et de durée par agent, plafonds quotidien, personnel et de la clé API, une exécution à la fois, un dossier par carte, agents sans `Bash`, conteneur non-root, limite de RAM/CPU, serveur jamais exposé en direct.
 
 ---
 
@@ -560,7 +716,8 @@ Prérequis : Docker Desktop (ou Docker Engine) installé.
 
 ```bash
 cp .env.example .env
-# Édite .env : ANTHROPIC_API_KEY ou CLAUDE_CODE_OAUTH_TOKEN (un seul des deux), DOMAIN=localhost,
+# Édite .env : CLAUDE_CODE_OAUTH_TOKEN (tes cartes), ANTHROPIC_API_KEY (facultative, cartes des proches),
+# ADMIN_EMAIL et FIREBASE_PROJECT_ID (obligatoires), DOMAIN=localhost,
 # et KANBAN_TOKEN_USER (openssl rand -hex 32, sinon le serveur refuse de démarrer)
 docker compose up --build
 ```
@@ -617,16 +774,19 @@ Le fichier ne contient que du public (la clé **publique** de GitHub Actions). L
 | `DEPLOY_SSH_KEY` | secret | La clé privée de GitHub Actions (sa clé publique est dans `deploy/cloud-init.yml`) |
 | `DEPLOY_HOST` | secret | `deploy@IP_DU_SERVEUR` |
 | `DEPLOY_KNOWN_HOSTS` | secret | L'empreinte du serveur, une ligne `known_hosts` |
-| `ANTHROPIC_API_KEY` ou `CLAUDE_CODE_OAUTH_TOKEN` | secret | La clé API ou le jeton d'abonnement des agents (un seul des deux ; voir [Limites assumées](#limites-assumées)) |
+| `CLAUDE_CODE_OAUTH_TOKEN` | secret | Le jeton d'abonnement : cartes de l'administrateur seulement |
+| `ANTHROPIC_API_KEY` | secret | La clé API : cartes des proches. Facultative ; lue au démarrage seulement (voir [Deux sources de facturation](#deux-sources-de-facturation)) |
+| `ADMIN_EMAIL` | variable | L'adresse vérifiée de l'administrateur (obligatoire) |
+| `FIREBASE_PROJECT_ID` | variable | L'identifiant du projet Firebase (obligatoire, non secret) |
 | `KANBAN_TOKEN_USER` | secret | Voir [Générer le jeton](#générer-le-jeton-sur-le-mac-rangé-dans-github) |
 | `DOMAIN` | variable | Ton domaine, ou l'IP avec des tirets + `.sslip.io` (ex. `203-0-113-42.sslip.io`) |
 | `MAX_TURNS`, `MAX_BUDGET_USD` | variables | Les plafonds des profils d'agent (20 tours et 0,50 $ par défaut) |
-| `DAILY_BUDGET_USD` | variable | Le plafond de dépense quotidien (3 $ par défaut) |
+| `DAILY_BUDGET_USD` | variable | Le plafond quotidien absolu, toutes sources confondues (8 $ par défaut) |
 
 ```bash
 # Mac : quelques exemples (les valeurs ne s'affichent pas)
 gh variable set DOMAIN --body "203-0-113-42.sslip.io"
-gh variable set DAILY_BUDGET_USD --body "3"
+gh variable set DAILY_BUDGET_USD --body "8"
 echo "deploy@203.0.113.42" | gh secret set DEPLOY_HOST
 ```
 
@@ -657,6 +817,7 @@ Le workflow ne contient aucune adresse : un nouveau serveur se crée avec le mê
 | Déployer une modification | fusionner dans `main` : la CI verte déclenche le déploiement |
 | Revenir à une version | `git revert <commit>` sur `main`, puis push |
 | Changer un secret, le jeton ou le plafond quotidien | `gh secret set …` ou `gh variable set …`, puis relancer le dernier run Deploy |
+| Changer un plafond personnel ou celui de la clé API | `PATCH /api/admin/users/{id}` ou `PATCH /api/admin/settings`, sans redémarrage |
 | Suivre un déploiement | `gh run watch`, ou l'onglet Actions du dépôt |
 | Vérifier la prod | `curl https://<DOMAIN>/health` |
 | Lire les logs | `gh workflow run logs.yml`, puis `gh run view --log` |
@@ -670,16 +831,18 @@ Les volumes (`/work`, sessions, base du tableau, certificats) survivent aux dép
 
 ### Sécurité et coûts : à lire
 
-- **Limite de dépense** : avec une clé API, fixe aussi une limite mensuelle dans la console Anthropic. Le plafond quotidien (`DAILY_BUDGET_USD`) borne la dépense par jour, `MAX_BUDGET_USD` celle de chaque agent.
-- **Le jeton `user` est ta seule protection** sur `/mcp` et sur les livrables : long, aléatoire, jamais dans le code ni affiché.
+- **Limite de dépense** : avant de poser la clé API, fixe une limite mensuelle (20 $) dans la console Anthropic. Le plafond quotidien (`DAILY_BUDGET_USD`) borne la dépense par jour, toutes sources confondues ; les plafonds personnels et celui de la clé API bornent chaque compte et l'ensemble des proches ; `MAX_BUDGET_USD` borne chaque agent.
+- **Le jeton `user` est ta seule protection** sur `/mcp` et sur les livrables : long, aléatoire, jamais dans le code ni affiché. Sur `/api`, c'est la session, ouverte sur invitation.
+- **Aucun proche avant le pare-feu de sortie** du conteneur (voir [Mettre en place les comptes](#mettre-en-place-les-comptes)).
 - **Les agents n'ont pas `Bash`** et leurs outils de fichiers sont confinés au dossier de leur carte. Ils tournent toutefois dans le conteneur, sous le même utilisateur que le serveur, avec les identifiants Claude dans leur environnement : voir [Limites assumées](#limites-assumées).
 - Les dossiers de cartes (`/work/cards/`) sont conservés entre deux tentatives et grossissent avec le temps. Purge de temps en temps ceux des cartes terminées (`docker compose exec agent sh -c 'rm -rf /work/cards/<id>'`).
 
 ### Pour aller plus loin
 
-1. L'interface web (étape 5) avec le suivi en direct des agents.
-2. Une restauration testée régulièrement : une sauvegarde qu'on n'a jamais restaurée reste une hypothèse.
-3. Un conteneur **par exécution** (modèle éphémère) pour une isolation par le système, nécessaire au futur rôle Dev.
-4. Observabilité : variables OpenTelemetry (`CLAUDE_CODE_ENABLE_TELEMETRY=1`, etc.).
+1. L'interface web (étape 5b, fonctionnalité `interface`) : le front React sur l'API `/api`.
+2. Le pare-feu de sortie du conteneur, avant d'inviter un proche.
+3. Une restauration testée régulièrement : une sauvegarde qu'on n'a jamais restaurée reste une hypothèse.
+4. Un conteneur **par exécution** (modèle éphémère) pour une isolation par le système, nécessaire au futur rôle Dev.
+5. Observabilité : variables OpenTelemetry (`CLAUDE_CODE_ENABLE_TELEMETRY=1`, etc.).
 
 Doc de référence : <https://code.claude.com/docs/en/agent-sdk/hosting>
