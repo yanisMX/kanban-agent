@@ -472,7 +472,8 @@ def test_list_runs_on_a_card_of_another_account_is_refused_as_an_unknown_card(
             ids[name] = account.id
         card = new_card(board, ids[holder], f"Carte de {holder}")
         board.start_run("triage", card, "triage")
-        board.list_runs("user", card, owner=ids[holder])  # le propriétaire la voit
+        seen = board.list_runs("user", card, owner=ids[holder])  # le propriétaire la voit
+        assert len(seen.runs) == 1
         try:
             board.list_runs("user", card, owner=ids[asker])
         except CardNotFound as error:

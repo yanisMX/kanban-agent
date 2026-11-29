@@ -546,6 +546,20 @@ def test_a_body_that_is_not_a_json_object_is_refused(
     assert_error(response, 422, "invalid_input")
 
 
+@pytest.mark.factory_green_ok(
+    reason="existant : `_read_object` attrape `RecursionError` ; mutation : ne garder que `ValueError`"
+)
+def test_a_deeply_nested_json_body_is_refused_with_422_and_no_error_trace(
+    api: Api, sessions: dict[str, str], caplog: pytest.LogCaptureFixture
+) -> None:
+    nested = b"[" * 100_000
+    assert len(nested) < 256 * 1024
+    with caplog.at_level(logging.ERROR):
+        response = send(api, sessions["proche"], "POST", "/api/cards", content=nested)
+    assert_error(response, 422, "invalid_input")
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+
+
 def test_a_body_over_256_kib_is_refused_with_413(
     api: Api, world: World, sessions: dict[str, str]
 ) -> None:
