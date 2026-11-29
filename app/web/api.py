@@ -91,7 +91,7 @@ async def _read_object(request: Request, allowed: tuple[str, ...] | None) -> dic
             raise _PayloadTooLarge
     try:
         data = json.loads(body)
-    except ValueError:
+    except (ValueError, RecursionError):
         raise InvalidInput("Corps JSON invalide.") from None
     if not isinstance(data, dict):
         raise InvalidInput("Le corps doit être un objet JSON.")
