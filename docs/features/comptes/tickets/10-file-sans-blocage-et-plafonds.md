@@ -14,6 +14,7 @@ L'orchestrateur prend la première candidate qui peut partir. Une carte attend �
 - [ ] Une carte bloquée d'`id` plus petit n'empêche pas une carte éligible d'un autre compte de démarrer au même passage (critère 22)
 - [ ] Un plafond changé par `/api/admin` s'applique au passage suivant, sans redémarrage (critère 25)
 - [ ] Le défaut de `DAILY_BUDGET_USD` vaut 8
+- [ ] Les tests de plafonds lisent `Candidate.owner_spent_usd` et `Schedule.api_key_spent_usd` : forcer l'une ou l'autre à 0 dans `sqlite_store.py` rend un test rouge (reviews 09-1, 09-2)
 - [ ] Tous les tests existants passent
 
 ## Seams under test

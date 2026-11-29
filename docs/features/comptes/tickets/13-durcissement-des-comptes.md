@@ -24,6 +24,7 @@ Les écarts provisoires et les mineurs reportés pendant les tickets 00 à 05 so
 - [ ] La route `/api` du livrable ne pose plus `cache-control` une 2ᵉ fois (reviews 06-1 à 06-4)
 - [ ] `LocalCardFiles.remove` ouvre le dossier avec `O_NOFOLLOW | O_DIRECTORY` et efface par `dir_fd` ; un test vérifie qu'un lien placé dans le dossier et qui pointe hors de la racine est retiré sans effacer sa cible (reviews 07-1, 07-security-1)
 - [ ] Le refus journalisé d'une carte supprimée entre `schedule` et `start_run` est vérifié (`WARNING`) ; les exécutions d'une carte supprimée comptent dans le plafond quotidien global (`spent_since`) (review 07-1)
+- [ ] `_billing_env` (typé `BillingSource`) vide aussi `ANTHROPIC_BASE_URL`, `CLAUDE_CODE_USE_BEDROCK` et `CLAUDE_CODE_USE_VERTEX` ; une carte de l'administrateur sans `CLAUDE_CODE_OAUTH_TOKEN` finit en Échec `error` par `reconcile_once` ; le `except Exception` de `tests/test_billing_options.py` attend `MissingCredential` (reviews 09-1, 09-security-1)
 - [ ] `update_card` avec `{"params": {"subject": null}}` efface le champ ; une carte complète lue depuis une base existante reste valide (review 08-1)
 - [ ] Tous les tests existants passent
 
