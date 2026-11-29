@@ -440,7 +440,7 @@ def _dependency(requirements: list[str], name: str) -> str | None:
 
 @pytest.mark.parametrize(
     ("name", "expected"),
-    [("pyjwt", "pyjwt[crypto]>=2.10,<3"), ("httpx", "httpx>=0.28,<1")],
+    [("pyjwt", "pyjwt[crypto]>=2.10.1,<3"), ("httpx", "httpx>=0.28,<1")],
 )
 def test_pyproject_declares_the_identity_dependencies(name: str, expected: str) -> None:
     declared = [str(d) for d in _pyproject()["project"]["dependencies"]]
@@ -449,7 +449,7 @@ def test_pyproject_declares_the_identity_dependencies(name: str, expected: str) 
 
 @pytest.mark.parametrize(
     ("name", "expected"),
-    [("pyjwt", "pyjwt[crypto]>=2.10,<3"), ("httpx", "httpx>=0.28,<1")],
+    [("pyjwt", "pyjwt[crypto]>=2.10.1,<3"), ("httpx", "httpx>=0.28,<1")],
 )
 def test_requirements_declare_the_identity_dependencies(name: str, expected: str) -> None:
     assert _requirement(name) == expected
