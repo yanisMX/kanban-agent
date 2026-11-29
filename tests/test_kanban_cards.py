@@ -92,12 +92,13 @@ def test_create_card_refuses_missing_required_field_with_explicit_message() -> N
     assert board.list_cards("user") == []
 
 
+@pytest.mark.factory_green_ok(reason="le champ obligatoire est déjà refusé ; seul le champ testé change")
 def test_create_card_refuses_missing_param_field() -> None:
     board = open_board(":memory:")
     params = valid_data()["params"]
-    del params["goal"]
+    del params["task_type"]
 
-    with pytest.raises(InvalidInput, match="goal"):
+    with pytest.raises(InvalidInput, match="task_type"):
         board.create_card("user", valid_data(params=params))
 
 

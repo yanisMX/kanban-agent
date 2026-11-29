@@ -58,11 +58,11 @@
       "attempts": 0
     },
     "08": {
-      "phase": "ready",
+      "phase": "code",
       "security_boundary": false,
       "review_cycles": 0,
       "security_cycles": 0,
-      "attempts": 1
+      "attempts": 0
     },
     "09": {
       "phase": "ready",

@@ -1,6 +1,6 @@
 # 08: Paramètres facultatifs
 
-Status: ready
+Status: in-progress
 Blocked by: 06
 Spec stories: 55, 56
 Security boundary: no
