@@ -13,7 +13,7 @@ from contextlib import AbstractContextManager
 from datetime import UTC, datetime
 from typing import Any, Protocol, get_args
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from app.kanban.accounts import Accounts
 from app.kanban.errors import (
@@ -42,6 +42,7 @@ from app.kanban.model import (
     Invitation,
     NewCard,
     OutputFormat,
+    ReportParams,
     Role,
     Run,
     RunKind,
@@ -686,11 +687,18 @@ class Board:
 def meta() -> dict[str, Any]:
     """Listes fermées, transitions, acquittement et bornes du modèle, lues dans le cœur."""
 
-    def limit(name: str) -> int:
-        for item in NewCard.model_fields[name].metadata:
+    def limit(model: type[BaseModel], name: str) -> int:
+        for item in model.model_fields[name].metadata:
             found = getattr(item, "max_length", None)
             if found is not None:
                 return int(found)
+        raise LookupError(name)
+
+    def exclusive_minimum(model: type[BaseModel], name: str) -> float:
+        for item in model.model_fields[name].metadata:
+            found = getattr(item, "gt", None)
+            if found is not None:
+                return float(found)
         raise LookupError(name)
 
     return {
@@ -702,8 +710,13 @@ def meta() -> dict[str, Any]:
         "transitions": {status: list(targets) for status, targets in _TRANSITIONS.items()},
         "acknowledge": list(_ACKNOWLEDGE),
         "limits": {
-            "title_max_length": limit("title"),
-            "description_max_length": limit("description"),
+            "title_max_length": limit(NewCard, "title"),
+            "description_max_length": limit(NewCard, "description"),
             "comment_max_length": _MAX_COMMENT,
+            "workflow_override_max_length": limit(NewCard, "workflow_override"),
+            "subject_max_length": limit(ReportParams, "subject"),
+            "goal_max_length": limit(ReportParams, "goal"),
+            "audience_max_length": limit(ReportParams, "audience"),
+            "max_budget_usd_exclusive_minimum": exclusive_minimum(NewCard, "max_budget_usd"),
         },
     }
