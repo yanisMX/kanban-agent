@@ -1,6 +1,6 @@
 # 11: Pause par source et dépense du jour
 
-Status: in-progress
+Status: done
 Blocked by: 10
 Spec stories: 45, 46
 Security boundary: yes
