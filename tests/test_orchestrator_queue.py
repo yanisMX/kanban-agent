@@ -228,6 +228,25 @@ def test_the_api_key_cap_counts_every_member_and_one_comment_per_blocked_card(tm
     assert comments_of(env, first, first_member)[0].startswith(API_KEY_CAP)
 
 
+@pytest.mark.factory_green_ok(
+    reason="le code compte déjà les cartes supprimées ; le test garde ce comportement (C22)"
+)
+def test_deleting_a_member_card_does_not_reset_the_api_key_cap(tmp_path: Path) -> None:
+    env = make_env(tmp_path, costly_triage())
+    first_member = make_member(env, "premier")
+    second_member = make_member(env, "second")
+    first = submit_for(env, first_member, "Dépense 0,25 $")
+    passes(env, 1)
+    set_api_key_cap(env, 0.28)
+    env.board.delete_card("user", first, owner=first_member)
+    second = submit_for(env, second_member, "Après la suppression")
+    passes(env, 3)
+    assert kinds(env) == ["triage"]
+    bodies = comments_of(env, second, second_member)
+    assert len(bodies) == 1
+    assert API_KEY_CAP in bodies[0]
+
+
 def test_the_api_key_cap_does_not_stop_an_admin_card(tmp_path: Path) -> None:
     env = make_env(tmp_path)
     set_api_key_cap(env, 0.0)
