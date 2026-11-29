@@ -103,6 +103,10 @@ class LocalCardFiles:
             with contextlib.suppress(OSError):
                 temporary.unlink(missing_ok=True)
 
+    def remove(self, card_id: int) -> None:
+        """Efface le dossier de la carte s'il existe ; ne suit aucun lien ; absent : rien."""
+        raise NotImplementedError
+
     def deliverable(self, card_id: int, fmt: OutputFormat) -> Path | None:
         folder = self._root / str(int(card_id))
         if not folder.is_dir():

@@ -110,6 +110,10 @@ class CardFiles(Protocol):
         """Chemin du livrable s'il existe, fichier régulier dans le dossier ; sinon `None`."""
         ...
 
+    def remove(self, card_id: int) -> None:
+        """Efface le dossier de la carte s'il existe ; ne suit aucun lien ; absent : rien."""
+        ...
+
     async def review_material(self, card_id: int, fmt: OutputFormat) -> ReviewMaterial:
         """Matière du juge ; lève `DeliveryError` (rapport absent ou irrégulier, rendu en échec)."""
         ...

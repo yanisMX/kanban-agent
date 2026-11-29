@@ -1,6 +1,6 @@
 # 07: Suppression d'une carte
 
-Status: ready
+Status: in-progress
 Blocked by: 06
 Spec stories: 47, 57, 58, 59, 60
 Security boundary: yes

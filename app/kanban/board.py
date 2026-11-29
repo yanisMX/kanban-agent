@@ -454,6 +454,10 @@ class Board:
         total = sum(r.cost_usd or 0.0 for r in runs if r.status != "running")
         return CardRuns(runs=runs, total_cost_usd=total)
 
+    def delete_card(self, actor: str, card_id: int, *, owner: int | None = None) -> Card:
+        """Suppression logique de la carte du compte `owner` ; `CardLocked` pendant une exécution."""
+        raise NotImplementedError
+
     def start_run(self, actor: str, card_id: int, kind: str, *, budget_usd: float | None = None) -> Run:
         """Ouvre une exécution `running` ; `CardLocked` si une autre tourne, `CardFailed` si Échec.
 
