@@ -92,6 +92,7 @@ class CardDraft(BaseModel):
 
 AccountRole = Literal["admin", "member"]
 AccountStatus = Literal["active", "disabled"]
+BillingSource = Literal["subscription", "api_key"]
 
 
 class Account(BaseModel):
@@ -185,19 +186,37 @@ class CardRuns(BaseModel):
     total_cost_usd: float
 
 
+class Candidate(BaseModel):
+    """Carte que l'orchestrateur peut lancer, avec les données de son propriétaire."""
+
+    card: Card
+    owner_role: AccountRole
+    owner_status: AccountStatus
+    owner_spent_usd: float  # dépense du jour du propriétaire, cartes supprimées comprises
+    owner_daily_budget_usd: float
+
+
 class Schedule(BaseModel):
     """Vue de la file, lue en une transaction par l'orchestrateur.
 
-    `next_card` : carte `in_progress` de plus petit `id`, hors Échec, sans exécution `running`.
-    `cancelling` : exécutions `running` dont l'annulation est demandée. `running` : toutes les
+    `candidates` : cartes `in_progress`, hors Échec, non supprimées, sans exécution `running`, par
+    `id`. `cancelling` : exécutions `running` dont l'annulation est demandée. `running` : toutes les
     exécutions `running`. `spent_usd` : coûts des exécutions closes commencées depuis `since`, plus le
-    budget des exécutions `running` commencées depuis `since`.
+    budget des exécutions `running` commencées depuis `since` (toutes sources). `api_key_spent_usd` :
+    la même dépense pour les cartes des comptes `member`.
     """
 
-    next_card: Card | None
+    candidates: list[Candidate]
     cancelling: list[Run]
     running: list[Run]
     spent_usd: float
+    api_key_spent_usd: float
+    api_key_daily_budget_usd: float
+
+    @property
+    def next_card(self) -> Card | None:
+        """Première candidate ; sans règle de comptes."""
+        return self.candidates[0].card if self.candidates else None
 
 
 class VerifiedIdentity(BaseModel):

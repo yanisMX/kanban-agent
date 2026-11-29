@@ -20,6 +20,7 @@ from app.kanban.model import (
     Account,
     Actor,
     BudgetSettings,
+    Candidate,
     Card,
     CardDraft,
     Comment,
@@ -494,14 +495,39 @@ class _SqliteTransaction:
         rows = self._conn.execute("SELECT * FROM runs WHERE status = 'running' ORDER BY id")
         return [_run(r) for r in rows.fetchall()]
 
-    def next_card_to_run(self) -> Card | None:
-        row = self._conn.execute(
-            "SELECT * FROM cards c WHERE c.status = 'in_progress' AND c.failed = 0 "
+    def candidates(self, since: datetime) -> list[Candidate]:
+        rows = self._conn.execute(
+            "SELECT c.* FROM cards c WHERE c.status = 'in_progress' AND c.failed = 0 "
             "AND c.deleted_at IS NULL AND NOT EXISTS "
             "(SELECT 1 FROM runs r WHERE r.card_id = c.id AND r.status = 'running') "
-            "ORDER BY c.id LIMIT 1"
+            "ORDER BY c.id"
+        ).fetchall()
+        spent = self.spent_by_owner(since)
+        result: list[Candidate] = []
+        for row in rows:
+            card = _card(row)
+            owner = self.get_account(card.owner_id)
+            if owner is None:
+                continue
+            result.append(
+                Candidate(
+                    card=card,
+                    owner_role=owner.role,
+                    owner_status=owner.status,
+                    owner_spent_usd=spent.get(owner.id, 0.0),
+                    owner_daily_budget_usd=owner.daily_budget_usd,
+                )
+            )
+        return result
+
+    def api_key_spent_since(self, since: datetime) -> float:
+        row = self._conn.execute(
+            "SELECT COALESCE(SUM(CASE WHEN r.status = 'running' THEN COALESCE(r.budget_usd, 0) "
+            "ELSE COALESCE(r.cost_usd, 0) END), 0) FROM runs r JOIN cards c ON c.id = r.card_id "
+            "JOIN users u ON u.id = c.owner_id WHERE u.role = 'member' AND r.started_at >= ?",
+            (_iso(since),),
         ).fetchone()
-        return _card(row) if row else None
+        return float(row[0])
 
     def cancelling_runs(self) -> list[Run]:
         rows = self._conn.execute(

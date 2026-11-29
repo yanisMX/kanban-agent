@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TypedDict
 
 from pydantic import BaseModel
@@ -82,6 +82,22 @@ class ServerLimits:
     max_budget_usd: float
     daily_budget_usd: float
     max_concurrent_runs: int
+
+
+@dataclass(frozen=True)
+class BillingCredentials:
+    """Valeurs des deux sources de facturation ; `""` si absente. Aucun `repr` des valeurs."""
+
+    subscription_token: str = field(repr=False)  # CLAUDE_CODE_OAUTH_TOKEN
+    api_key: str = field(repr=False)  # ANTHROPIC_API_KEY
+
+
+def load_credentials(env: Mapping[str, str]) -> BillingCredentials:
+    """Lit le jeton d'abonnement et la clé API ; absents ou vides : `""`."""
+    return BillingCredentials(
+        subscription_token=env.get("CLAUDE_CODE_OAUTH_TOKEN", "").strip(),
+        api_key=env.get("ANTHROPIC_API_KEY", "").strip(),
+    )
 
 
 class LimitsConfigError(Exception):

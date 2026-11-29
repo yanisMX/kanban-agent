@@ -19,7 +19,7 @@ from app.kanban.http_app import create_kanban_app
 from app.orchestrator.card_files import LocalCardFiles
 from app.orchestrator.deliverable_http import deliverable_app
 from app.orchestrator.ports import AgentRunner, Clock
-from app.orchestrator.profiles import load_limits
+from app.orchestrator.profiles import load_credentials, load_limits
 from app.orchestrator.prompts import load_prompts
 from app.orchestrator.reconciler import Orchestrator
 from app.orchestrator.sdk_runner import SdkRunner
@@ -74,7 +74,7 @@ def create_app(
     )
     orchestrator = Orchestrator(
         board,
-        SdkRunner() if runner is None else runner,
+        SdkRunner(credentials=load_credentials(values)) if runner is None else runner,
         files,
         prompts=prompts,
         limits=limits,

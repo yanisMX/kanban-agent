@@ -33,6 +33,7 @@ from app.kanban.model import (
     Account,
     Actor,
     BudgetSettings,
+    Candidate,
     Card,
     CardDetail,
     CardDraft,
@@ -224,7 +225,9 @@ class Transaction(Protocol):
         self, card_id: int, kind: RunKind, at: datetime, budget_usd: float | None = None
     ) -> Run: ...
 
-    def next_card_to_run(self) -> Card | None: ...
+    def candidates(self, since: datetime) -> list[Candidate]: ...
+
+    def api_key_spent_since(self, since: datetime) -> float: ...
 
     def cancelling_runs(self) -> list[Run]: ...
 
@@ -678,11 +681,14 @@ class Board:
         """Vue de la file en une lecture : carte suivante, annulations, exécutions, dépense."""
         parse_actor(actor)
         with self._store.transaction(write=False) as tx:
+            start = since.astimezone(UTC)
             return Schedule(
-                next_card=tx.next_card_to_run(),
+                candidates=tx.candidates(start),
                 cancelling=tx.cancelling_runs(),
                 running=tx.running_runs(),
-                spent_usd=tx.spent_since(since.astimezone(UTC)),
+                spent_usd=tx.spent_since(start),
+                api_key_spent_usd=tx.api_key_spent_since(start),
+                api_key_daily_budget_usd=tx.get_settings().api_key_daily_budget_usd,
             )
 
     @staticmethod

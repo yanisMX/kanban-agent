@@ -23,7 +23,9 @@ from app.kanban.errors import (
 )
 from app.kanban.model import (
     Account,
+    AccountRole,
     AccountView,
+    BillingSource,
     BudgetSettings,
     Invitation,
     VerifiedIdentity,
@@ -60,6 +62,14 @@ def normalize_email(value: object) -> str:
     if any(char.isspace() or not char.isprintable() or char in _FORBIDDEN_CHARS for char in email):
         raise invalid
     return email
+
+
+def billing_source(role: AccountRole) -> BillingSource:
+    """Source de facturation d'un rôle : abonnement pour l'administrateur, clé API pour un proche.
+
+    Règle unique ; aucun repli d'une source sur l'autre.
+    """
+    return "subscription" if role == "admin" else "api_key"
 
 
 class Accounts:

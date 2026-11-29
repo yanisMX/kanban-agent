@@ -12,7 +12,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal, Protocol, TypeAlias
 
-from app.kanban.model import OutputFormat, Stage
+from app.kanban.model import BillingSource, OutputFormat, Stage
 
 Clock: TypeAlias = Callable[[], datetime]  # renvoie un datetime UTC avec fuseau
 
@@ -27,7 +27,7 @@ class AgentRequest:
     carte, la surcharge et le fil, échappés (et, pour la relecture, le rapport et les notes de
     graphiques). `workdir` est le dossier de la carte, créé par `CardFiles`. `tools` vaut `()` pour le
     tri et la relecture. `images` : PNG joints au message utilisateur (pages rendues pour le juge) ;
-    `()` pour le tri et le Rapport.
+    `()` pour le tri et le Rapport. `billing_source` : source de facturation de la carte, sans défaut.
     """
 
     kind: Stage
@@ -40,6 +40,7 @@ class AgentRequest:
     max_budget_usd: float
     adaptive_thinking: bool
     output_schema: dict[str, Any]
+    billing_source: BillingSource
     images: tuple[bytes, ...] = ()
 
 

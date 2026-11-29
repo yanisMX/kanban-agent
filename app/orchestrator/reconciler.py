@@ -11,9 +11,10 @@ import math
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 
+from app.kanban.accounts import billing_source
 from app.kanban.board import Board
 from app.kanban.errors import KanbanError
-from app.kanban.model import Card, Run, RunOutcome, Stage
+from app.kanban.model import BillingSource, Card, Run, RunOutcome, Stage
 from app.orchestrator.ports import (
     AgentOutcome,
     AgentRequest,
@@ -108,9 +109,13 @@ class Orchestrator:
             return
         if self._in_flight() >= self._limits.max_concurrent_runs:
             return
-        card = view.next_card
-        if card is None or card.stage is None:
+        candidate = next((c for c in view.candidates if c.owner_status == "active"), None)
+        if candidate is None:
             return
+        card = candidate.card
+        if card.stage is None:
+            return
+        source = billing_source(candidate.owner_role)
         profile = self._profiles[card.stage]
         budget = min(profile["max_budget_usd"], self._limits.max_budget_usd)
         if profile["card_budget_applies"] and card.max_budget_usd is not None:
@@ -123,7 +128,7 @@ class Orchestrator:
         except KanbanError as error:
             logger.warning("Ouverture d'exécution refusée pour la carte %s : %s", card.id, error)
             return
-        task = asyncio.create_task(self._execute(run, card, profile, budget))
+        task = asyncio.create_task(self._execute(run, card, profile, budget, source))
         self._tasks.add(task)
         self._run_tasks[run.id] = task
 
@@ -200,7 +205,9 @@ class Orchestrator:
         await asyncio.gather(*tasks, return_exceptions=True)
         self._tasks = set()
 
-    async def _execute(self, run: Run, card: Card, profile: AgentProfile, budget: float) -> None:
+    async def _execute(
+        self, run: Run, card: Card, profile: AgentProfile, budget: float, source: BillingSource
+    ) -> None:
         actor = profile["actor"]
         outcome: AgentOutcome | None = None
         guard = asyncio.timeout(profile["max_run_seconds"])
@@ -234,6 +241,7 @@ class Orchestrator:
                     max_budget_usd=budget,
                     adaptive_thinking=profile["kind"] == "work" and card.params.depth == "in_depth",
                     output_schema=output_schema(profile["result_model"]),
+                    billing_source=source,
                     images=material.pages if material is not None else (),
                 )
                 outcome = await self._runner.run(request)
