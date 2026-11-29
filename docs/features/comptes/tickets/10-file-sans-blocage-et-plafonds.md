@@ -1,6 +1,6 @@
 # 10: File sans blocage et plafonds
 
-Status: ready
+Status: in-progress
 Blocked by: 09
 Spec stories: 39, 40, 41, 43, 44, 47
 Security boundary: yes

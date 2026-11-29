@@ -144,7 +144,7 @@ def work_requests(env: Env) -> int:
 
 def test_load_limits_defaults_when_absent_or_empty() -> None:
     expected = ServerLimits(
-        max_turns=20, max_budget_usd=0.5, daily_budget_usd=3.0, max_concurrent_runs=1
+        max_turns=20, max_budget_usd=0.5, daily_budget_usd=8.0, max_concurrent_runs=1
     )
     assert load_limits({}) == expected
     empty = {

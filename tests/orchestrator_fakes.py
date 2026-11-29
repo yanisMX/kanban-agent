@@ -188,6 +188,7 @@ def make_env(
     limits: ServerLimits = LIMITS,
     convert: Converter | None = None,
     render: PageRenderer | None = None,
+    api_key_available: bool = True,
 ) -> Env:
     clock = FakeClock()
     board = open_board(tmp_path / "kanban.db", clock=clock)
@@ -197,7 +198,13 @@ def make_env(
         files = LocalCardFiles(tmp_path / "cards", render=pages)
     else:
         files = LocalCardFiles(tmp_path / "cards", convert=convert, render=pages)
-    orch = Orchestrator(board, runner, files, prompts=load_prompts(), limits=limits, clock=clock)
+    options: dict[str, Any] = {}
+    if "api_key_available" in inspect.signature(Orchestrator).parameters:
+        # Avant le ticket 10, l'orchestrateur ignore la clé API : le test échoue sur une assertion.
+        options["api_key_available"] = api_key_available
+    orch = Orchestrator(
+        board, runner, files, prompts=load_prompts(), limits=limits, clock=clock, **options
+    )
     return Env(board, clock, files, runner, orch)
 
 
