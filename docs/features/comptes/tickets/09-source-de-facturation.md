@@ -1,6 +1,6 @@
 # 09: Source de facturation
 
-Status: ready
+Status: in-progress
 Blocked by: 04, 07
 Spec stories: 25, 36, 37, 38
 Security boundary: yes
