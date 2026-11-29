@@ -456,7 +456,17 @@ class Board:
 
     def delete_card(self, actor: str, card_id: int, *, owner: int | None = None) -> Card:
         """Suppression logique de la carte du compte `owner` ; `CardLocked` pendant une exécution."""
-        raise NotImplementedError
+        if parse_actor(actor) != "user":
+            raise ActorNotAllowed("Seul l'acteur user supprime une carte.")
+        with self._store.transaction(write=True) as tx:
+            card = _owned(tx, card_id, owner)
+            run = tx.running_run(card_id)
+            if run is not None:
+                raise CardLocked(f"Carte verrouillée par l'exécution n° {run.id}.")
+            now = self._clock()
+            deleted = card.model_copy(update={"deleted_at": now, "updated_at": now})
+            tx.save_card(deleted)
+            return deleted
 
     def start_run(self, actor: str, card_id: int, kind: str, *, budget_usd: float | None = None) -> Run:
         """Ouvre une exécution `running` ; `CardLocked` si une autre tourne, `CardFailed` si Échec.
@@ -482,7 +492,7 @@ class Board:
             )
         with self._store.transaction(write=True) as tx:
             card = tx.get_card(card_id)
-            if card is None:
+            if card is None or card.deleted_at is not None:
                 raise CardNotFound(f"Carte inconnue : {card_id}.")
             running = tx.running_run(card_id)
             if running is not None:

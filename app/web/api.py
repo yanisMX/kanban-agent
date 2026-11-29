@@ -226,6 +226,15 @@ def create_api(board: Board, verifier: IdentityVerifier, files: CardFiles) -> AS
         comment = board.add_comment_for("user", card_id(request), body, owner=who)
         return _json(comment.model_dump(mode="json"), 201)
 
+    async def delete_card(request: Request) -> Response:
+        cid = card_id(request)
+        board.delete_card("user", cid, owner=owner(request))
+        try:
+            files.remove(cid)
+        except OSError:
+            logger.exception("Dossier de la carte %s impossible à effacer.", cid)
+        return Response(status_code=204, headers=_headers())
+
     async def deliverable(request: Request) -> Response:
         response = serve_deliverable(board, files, card_id(request), owner=owner(request))
         if response is None:
@@ -281,6 +290,7 @@ def create_api(board: Board, verifier: IdentityVerifier, files: CardFiles) -> AS
             Route("/api/cards", _handled(create_card), methods=["POST"]),
             Route("/api/cards/{card_id:int}", _handled(read_card), methods=["GET"]),
             Route("/api/cards/{card_id:int}", _handled(update_card), methods=["PATCH"]),
+            Route("/api/cards/{card_id:int}", _handled(delete_card), methods=["DELETE"]),
             Route("/api/cards/{card_id:int}/move", _handled(move_card), methods=["POST"]),
             Route("/api/cards/{card_id:int}/comments", _handled(add_comment), methods=["POST"]),
             Route("/api/cards/{card_id:int}/deliverable", _handled(deliverable), methods=["GET"]),

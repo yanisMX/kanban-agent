@@ -442,7 +442,7 @@ class _SqliteTransaction:
         self._conn.execute(
             "UPDATE cards SET title = ?, description = ?, status = ?, failed = ?, "
             "failure_reason = ?, revision_count = ?, workflow_override = ?, max_budget_usd = ?, "
-            "params = ?, updated_at = ?, stage = ?, retouch_count = ? WHERE id = ?",
+            "params = ?, updated_at = ?, stage = ?, retouch_count = ?, deleted_at = ? WHERE id = ?",
             (
                 card.title,
                 card.description,
@@ -456,6 +456,7 @@ class _SqliteTransaction:
                 _iso(card.updated_at),
                 card.stage,
                 card.retouch_count,
+                _iso(card.deleted_at),
                 card.id,
             ),
         )
@@ -495,7 +496,8 @@ class _SqliteTransaction:
 
     def next_card_to_run(self) -> Card | None:
         row = self._conn.execute(
-            "SELECT * FROM cards c WHERE c.status = 'in_progress' AND c.failed = 0 AND NOT EXISTS "
+            "SELECT * FROM cards c WHERE c.status = 'in_progress' AND c.failed = 0 "
+            "AND c.deleted_at IS NULL AND NOT EXISTS "
             "(SELECT 1 FROM runs r WHERE r.card_id = c.id AND r.status = 'running') "
             "ORDER BY c.id LIMIT 1"
         ).fetchone()

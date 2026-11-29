@@ -911,3 +911,9 @@ Modèle de menaces de la fonctionnalité (skill security-threat-model). Il compl
 - `app/kanban/model.py` : `CardRuns` ajouté. `app/kanban/board.py` : `Board.list_runs` (propriété par `_owned`, coût total des exécutions closes), `meta()` (listes, transitions, acquittement, bornes lus dans le cœur ; clés `roles`, `statuses`, `task_types`, `depths`, `output_formats`, `transitions`, `acknowledge`, `limits`), `Transaction.runs_of` ; `sqlite_store.py` : `runs_of`.
 - `app/orchestrator/deliverable_http.py` : `serve_deliverable(board, files, card_id, *, owner)` rend `None` si carte ou livrable absent ; `owner` reste `int | None` (écart du ticket 05).
 - `app/web/api.py` : `create_api(board, verifier, files)` ; routes `GET /api/meta`, `GET/POST /api/cards`, `GET/PATCH /api/cards/{id}`, `move`, `comments`, `deliverable`. Chaque route passe `owner=` pris de la session. `GET /api/cards/{id}` ajoute `runs` et `total_cost_usd` à la carte. `app/server.py` crée `files` avant l'API.
+
+**Ticket 07.**
+- `app/kanban/board.py` : `Board.delete_card` (acteur `user` seul, propriété par `_owned`, `CardLocked` sous exécution, pose `deleted_at` et `updated_at`) ; `start_run` refuse une carte supprimée (`CardNotFound`). `owner` reste `int | None` (écart du ticket 05).
+- `app/kanban/sqlite_store.py` : `save_card` écrit `deleted_at` ; `next_card_to_run` exclut les cartes supprimées. Les dépenses ne filtrent pas `deleted_at`.
+- `app/orchestrator/ports.py`, `card_files.py` : `CardFiles.remove` et `LocalCardFiles.remove` (lien ou fichier : `unlink` seul ; dossier : `shutil.rmtree` ; absent : rien).
+- `app/web/api.py` : `DELETE /api/cards/{id}` : `delete_card`, puis `files.remove` ; une `OSError` est journalisée en `ERROR` et la réponse reste 204 (question 9).
