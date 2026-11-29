@@ -105,6 +105,10 @@ class Orchestrator:
     def _in_flight(self) -> int:
         return sum(1 for task in self._tasks if not task.done())
 
+    def pause_until(self, source: BillingSource) -> datetime | None:
+        """Heure de reprise de la source si elle est en pause, sinon None."""
+        raise NotImplementedError
+
     async def reconcile_once(self) -> None:
         """Un passage : annulations, pause, concurrence, plafond, puis au plus un lancement en tâche
         de fond. Ne lève pas sur un refus du tableau."""
