@@ -69,9 +69,6 @@ def create_app(
     identity = FirebaseVerifier(project_id, clock=clock) if verifier is None else verifier
     work_root = Path(values.get("WORK_ROOT") or "/work")
     files = LocalCardFiles(work_root / "cards")
-    api = SessionGuard(
-        create_api(board, identity, files), board.accounts, domain=values.get("DOMAIN") or ""
-    )
     credentials = load_credentials(values)
     orchestrator = Orchestrator(
         board,
@@ -81,6 +78,11 @@ def create_app(
         limits=limits,
         clock=clock,
         api_key_available=bool(credentials.api_key),
+    )
+    api = SessionGuard(
+        create_api(board, identity, files, orchestrator.pause_until),
+        board.accounts,
+        domain=values.get("DOMAIN") or "",
     )
 
     @asynccontextmanager

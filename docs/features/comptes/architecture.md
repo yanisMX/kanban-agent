@@ -922,3 +922,8 @@ Modèle de menaces de la fonctionnalité (skill security-threat-model). Il compl
 - `app/kanban/board.py` : `Transaction.candidates(since)` remplace `candidates()` ; elle rend aussi la dépense du jour. `Board.schedule` saute en silence une carte dont le propriétaire n'a pas de compte.
 - `app/kanban/` : `next_card_to_run` est retiré du port ; `Board.schedule` rend les cartes candidates dans l'ordre des `id`.
 - `app/orchestrator/sdk_runner.py` : `MissingCredential` est publique (le plan la disait privée). `_billing_env` vide l'autre secret et `ANTHROPIC_AUTH_TOKEN`.
+
+**Ticket 11.**
+- `app/orchestrator/reconciler.py` : `_pause_until` devient un dictionnaire par source ; `Orchestrator.pause_until(source)` rend l'heure de reprise ou `None`. Le passage ne s'arrête plus en pause : la candidate d'une source en pause passe sans commentaire. Le commentaire de pause nomme la source (« de l'abonnement » ou « de la clé API »). Plafond de 24 h inchangé.
+- `app/kanban/model.py`, `accounts.py` : `Spending` et `Accounts.spending(account_id)` (dépense du jour UTC, plafond, source).
+- `app/web/api.py` : `create_api(board, verifier, files, pause_of)` ; route `GET /api/schedule` : `{spent_usd, daily_budget_usd, source, paused_until}` ; le compte vient de la session seule. `app/server.py` crée l'orchestrateur avant l'API et passe `orchestrator.pause_until`. Le plan disait aussi `domain` pour `create_api` : non ajouté, le gardien le porte déjà.

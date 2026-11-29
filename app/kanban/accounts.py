@@ -28,6 +28,7 @@ from app.kanban.model import (
     BillingSource,
     BudgetSettings,
     Invitation,
+    Spending,
     VerifiedIdentity,
 )
 
@@ -83,6 +84,19 @@ class Accounts:
         """Rend l'unique compte `admin`."""
         with self._store.transaction(write=False) as tx:
             return tx.admin_account()
+
+    def spending(self, account_id: int) -> Spending:
+        """Dépense du jour UTC du compte (cartes supprimées comprises), son plafond et sa source."""
+        with self._store.transaction(write=False) as tx:
+            account = tx.get_account(account_id)
+            if account is None:
+                raise AccountNotFound("Compte inconnu.")
+            spent = tx.spent_by_owner(_midnight(self._clock())).get(account.id, 0.0)
+            return Spending(
+                spent_usd=spent,
+                daily_budget_usd=account.daily_budget_usd,
+                source=billing_source(account.role),
+            )
 
     def sign_in(self, identity: VerifiedIdentity, session_secret: str) -> Account:
         """Ouvre une session ; `IdentityRefused` ou `AccessDenied` sans rien écrire.

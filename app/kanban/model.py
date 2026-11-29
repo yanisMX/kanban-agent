@@ -125,6 +125,14 @@ class Invitation(BaseModel):
     consumed_at: datetime | None
 
 
+class Spending(BaseModel):
+    """Dépense du jour d'un compte, son plafond et sa source de facturation."""
+
+    spent_usd: float
+    daily_budget_usd: float
+    source: BillingSource
+
+
 class BudgetSettings(BaseModel):
     """Réglages d'administration : plafond quotidien de la clé API."""
 

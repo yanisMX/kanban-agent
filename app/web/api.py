@@ -6,6 +6,7 @@ import json
 import logging
 import secrets
 from collections.abc import Awaitable, Callable
+from datetime import datetime
 from typing import Any, Final
 
 from starlette.applications import Starlette
@@ -32,6 +33,7 @@ from app.kanban.errors import (
     KanbanError,
     TransitionRefused,
 )
+from app.kanban.model import BillingSource
 from app.orchestrator.deliverable_http import serve_deliverable
 from app.orchestrator.ports import CardFiles
 from app.web.session import (
@@ -130,7 +132,12 @@ def _handled(handler: Handler) -> Handler:
     return wrapper
 
 
-def create_api(board: Board, verifier: IdentityVerifier, files: CardFiles) -> ASGIApp:
+def create_api(
+    board: Board,
+    verifier: IdentityVerifier,
+    files: CardFiles,
+    pause_of: Callable[[BillingSource], datetime | None],
+) -> ASGIApp:
     """Application des routes `/api` ; le gardien de session l'enveloppe (`app.server`)."""
 
     async def open_session(request: Request) -> Response:
@@ -180,6 +187,19 @@ def create_api(board: Board, verifier: IdentityVerifier, files: CardFiles) -> AS
         if not isinstance(value, str):
             raise InvalidInput(f"`{name}` doit être une chaîne.")
         return value
+
+    async def read_schedule(request: Request) -> Response:
+        account = account_of(request.scope)
+        if account is None:  # le gardien l'exclut ; défense en profondeur
+            return _error(401, "unauthenticated", "Session absente ou expirée.")
+        spending = board.accounts.spending(account.id)
+        paused = pause_of(spending.source)
+        return _json(
+            {
+                **spending.model_dump(mode="json"),
+                "paused_until": paused.isoformat() if paused is not None else None,
+            }
+        )
 
     async def read_meta(_request: Request) -> Response:
         return _json(meta())
@@ -285,6 +305,7 @@ def create_api(board: Board, verifier: IdentityVerifier, files: CardFiles) -> AS
             Route("/api/session", _handled(open_session), methods=["POST"]),
             Route("/api/session", _handled(close_session), methods=["DELETE"]),
             Route("/api/me", _handled(me), methods=["GET"]),
+            Route("/api/schedule", _handled(read_schedule), methods=["GET"]),
             Route("/api/meta", _handled(read_meta), methods=["GET"]),
             Route("/api/cards", _handled(list_cards), methods=["GET"]),
             Route("/api/cards", _handled(create_card), methods=["POST"]),

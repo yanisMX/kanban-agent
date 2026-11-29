@@ -98,7 +98,7 @@ class Orchestrator:
         self._tasks: set[asyncio.Task[None]] = set()
         self._run_tasks: dict[int, asyncio.Task[None]] = {}
         self._cancel_seen: set[int] = set()
-        self._pause_until: datetime | None = None
+        self._pause_until: dict[BillingSource, datetime] = {}
         self._cap_notified: set[tuple[int, str, str | None]] = set()
         self._owners: dict[int, int] = {}  # carte → propriétaire, appris au lancement
 
@@ -107,7 +107,8 @@ class Orchestrator:
 
     def pause_until(self, source: BillingSource) -> datetime | None:
         """Heure de reprise de la source si elle est en pause, sinon None."""
-        raise NotImplementedError
+        resume = self._pause_until.get(source)
+        return resume if resume is not None and self._clock() < resume else None
 
     async def reconcile_once(self) -> None:
         """Un passage : annulations, pause, concurrence, plafond, puis au plus un lancement en tâche
@@ -116,8 +117,6 @@ class Orchestrator:
         view = self._board.schedule("worker", since=_midnight(now))
         for cancelling in view.cancelling:
             self._cancel(cancelling)
-        if self._pause_until is not None and now < self._pause_until:
-            return
         if self._in_flight() >= self._limits.max_concurrent_runs:
             return
         for candidate in view.candidates:
@@ -132,6 +131,8 @@ class Orchestrator:
         if candidate.owner_status != "active" or card.stage is None:
             return None
         source = billing_source(candidate.owner_role)
+        if self.pause_until(source) is not None:
+            return None  # le commentaire de la pause existe déjà
         profile = self._profiles[card.stage]
         if source == "api_key" and not self._api_key_available:
             self._notify(card, profile, "no_key", NO_KEY_NOTE, None)
@@ -308,7 +309,7 @@ class Orchestrator:
         if outcome.status == "rate_limited":
             closed = self._close(run, card.id, actor, budget, "rate_limited", outcome, "")
             if closed is not None and closed.status == "rate_limited":
-                self._pause(outcome, actor, card.id)
+                self._pause(source, outcome, actor, card.id)
             return
         if outcome.status != "success":
             self._close(
@@ -343,7 +344,7 @@ class Orchestrator:
             return
         self._close(run, card.id, actor, budget, "success", outcome, "", "delivered", result.summary)
 
-    def _pause(self, outcome: AgentOutcome, actor: str, card_id: int) -> None:
+    def _pause(self, source: BillingSource, outcome: AgentOutcome, actor: str, card_id: int) -> None:
         now = self._clock()
         resets = outcome.resets_at
         if isinstance(resets, datetime):
@@ -351,12 +352,13 @@ class Orchestrator:
         if not isinstance(resets, datetime) or resets <= now:
             resets = now + _DEFAULT_PAUSE
         resets = min(resets, now + _MAX_PAUSE)
-        self._pause_until = resets
+        self._pause_until[source] = resets
+        name = "de l'abonnement" if source == "subscription" else "de la clé API"
         shown = resets.astimezone(UTC).strftime("%H:%M")
         self._comment(
             actor,
             card_id,
-            f"Limite d'usage de l'abonnement atteinte : reprise vers {shown} UTC.",
+            f"Limite d'usage {name} atteinte : reprise vers {shown} UTC.",
         )
 
     def _close(
