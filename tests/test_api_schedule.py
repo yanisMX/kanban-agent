@@ -39,8 +39,10 @@ PROCHE_SECRET = "secret-du-proche"
 RESET = T0 + timedelta(hours=2)
 
 
-def prepare(tmp_path: Path, clock: FakeClock, *, submit: tuple[str, ...] = ()) -> dict[str, int]:
-    """Administrateur et proche ; une carte « En cours » par nom de `submit`."""
+def prepare(
+    tmp_path: Path, clock: FakeClock, *, submit: tuple[str, ...] = (), move: bool = True
+) -> dict[str, int]:
+    """Administrateur et proche ; une carte par nom de `submit`, « En cours » si `move`."""
     board = open_board(tmp_path / "kanban.db", clock=clock, admin_email=ADMIN_EMAIL)
     admin = board.accounts.admin()
     board.accounts.invite(admin.id, PROCHE_EMAIL)
@@ -49,7 +51,8 @@ def prepare(tmp_path: Path, clock: FakeClock, *, submit: tuple[str, ...] = ()) -
     for name in submit:
         data = {"role": "report", "title": name, "description": "D", "params": PARAMS}
         card = board.create_card("user", data, owner=ids[name])
-        board.move_card("user", card.id, "in_progress", owner=ids[name])
+        if move:
+            board.move_card("user", card.id, "in_progress", owner=ids[name])
         ids[f"card-{name}"] = card.id
     board.close()
     return ids
@@ -101,7 +104,11 @@ def limited_app(
         return ready_outcome()
 
     app = create_app(
-        server_env(tmp_path), runner=FakeRunner(triage=triage), clock=clock, verifier=verifier
+        # Une clé API posée : sans elle, la carte d'un proche ne part jamais (ticket 10).
+        server_env(tmp_path, ANTHROPIC_API_KEY="cle-test"),
+        runner=FakeRunner(triage=triage),
+        clock=clock,
+        verifier=verifier,
     )
     with TestClient(app, base_url=ORIGIN, raise_server_exceptions=False) as client:
         yield Api(client, tmp_path / "kanban.db")
@@ -155,7 +162,8 @@ def test_a_proche_reads_his_own_budget_and_the_api_key_source(
 def test_the_spending_is_the_one_of_the_connected_account_only(
     tmp_path: Path, verifier: FakeVerifier, clock: FakeClock
 ) -> None:
-    ids = prepare(tmp_path, clock, submit=("admin", "proche"))
+    # Cartes « À faire » : l'orchestrateur réel n'en lance aucune, la dépense reste celle posée.
+    ids = prepare(tmp_path, clock, submit=("admin", "proche"), move=False)
     add_run(tmp_path / "kanban.db", ids["card-proche"], "success", 0.4)
     add_run(tmp_path / "kanban.db", ids["card-admin"], "success", 1.25)
     with running(tmp_path, verifier, clock=clock) as api:
