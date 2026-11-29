@@ -23,6 +23,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from orchestrator_fakes import PARAMS, make_env, settle
 
 from app.kanban.board import Board
+from app.kanban.errors import CardNotFound
 from app.kanban.mcp_server import create_server
 from app.kanban.model import VerifiedIdentity
 from app.kanban.sqlite_store import open_board
@@ -444,3 +445,39 @@ def test_the_orchestrator_writes_its_cap_comment_on_the_card_of_a_member(tmp_pat
     thread = env.board.get_card("user", member_card, owner=proche.id).comments
     assert [comment.author for comment in thread] == ["triage"]
     assert "Budget du jour atteint" in thread[0].body
+
+
+# --- Board.list_runs : la carte d'un autre compte est une carte inconnue (critère 14) ---------
+
+
+@pytest.mark.factory_green_ok(
+    reason="comportement existant : `list_runs` passe déjà par `_owned` ; mutation : retirer cet appel"
+)
+@pytest.mark.parametrize(
+    ("asker", "holder"),
+    [("proche", "admin"), ("admin", "proche"), ("proche", "autre")],
+)
+def test_list_runs_on_a_card_of_another_account_is_refused_as_an_unknown_card(
+    tmp_path: Path, asker: str, holder: str
+) -> None:
+    board = open_board(tmp_path / "kanban.db", admin_email=ADMIN_EMAIL)
+    try:
+        admin = board.accounts.admin()
+        ids = {"admin": admin.id}
+        for name, email in (("proche", PROCHE_EMAIL), ("autre", "autre@example.org")):
+            board.accounts.invite(admin.id, email)
+            account = board.accounts.sign_in(
+                VerifiedIdentity(uid=f"uid-{name}", email=email, email_verified=True), f"secret-{name}"
+            )
+            ids[name] = account.id
+        card = new_card(board, ids[holder], f"Carte de {holder}")
+        board.start_run("triage", card, "triage")
+        board.list_runs("user", card, owner=ids[holder])  # le propriétaire la voit
+        try:
+            board.list_runs("user", card, owner=ids[asker])
+        except CardNotFound as error:
+            assert str(error) == not_found(card)
+            return
+        raise AssertionError(f"list_runs a servi les exécutions de la carte {card} d'un autre compte")
+    finally:
+        board.close()
