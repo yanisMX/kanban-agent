@@ -38,15 +38,15 @@ MAX_RETOUCHES: Final = 2  # retouches demandées par le juge dans un cycle « En
 
 
 class ReportParams(BaseModel):
-    """Paramètres du rôle Rapport ; chaque texte fait 1 à 1 000 caractères après retrait des espaces."""
+    """Paramètres du rôle Rapport ; `subject`, `goal`, `audience` facultatifs (1 à 1 000 car.)."""
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     task_type: TaskType
-    subject: str = Field(min_length=1, max_length=1_000)
-    goal: str = Field(min_length=1, max_length=1_000)
-    audience: str = Field(min_length=1, max_length=1_000)
-    depth: Depth
+    subject: str | None = Field(default=None, min_length=1, max_length=1_000)
+    goal: str | None = Field(default=None, min_length=1, max_length=1_000)
+    audience: str | None = Field(default=None, min_length=1, max_length=1_000)
+    depth: Depth = "summary"
     output_format: OutputFormat
 
 

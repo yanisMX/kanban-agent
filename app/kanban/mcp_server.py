@@ -102,8 +102,10 @@ def build_server(
     @server.tool(
         description=(
             f"Crée une carte, placée en « todo ». `role` parmi : {roles}. `params` "
-            f"contient exactement : `task_type` parmi {task_types}, `subject`, `goal`,"
-            f" `audience`, `depth` parmi {depths}, `output_format` parmi {formats}. "
+            f"contient `task_type` parmi {task_types} et `output_format` parmi {formats}, "
+            f"obligatoires, et, facultatifs, `subject`, `goal`, `audience` et `depth` parmi "
+            f"{depths} (défaut `summary`) ; l'agent déduit un sujet absent du titre et de la "
+            f"description. "
             f"`max_budget_usd` est un budget strictement positif ; vide, la limite du "
             f"serveur s'applique."
         )
