@@ -12,7 +12,10 @@ import pytest
 
 from app.orchestrator.path_guard import check_tool_call
 from app.orchestrator.ports import AgentRequest
+from app.orchestrator.profiles import BillingCredentials
 from app.orchestrator.sdk_runner import build_options
+
+CREDS = BillingCredentials(subscription_token="jeton-test", api_key="cle-test")
 
 
 @pytest.fixture
@@ -112,6 +115,7 @@ def test_garde_refuse_ce_qui_sort_du_dossier_ou_hors_liste_blanche(
 
 def _request(workdir: Path) -> AgentRequest:
     return AgentRequest(
+        billing_source="subscription",
         kind="work",
         model="claude-sonnet-5-5",
         tools=("Read", "Write", "Edit", "Glob", "Grep", "WebSearch", "WebFetch"),
@@ -126,7 +130,7 @@ def _request(workdir: Path) -> AgentRequest:
 
 
 def _decision(workdir: Path, tool: str, tool_input: dict[str, Any]) -> dict[str, Any]:
-    options = build_options(_request(workdir))
+    options = build_options(_request(workdir), credentials=CREDS)
     assert options.hooks is not None
     matchers = options.hooks["PreToolUse"]
     assert len(matchers) == 1
@@ -159,7 +163,7 @@ def test_le_hook_laisse_passer_un_appel_dans_le_dossier(root: Path) -> None:
 
 
 def test_le_hook_est_en_echec_ferme(root: Path) -> None:
-    options = build_options(_request(root))
+    options = build_options(_request(root), credentials=CREDS)
     assert options.hooks is not None
     assert options.hooks["PreToolUse"][0].on_failure == "block"
     assert options.hooks["PreToolUse"][0].matcher is None

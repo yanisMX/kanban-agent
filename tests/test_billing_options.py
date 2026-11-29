@@ -102,7 +102,7 @@ def test_a_source_without_value_makes_the_runner_crash_before_the_sdk(tmp_path: 
     creds = credentials(api_key="")
     request = request_for("api_key", tmp_path)
     try:
-        runner = sdk_runner.SdkRunner(credentials=creds, query=query)  # type: ignore[call-arg]
+        runner = sdk_runner.SdkRunner(credentials=creds, query=query)
     except TypeError as error:
         raise AssertionError(f"SdkRunner n'accepte pas credentials : {error}") from error
     try:
