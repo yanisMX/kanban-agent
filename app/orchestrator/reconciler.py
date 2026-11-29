@@ -14,7 +14,7 @@ from datetime import UTC, datetime, timedelta
 from app.kanban.accounts import billing_source
 from app.kanban.board import Board
 from app.kanban.errors import KanbanError
-from app.kanban.model import BillingSource, Card, Run, RunOutcome, Stage
+from app.kanban.model import BillingSource, Candidate, Card, Run, RunOutcome, Schedule, Stage
 from app.orchestrator.ports import (
     AgentOutcome,
     AgentRequest,
@@ -59,6 +59,11 @@ _REVIEW_REASONS = {_REVIEW_INVALID_CAUSE, _REVIEW_MATERIAL_CAUSE}
 _NO_DELIVERABLE_CAUSE = "livrable impossible à produire"
 _DEFAULT_PAUSE = timedelta(minutes=15)
 _MAX_PAUSE = timedelta(hours=24)
+NO_KEY_NOTE = (
+    "Aucune clé API n'est configurée : la carte attend. "
+    "L'abonnement n'est jamais utilisé pour la carte d'un proche."
+)
+_Started = tuple[Run, Card, AgentProfile, float, BillingSource]
 _REASONS = {"failed": "error", "budget_exceeded": "budget_exceeded", "max_turns": "max_turns"}
 
 
@@ -79,6 +84,7 @@ class Orchestrator:
         limits: ServerLimits,
         clock: Clock | None = None,
         profiles: Mapping[Stage, AgentProfile] = PROFILES,
+        api_key_available: bool = False,
     ) -> None:
         """`clock` absente : `datetime.now(UTC)`."""
         self._board = board
@@ -88,11 +94,12 @@ class Orchestrator:
         self._limits = limits
         self._clock: Clock = clock if clock is not None else (lambda: datetime.now(UTC))
         self._profiles = profiles
+        self._api_key_available = api_key_available
         self._tasks: set[asyncio.Task[None]] = set()
         self._run_tasks: dict[int, asyncio.Task[None]] = {}
         self._cancel_seen: set[int] = set()
         self._pause_until: datetime | None = None
-        self._cap_notified: set[tuple[int, str]] = set()
+        self._cap_notified: set[tuple[int, str, str | None]] = set()
         self._owners: dict[int, int] = {}  # carte → propriétaire, appris au lancement
 
     def _in_flight(self) -> int:
@@ -109,25 +116,59 @@ class Orchestrator:
             return
         if self._in_flight() >= self._limits.max_concurrent_runs:
             return
-        candidate = next((c for c in view.candidates if c.owner_status == "active"), None)
-        if candidate is None:
-            return
+        for candidate in view.candidates:
+            run = self._try_start(candidate, view, now)
+            if run is not None:
+                self._launch(*run)
+                return
+
+    def _try_start(self, candidate: Candidate, view: Schedule, now: datetime) -> _Started | None:
+        """Ouvre l'exécution de la candidate si rien ne la bloque ; sinon note la cause et rend None."""
         card = candidate.card
-        if card.stage is None:
-            return
+        if candidate.owner_status != "active" or card.stage is None:
+            return None
         source = billing_source(candidate.owner_role)
         profile = self._profiles[card.stage]
+        if source == "api_key" and not self._api_key_available:
+            self._notify(card, profile, "no_key", NO_KEY_NOTE, None)
+            return None
         budget = min(profile["max_budget_usd"], self._limits.max_budget_usd)
         if profile["card_budget_applies"] and card.max_budget_usd is not None:
             budget = min(budget, card.max_budget_usd)
-        if view.spent_usd + budget > self._limits.daily_budget_usd + 1e-9:
-            self._notify_cap(card, profile, view.spent_usd, now)
-            return
+        limit = self._limits.daily_budget_usd
+        if view.spent_usd + budget > limit + 1e-9:
+            note = (
+                f"Budget du jour atteint ({view.spent_usd:.2f} $ engagés sur {limit:.2f} $) : "
+                "la carte repartira après minuit UTC."
+            )
+            self._notify(card, profile, "absolute", note, now)
+            return None
+        own = candidate.owner_daily_budget_usd
+        if candidate.owner_spent_usd + budget > own + 1e-9:
+            note = (
+                f"Plafond personnel du jour atteint ({candidate.owner_spent_usd:.2f} sur {own:.2f} $) : "
+                "la carte repartira après minuit UTC."
+            )
+            self._notify(card, profile, "personal", note, now)
+            return None
+        key_limit = view.api_key_daily_budget_usd
+        if source == "api_key" and view.api_key_spent_usd + budget > key_limit + 1e-9:
+            note = (
+                f"Plafond du jour de la clé API atteint ({view.api_key_spent_usd:.2f} sur "
+                f"{key_limit:.2f} $) : la carte repartira après minuit UTC."
+            )
+            self._notify(card, profile, "api_key", note, now)
+            return None
         try:
             run = self._board.start_run(profile["actor"], card.id, profile["kind"], budget_usd=budget)
         except KanbanError as error:
             logger.warning("Ouverture d'exécution refusée pour la carte %s : %s", card.id, error)
-            return
+            return None
+        return run, card, profile, budget, source
+
+    def _launch(
+        self, run: Run, card: Card, profile: AgentProfile, budget: float, source: BillingSource
+    ) -> None:
         task = asyncio.create_task(self._execute(run, card, profile, budget, source))
         self._tasks.add(task)
         self._run_tasks[run.id] = task
@@ -153,18 +194,17 @@ class Orchestrator:
         budget = run.budget_usd if run.budget_usd is not None else 0.0
         self._close_cancelled(run, run.card_id, profile["actor"], budget)
 
-    def _notify_cap(self, card: Card, profile: AgentProfile, spent: float, now: datetime) -> None:
+    def _notify(
+        self, card: Card, profile: AgentProfile, cause: str, text: str, now: datetime | None
+    ) -> None:
+        """Un seul commentaire par carte, cause et jour UTC (la clé absente n'a pas de jour)."""
         self._owners[card.id] = card.owner_id
-        key = (card.id, now.astimezone(UTC).date().isoformat())
+        day = None if now is None else now.astimezone(UTC).date().isoformat()
+        key = (card.id, cause, day)
         if key in self._cap_notified:
             return
         self._cap_notified.add(key)
-        self._comment(
-            profile["actor"],
-            card.id,
-            f"Budget du jour atteint ({spent:.2f} $ engagés sur "
-            f"{self._limits.daily_budget_usd:.2f} $) : la carte repartira après minuit UTC.",
-        )
+        self._comment(profile["actor"], card.id, text)
 
     def _comment(self, actor: str, card_id: int, text: str) -> None:
         try:

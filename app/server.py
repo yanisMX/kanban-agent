@@ -72,13 +72,15 @@ def create_app(
     api = SessionGuard(
         create_api(board, identity, files), board.accounts, domain=values.get("DOMAIN") or ""
     )
+    credentials = load_credentials(values)
     orchestrator = Orchestrator(
         board,
-        SdkRunner(credentials=load_credentials(values)) if runner is None else runner,
+        SdkRunner(credentials=credentials) if runner is None else runner,
         files,
         prompts=prompts,
         limits=limits,
         clock=clock,
+        api_key_available=bool(credentials.api_key),
     )
 
     @asynccontextmanager

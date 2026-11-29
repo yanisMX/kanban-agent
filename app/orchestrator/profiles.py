@@ -75,7 +75,7 @@ PROFILES: Mapping[Stage, AgentProfile] = {
 
 @dataclass(frozen=True)
 class ServerLimits:
-    """Limites du serveur : `MAX_TURNS` (20), `MAX_BUDGET_USD` (0,50), `DAILY_BUDGET_USD` (3),
+    """Limites du serveur : `MAX_TURNS` (20), `MAX_BUDGET_USD` (0,50), `DAILY_BUDGET_USD` (8),
     `MAX_CONCURRENT_RUNS` (1)."""
 
     max_turns: int
@@ -109,7 +109,7 @@ def load_limits(env: Mapping[str, str]) -> ServerLimits:
     return ServerLimits(
         max_turns=_read_int(env, "MAX_TURNS", 20),
         max_budget_usd=_read_amount(env, "MAX_BUDGET_USD", 0.5),
-        daily_budget_usd=_read_amount(env, "DAILY_BUDGET_USD", 3.0),
+        daily_budget_usd=_read_amount(env, "DAILY_BUDGET_USD", 8.0),
         max_concurrent_runs=_read_int(env, "MAX_CONCURRENT_RUNS", 1),
     )
 
