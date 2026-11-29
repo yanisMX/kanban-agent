@@ -65,7 +65,7 @@
       "attempts": 0
     },
     "09": {
-      "phase": "tests-fix",
+      "phase": "code",
       "security_boundary": true,
       "review_cycles": 0,
       "security_cycles": 1,

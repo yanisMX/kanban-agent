@@ -111,3 +111,14 @@ def test_a_source_without_value_makes_the_runner_crash_before_the_sdk(tmp_path: 
         assert calls == []
         return
     raise AssertionError("aucun plantage sans valeur pour la source")
+
+
+@pytest.mark.factory_green_ok(
+    reason="le contrôle field(repr=False) existe déjà ; ce test le garde (C26)"
+)
+def test_the_repr_of_credentials_hides_both_secrets() -> None:
+    profiles = importlib.import_module("app.orchestrator.profiles")
+    creds = profiles.BillingCredentials(subscription_token=TOKEN, api_key=KEY)
+    for text in (repr(creds), str(creds)):
+        assert TOKEN not in text
+        assert KEY not in text
