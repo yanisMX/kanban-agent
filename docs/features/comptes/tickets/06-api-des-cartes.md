@@ -1,6 +1,6 @@
 # 06: API des cartes
 
-Status: in-progress
+Status: done
 Blocked by: 05
 Spec stories: 30, 48, 49, 50, 51, 52, 53, 54
 Security boundary: yes
