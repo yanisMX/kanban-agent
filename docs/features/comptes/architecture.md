@@ -917,3 +917,8 @@ Modèle de menaces de la fonctionnalité (skill security-threat-model). Il compl
 - `app/kanban/sqlite_store.py` : `save_card` écrit `deleted_at` ; `next_card_to_run` exclut les cartes supprimées. Les dépenses ne filtrent pas `deleted_at`.
 - `app/orchestrator/ports.py`, `card_files.py` : `CardFiles.remove` et `LocalCardFiles.remove` (lien ou fichier : `unlink` seul ; dossier : `shutil.rmtree` ; absent : rien).
 - `app/web/api.py` : `DELETE /api/cards/{id}` : `delete_card`, puis `files.remove` ; une `OSError` est journalisée en `ERROR` et la réponse reste 204 (question 9).
+
+**Ticket 09.**
+- `app/kanban/board.py` : `Transaction.candidates(since)` remplace `candidates()` ; elle rend aussi la dépense du jour. `Board.schedule` saute en silence une carte dont le propriétaire n'a pas de compte.
+- `app/kanban/` : `next_card_to_run` est retiré du port ; `Board.schedule` rend les cartes candidates dans l'ordre des `id`.
+- `app/orchestrator/sdk_runner.py` : `MissingCredential` est publique (le plan la disait privée). `_billing_env` vide l'autre secret et `ANTHROPIC_AUTH_TOKEN`.
