@@ -349,3 +349,39 @@ def test_a_cap_changed_through_the_admin_api_applies_without_a_restart(tmp_path:
         )
         assert patched.status_code == 200
         assert wait_for(lambda: len(runner.requests) > 0), "le nouveau plafond devait s'appliquer"
+
+
+@pytest.mark.factory_green_ok(
+    reason="le câblage api_key_available existe déjà ; le test garde le critère 20 contre une régression"
+)
+def test_the_composed_app_holds_a_member_card_when_no_api_key_is_configured(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    clock = FakeClock(T0)
+    board = open_board(tmp_path / "kanban.db", clock=clock, admin_email=ADMIN_EMAIL)
+    admin = board.accounts.admin()
+    board.accounts.invite(admin.id, "proche@example.org")
+    identity = VerifiedIdentity(uid="uid-proche", email="proche@example.org", email_verified=True)
+    member = board.accounts.sign_in(identity, "secret-proche").id
+    data = {"role": "report", "title": "Carte", "description": "D", "params": dict(PARAMS)}
+    card_id = board.create_card("user", data, owner=member).id
+    board.move_card("user", card_id, "in_progress", owner=member)
+    runner = FakeRunner()
+    env = server_env(tmp_path)
+    assert "ANTHROPIC_API_KEY" not in env
+    app = create_app(env, runner=runner, clock=clock, verifier=FakeVerifier())
+    with TestClient(app):
+
+        def settled() -> bool:
+            card = board.get_card("user", card_id, owner=member)
+            return bool(runner.requests) or any(NO_KEY in c.body for c in card.comments)
+
+        assert wait_for(settled), "la carte du proche devait recevoir le commentaire d'attente"
+        time.sleep(0.5)
+        card = board.get_card("user", card_id, owner=member)
+    board.close()
+    assert runner.requests == []
+    assert [c.body for c in card.comments if NO_KEY in c.body] != []
+    assert len(card.comments) == 1
+    assert (card.status, card.stage, card.failed) == ("in_progress", "triage", False)
