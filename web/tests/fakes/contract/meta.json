@@ -1,0 +1,59 @@
+{
+  "roles": [
+    "report"
+  ],
+  "statuses": [
+    "todo",
+    "in_progress",
+    "needs_info",
+    "in_review",
+    "done"
+  ],
+  "task_types": [
+    "create_report",
+    "benchmark",
+    "market_study",
+    "case_study"
+  ],
+  "depths": [
+    "summary",
+    "in_depth"
+  ],
+  "output_formats": [
+    "md",
+    "pdf",
+    "docx"
+  ],
+  "transitions": {
+    "todo": [
+      "in_progress"
+    ],
+    "in_progress": [
+      "needs_info",
+      "in_review"
+    ],
+    "needs_info": [
+      "todo",
+      "in_progress"
+    ],
+    "in_review": [
+      "done",
+      "in_progress"
+    ],
+    "done": []
+  },
+  "acknowledge": [
+    "todo",
+    "in_progress"
+  ],
+  "limits": {
+    "title_max_length": 200,
+    "description_max_length": 10000,
+    "comment_max_length": 10000,
+    "workflow_override_max_length": 10000,
+    "subject_max_length": 1000,
+    "goal_max_length": 1000,
+    "audience_max_length": 1000,
+    "max_budget_usd_exclusive_minimum": 0.0
+  }
+}
