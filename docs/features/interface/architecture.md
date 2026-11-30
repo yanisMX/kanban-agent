@@ -395,3 +395,8 @@ Chemin critique : 00 → 02 → 04 → 06 → 07 → 08 → 10 → 11 → 12. Le
 - ESLint : `tseslint.config` avec `no-restricted-syntax` (API HTML, `document.cookie`, `localStorage`, `indexedDB`, `sessionStorage` hors `src/auth/pendingEmail.ts`) et `no-restricted-imports` (`firebase`, `firebase/*`) ; l'import dynamique reste permis.
 - `web/tsconfig.json` inclut `tests` et `vite.config.ts` ; `vite.config.ts` porte la configuration de Vitest (jsdom, `TZ=UTC`, `tests/setup.ts`).
 - `typecheck` et `lint` lancent `tsc` et ESLint par `node node_modules/<paquet>/bin/...` et non par `.bin/` : `tests/test_kanban_contracts.py` copie le dépôt avec `shutil.copytree`, qui transforme les liens de `.bin/` en fichiers dont les `require` relatifs cassent.
+
+### Ticket 01 (service de l'application)
+
+- `create_web_app` rend une instance de classe (`_WebApp`) et non une fonction : Starlette traite une fonction comme un point d'entrée requête-réponse, pas comme une application ASGI.
+- `app/server.py` : `_not_found` est supprimée (remplacée par `_WebApp`). `FIREBASE_API_KEY` est contrôlée par `load_public_config`, pas par `_REQUIRED`.
