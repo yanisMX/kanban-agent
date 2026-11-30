@@ -44,7 +44,7 @@ RESTART_NOTE = (
 
 
 def card_of(env: Env, card_id: int) -> Any:
-    return env.board.get_card("user", card_id)
+    return env.board.get_card("user", card_id, owner=env.board.accounts.admin().id)
 
 
 def run_rows(tmp_path: Path) -> list[tuple[int, str, str, float, int]]:
@@ -248,7 +248,7 @@ def test_a_return_to_todo_during_the_review_cancels_the_judge(tmp_path: Path) ->
         await step(env)
         await env.orch.reconcile_once()
         await until(lambda: blocker.started)
-        env.board.move_card("user", card_id, "todo")
+        env.board.move_card("user", card_id, "todo", owner=env.board.accounts.admin().id)
         await env.orch.reconcile_once()
         await env.orch.wait_idle()
 
@@ -272,7 +272,9 @@ def test_a_judge_finishing_after_the_cancellation_moves_nothing_and_adds_no_crit
     holder: dict[str, Env] = {}
 
     def finishing(request: AgentRequest) -> AgentOutcome:
-        holder["env"].board.move_card("user", int(request.workdir.name), "todo")
+        holder["env"].board.move_card(
+            "user", int(request.workdir.name), "todo", owner=holder["env"].board.accounts.admin().id
+        )
         return satisfied_outcome() if verdict == "satisfied" else needs_fixes_outcome()
 
     env = make_env(tmp_path, FakeRunner(review=finishing))
@@ -289,13 +291,16 @@ def test_a_judge_finishing_after_the_cancellation_moves_nothing_and_adds_no_crit
     assert (author, body.startswith("Exécution annulée")) == ("reviewer", True)
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 def test_an_orphan_review_run_with_a_cancellation_is_closed_without_a_task(tmp_path: Path) -> None:
     env = make_env(tmp_path)
     card_id = env.submit()
     play(env, passes(env, 2))  # tri puis réalisation : la carte attend le juge
     assert kinds(env) == ["triage", "work"]
     env.board.start_run("reviewer", card_id, "review", budget_usd=0.15)  # exécution sans tâche
-    env.board.move_card("user", card_id, "todo")  # annulation demandée
+    env.board.move_card(
+        "user", card_id, "todo", owner=env.board.accounts.admin().id
+    )  # annulation demandée
     assert env.running_card_ids() == [card_id]
 
     play(env, passes(env, 1))

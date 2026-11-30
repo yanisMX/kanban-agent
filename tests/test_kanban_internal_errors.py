@@ -50,7 +50,9 @@ def explode(_ctx: Context) -> str:
 def seed_unreadable_card(database: Path) -> int:
     board = open_board(database)
     card = board.create_card(
-        "user", {"role": "report", "title": "Carte", "description": "D", "params": PARAMS}
+        "user",
+        {"role": "report", "title": "Carte", "description": "D", "params": PARAMS},
+        owner=board.accounts.admin().id,
     )
     board.close()
     connection = sqlite3.connect(database)

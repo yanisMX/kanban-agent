@@ -168,12 +168,13 @@ def test_a_v1_database_opens_in_v2_with_the_same_content(tmp_path: Path) -> None
     connection.close()
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 def test_migrated_in_progress_cards_get_the_triage_stage(tmp_path: Path) -> None:
     path = tmp_path / "kanban.db"
     make_v1_database(path)
 
     board = open_board(path)
-    cards = {card.id: card for card in board.list_cards("user")}
+    cards = {card.id: card for card in board.list_cards("user", owner=board.accounts.admin().id)}
     board.close()
 
     assert {card_id: card.stage for card_id, card in cards.items()} == EXPECTED_STAGES
@@ -201,15 +202,20 @@ def test_a_migrated_running_run_still_locks_its_card(tmp_path: Path) -> None:
         board.close()
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 def test_a_migrated_database_keeps_working(tmp_path: Path) -> None:
     path = tmp_path / "kanban.db"
     make_v1_database(path)
     open_and_close(path)
 
     board = open_board(path)
-    moved = board.move_card("user", 3, "in_progress")  # needs_info -> in_progress
+    moved = board.move_card(
+        "user", 3, "in_progress", owner=board.accounts.admin().id
+    )  # needs_info -> in_progress
     created = board.create_card(
-        "user", {"role": "report", "title": "Neuve", "description": "D", "params": _new_params()}
+        "user",
+        {"role": "report", "title": "Neuve", "description": "D", "params": _new_params()},
+        owner=board.accounts.admin().id,
     )
     board.close()
 
@@ -573,12 +579,13 @@ def test_a_v2_database_opens_in_v3_with_the_same_content(tmp_path: Path) -> None
     assert_database_is_sound(path)
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 def test_a_v2_database_read_through_the_board_has_retouch_count_zero(tmp_path: Path) -> None:
     path = tmp_path / "kanban.db"
     make_v2_database(path)
 
     board = open_board(path)
-    cards = {card.id: card for card in board.list_cards("user")}
+    cards = {card.id: card for card in board.list_cards("user", owner=board.accounts.admin().id)}
     board.close()
 
     assert user_version(path) == 4
@@ -605,15 +612,20 @@ def test_a_v1_database_gets_retouch_count_zero_on_every_card(tmp_path: Path) -> 
     assert_database_is_sound(path)
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 def test_a_migrated_v2_database_keeps_working(tmp_path: Path) -> None:
     path = tmp_path / "kanban.db"
     make_v2_database(path)
     open_and_close(path)
 
     board = open_board(path)
-    moved = board.move_card("user", 4, "in_progress")  # needs_info -> in_progress
+    moved = board.move_card(
+        "user", 4, "in_progress", owner=board.accounts.admin().id
+    )  # needs_info -> in_progress
     created = board.create_card(
-        "user", {"role": "report", "title": "Neuve", "description": "D", "params": _new_params()}
+        "user",
+        {"role": "report", "title": "Neuve", "description": "D", "params": _new_params()},
+        owner=board.accounts.admin().id,
     )
     try:
         board.start_run("worker", 3, "work")
@@ -839,6 +851,7 @@ def test_a_new_card_row_defaults_to_zero_retouches(tmp_path: Path, kind: str) ->
     assert counts and set(counts) == {0}
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 def test_a_card_in_review_stage_is_read_back_through_the_board(tmp_path: Path) -> None:
     path = tmp_path / "kanban.db"
     make_v2_database(path)
@@ -849,7 +862,7 @@ def test_a_card_in_review_stage_is_read_back_through_the_board(tmp_path: Path) -
         raise AssertionError(f"schéma v3 incomplet : {error!r}") from error
 
     board = open_board(path)
-    cards = {card.id: card for card in board.list_cards("user")}
+    cards = {card.id: card for card in board.list_cards("user", owner=board.accounts.admin().id)}
     board.close()
 
     inserted = cards[len(V2_CARDS) + 1]

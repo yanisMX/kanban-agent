@@ -130,18 +130,21 @@ def test_rotated_token_replaces_the_old_one(tmp_path: Path) -> None:
         assert rpc(client, token=new).status_code == 200
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 def test_interrupted_run_is_failed_when_the_composed_app_starts(tmp_path: Path) -> None:
     db = tmp_path / "kanban.db"
     board = open_board(db)
     card = board.create_card(
-        "user", {"role": "report", "title": "Carte", "description": "D", "params": PARAMS}
+        "user",
+        {"role": "report", "title": "Carte", "description": "D", "params": PARAMS},
+        owner=board.accounts.admin().id,
     )
     board.start_run("worker", card.id, "work")
     board.close()
     with TestClient(create_app(server_env(tmp_path))):
         pass
     board = open_board(db)
-    after = board.get_card("user", card.id)
+    after = board.get_card("user", card.id, owner=board.accounts.admin().id)
     board.close()
     assert after.failed is True
     assert after.failure_reason == "interrupted"

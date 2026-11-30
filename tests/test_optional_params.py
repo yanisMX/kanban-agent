@@ -134,6 +134,7 @@ def test_mcp_route_still_requires_task_type_and_output_format(
         assert api.rows("SELECT COUNT(*) FROM cards") == [(0,)]
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 def test_stdio_server_creates_a_card_without_the_optional_params(tmp_path: Path) -> None:
     server = create_server({"KANBAN_ACTOR": "user", "KANBAN_DB": str(tmp_path / "kanban.db")})
     try:
@@ -141,7 +142,7 @@ def test_stdio_server_creates_a_card_without_the_optional_params(tmp_path: Path)
     except ToolError as error:
         raise AssertionError(f"carte minimale refusée : {error}") from error
     board = open_board(tmp_path / "kanban.db")
-    cards = board.list_cards("user")
+    cards = board.list_cards("user", owner=board.accounts.admin().id)
     board.close()
     assert [card.params.depth for card in cards] == ["summary"]
 
@@ -166,16 +167,17 @@ def test_create_card_description_says_the_params_are_optional(tmp_path: Path) ->
 # --- cœur ---
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 def test_board_stores_the_default_depth_and_no_text_for_absent_params() -> None:
     board = open_board(":memory:")
     try:
-        card = board.create_card("user", card_body(MINIMAL))
+        card = board.create_card("user", card_body(MINIMAL), owner=board.accounts.admin().id)
     except InvalidInput as error:
         raise AssertionError(f"carte minimale refusée : {error}") from error
     assert card.params.depth == "summary"
     texts: list[object] = [card.params.subject, card.params.goal, card.params.audience]
     assert texts == [None, None, None]
-    assert board.get_card("user", card.id).params == card.params
+    assert board.get_card("user", card.id, owner=board.accounts.admin().id).params == card.params
 
 
 # --- message de l'agent ---

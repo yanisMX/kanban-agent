@@ -81,17 +81,24 @@ def wait_for(predicate: Any, timeout: float = 12.0) -> bool:
     return bool(predicate())
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 def test_a_card_moved_in_progress_through_mcp_is_processed_by_the_server(tmp_path: Path) -> None:
     board = open_board(tmp_path / "kanban.db")
     card = board.create_card(
-        "user", {"role": "report", "title": "Carte", "description": "D", "params": PARAMS}
+        "user",
+        {"role": "report", "title": "Carte", "description": "D", "params": PARAMS},
+        owner=board.accounts.admin().id,
     )
     runner = FakeRunner()
     with TestClient(build_app(server_env(tmp_path), runner)) as client:
         move_via_mcp(client, card.id, "in_progress")
-        reached = wait_for(lambda: board.get_card("user", card.id).status == "in_review")
+        reached = wait_for(
+            lambda: (
+                board.get_card("user", card.id, owner=board.accounts.admin().id).status == "in_review"
+            )
+        )
         served = client.get(f"/cards/{card.id}/deliverable", headers=USER)
-    detail = board.get_card("user", card.id)
+    detail = board.get_card("user", card.id, owner=board.accounts.admin().id)
     board.close()
     assert reached, f"statut final : {detail.status}"
     assert [request.kind for request in runner.requests] == ["triage", "work", "review"]
@@ -100,15 +107,22 @@ def test_a_card_moved_in_progress_through_mcp_is_processed_by_the_server(tmp_pat
     assert served.content.startswith(b"# Rapport")
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 def test_a_triage_that_needs_info_moves_the_card_back_to_the_user(tmp_path: Path) -> None:
     board = open_board(tmp_path / "kanban.db")
     card = board.create_card(
-        "user", {"role": "report", "title": "Carte", "description": "D", "params": PARAMS}
+        "user",
+        {"role": "report", "title": "Carte", "description": "D", "params": PARAMS},
+        owner=board.accounts.admin().id,
     )
     runner = FakeRunner(triage=needs_info_outcome(["Pour quelle date ?"]))
     with TestClient(build_app(server_env(tmp_path), runner)) as client:
         move_via_mcp(client, card.id, "in_progress")
-        reached = wait_for(lambda: board.get_card("user", card.id).status == "needs_info")
+        reached = wait_for(
+            lambda: (
+                board.get_card("user", card.id, owner=board.accounts.admin().id).status == "needs_info"
+            )
+        )
     board.close()
     assert reached
     assert [request.kind for request in runner.requests] == ["triage"]
@@ -190,7 +204,9 @@ def test_a_card_moved_in_progress_through_stdio_is_not_processed(tmp_path: Path)
 
     board = open_board(tmp_path / "kanban.db")
     card = board.create_card(
-        "user", {"role": "report", "title": "Carte", "description": "D", "params": PARAMS}
+        "user",
+        {"role": "report", "title": "Carte", "description": "D", "params": PARAMS},
+        owner=board.accounts.admin().id,
     )
     server = create_server({"KANBAN_ACTOR": "user", "KANBAN_DB": str(tmp_path / "kanban.db")})
 
@@ -199,7 +215,7 @@ def test_a_card_moved_in_progress_through_stdio_is_not_processed(tmp_path: Path)
         await asyncio.sleep(0.5)
 
     asyncio.run(scenario())
-    detail = board.get_card("user", card.id)
+    detail = board.get_card("user", card.id, owner=board.accounts.admin().id)
     board_runs = board.schedule("worker", since=datetime(2000, 1, 1, tzinfo=UTC)).running
     board.close()
     assert detail.status == "in_progress"
@@ -212,9 +228,11 @@ def test_a_card_moved_in_progress_through_stdio_is_not_processed(tmp_path: Path)
 def test_a_server_started_on_a_database_with_a_running_review_cleans_it_up(tmp_path: Path) -> None:
     board = open_board(tmp_path / "kanban.db")
     card = board.create_card(
-        "user", {"role": "report", "title": "Carte", "description": "D", "params": PARAMS}
+        "user",
+        {"role": "report", "title": "Carte", "description": "D", "params": PARAMS},
+        owner=board.accounts.admin().id,
     )
-    board.move_card("user", card.id, "in_progress")
+    board.move_card("user", card.id, "in_progress", owner=board.accounts.admin().id)
     board.start_run("reviewer", card.id, "review")
     board.close()
     body = {

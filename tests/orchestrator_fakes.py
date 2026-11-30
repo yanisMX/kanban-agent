@@ -155,12 +155,13 @@ class Env:
                 "params": params,
                 **changes,
             },
+            owner=self.board.accounts.admin().id,
         )
         return card.id
 
     def submit(self, **changes: Any) -> int:
         card_id = self.make_card(**changes)
-        self.board.move_card("user", card_id, "in_progress")
+        self.board.move_card("user", card_id, "in_progress", owner=self.board.accounts.admin().id)
         return card_id
 
     def spent(self) -> float:
@@ -170,7 +171,10 @@ class Env:
         return [run.card_id for run in self.board.schedule("worker", since=MIDNIGHT).running]
 
     def comments(self, card_id: int) -> list[tuple[str, str]]:
-        return [(c.author, c.body) for c in self.board.get_card("user", card_id).comments]
+        return [
+            (c.author, c.body)
+            for c in self.board.get_card("user", card_id, owner=self.board.accounts.admin().id).comments
+        ]
 
 
 PAGE = b"\x89PNG\r\n\x1a\nfake-page"

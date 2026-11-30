@@ -66,8 +66,8 @@ def refused(expected: type[KanbanError], action: Callable[[], object]) -> None:
 
 
 def in_progress_card(board: Board) -> int:
-    card_id = board.create_card("user", CARD).id
-    board.move_card("user", card_id, "in_progress")
+    card_id = board.create_card("user", CARD, owner=board.accounts.admin().id).id
+    board.move_card("user", card_id, "in_progress", owner=board.accounts.admin().id)
     return card_id
 
 
@@ -89,7 +89,7 @@ def untouched_after(board: Board, card_id: int, actor: str, run: Run, **fields: 
     """La clôture est refusée par `expected` sans rien écrire : carte, fil et exécution intacts."""
     arguments: dict[str, Any] = {"status": "success", "cost_usd": 0.1, "duration_ms": 100}
     arguments.update(fields)
-    before = board.get_card("user", card_id)
+    before = board.get_card("user", card_id, owner=board.accounts.admin().id)
     try:
         loose(board).finish_run(actor, run.id, **arguments)
     except KanbanError:
@@ -98,7 +98,7 @@ def untouched_after(board: Board, card_id: int, actor: str, run: Run, **fields: 
         raise AssertionError(f"refus métier attendu, reçu {error!r}") from error
     else:
         raise AssertionError("la clôture aurait dû être refusée")
-    assert board.get_card("user", card_id) == before
+    assert board.get_card("user", card_id, owner=board.accounts.admin().id) == before
     # l'exécution est toujours ouverte : une clôture valide réussit encore
     ok(lambda: loose(board).finish_run(actor, run.id, status="failed", cost_usd=0.1, duration_ms=1))
 
@@ -143,6 +143,7 @@ def test_start_run_refuses_an_invalid_budget_and_opens_nothing(budget: Any) -> N
 # --- Statuts de clôture et badges -----------------------------------------------------------
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 def test_timeout_sets_the_timeout_badge() -> None:
     board = open_board(":memory:")
     card_id, run = open_run(board, "work")
@@ -150,10 +151,11 @@ def test_timeout_sets_the_timeout_badge() -> None:
     done = close(board, "worker", run, status="timeout", cost_usd=0.5, duration_ms=600_000)
 
     assert done.status == "timeout"
-    card = board.get_card("user", card_id)
+    card = board.get_card("user", card_id, owner=board.accounts.admin().id)
     assert (card.failed, card.failure_reason, card.status) == (True, "timeout", "in_progress")
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 @pytest.mark.parametrize("status", ["cancelled", "rate_limited"])
 def test_cancelled_and_rate_limited_closures_set_no_badge(status: str) -> None:
     board = open_board(":memory:")
@@ -162,7 +164,7 @@ def test_cancelled_and_rate_limited_closures_set_no_badge(status: str) -> None:
     done = close(board, "worker", run, status=status, cost_usd=0.5, duration_ms=1_000)
 
     assert done.status == status
-    card = board.get_card("user", card_id)
+    card = board.get_card("user", card_id, owner=board.accounts.admin().id)
     assert (card.failed, card.failure_reason) == (False, None)
     assert (card.status, card.stage) == ("in_progress", "triage")
     assert ok(lambda: loose(board).schedule("worker", since=MIDNIGHT)).next_card is not None
@@ -193,6 +195,7 @@ def test_every_closure_records_cost_and_duration() -> None:
 # --- Issues : effets -------------------------------------------------------------------------
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 def test_ready_keeps_the_card_in_progress_in_the_work_stage() -> None:
     board = open_board(":memory:")
     card_id, run = open_run(board, "triage")
@@ -200,48 +203,51 @@ def test_ready_keeps_the_card_in_progress_in_the_work_stage() -> None:
     done = close(board, "triage", run, outcome="ready")
 
     assert done.status == "success"
-    card = board.get_card("user", card_id)
+    card = board.get_card("user", card_id, owner=board.accounts.admin().id)
     assert (card.status, card.stage, card.failed) == ("in_progress", "work", False)
     assert card.comments == []
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 def test_needs_info_moves_the_card_and_posts_the_comment_as_triage() -> None:
     board = open_board(":memory:")
     card_id, run = open_run(board, "triage")
 
     close(board, "triage", run, outcome="needs_info", comment="1. Quelle audience ?\n2. Quel budget ?")
 
-    card = board.get_card("user", card_id)
+    card = board.get_card("user", card_id, owner=board.accounts.admin().id)
     assert (card.status, card.stage, card.failed) == ("needs_info", None, False)
     assert [(c.author, c.body) for c in card.comments] == [
         ("triage", "1. Quelle audience ?\n2. Quel budget ?")
     ]
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 def test_delivered_moves_the_card_to_review_and_posts_the_comment_as_worker() -> None:
     board = open_board(":memory:")
     card_id, run = open_run(board, "work")
 
     close(board, "worker", run, outcome="delivered", comment="Rapport prêt, trois sources.")
 
-    card = board.get_card("user", card_id)
+    card = board.get_card("user", card_id, owner=board.accounts.admin().id)
     assert (card.status, card.stage, card.failed) == ("in_progress", "review", False)
     assert [(c.author, c.body) for c in card.comments] == [("worker", "Rapport prêt, trois sources.")]
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 def test_a_delivery_after_a_retouch_keeps_the_retouch_count_and_enters_the_review_stage() -> None:
     board = open_board(":memory:")
     card_id, first = open_run(board, "work")
     close(board, "worker", first, outcome="delivered", comment="Version 1")
     judged = ok(lambda: loose(board).start_run("reviewer", card_id, "review"))
     close(board, "reviewer", judged, outcome="needs_fixes", comment="1. Tableau illisible")
-    retouched = board.get_card("user", card_id)
+    retouched = board.get_card("user", card_id, owner=board.accounts.admin().id)
     assert (retouched.stage, retouched.retouch_count) == ("work", 1)
     _, second = open_run(board, "work", card_id)
 
     close(board, "worker", second, outcome="delivered", comment="Version 2")
 
-    card = board.get_card("user", card_id)
+    card = board.get_card("user", card_id, owner=board.accounts.admin().id)
     assert (card.status, card.stage, card.retouch_count, card.failed) == (
         "in_progress",
         "review",
@@ -250,26 +256,36 @@ def test_a_delivery_after_a_retouch_keeps_the_retouch_count_and_enters_the_revie
     )
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 def test_the_comment_is_trimmed_like_any_comment() -> None:
     board = open_board(":memory:")
     card_id, run = open_run(board, "work")
 
     close(board, "worker", run, outcome="delivered", comment="  Fini  \n")
 
-    assert [c.body for c in board.get_card("user", card_id).comments] == ["Fini"]
+    assert [
+        c.body for c in board.get_card("user", card_id, owner=board.accounts.admin().id).comments
+    ] == ["Fini"]
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 def test_the_closure_unlocks_the_card_after_an_outcome() -> None:
     board = open_board(":memory:")
     card_id, run = open_run(board, "work")
     close(board, "worker", run, outcome="delivered", comment="Fini")
 
-    assert ok(lambda: board.move_card("user", card_id, "needs_info")).status == "needs_info"
+    assert (
+        ok(
+            lambda: board.move_card("user", card_id, "needs_info", owner=board.accounts.admin().id)
+        ).status
+        == "needs_info"
+    )
 
 
 # --- Issues : refus sans rien écrire ---------------------------------------------------------
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 @pytest.mark.parametrize(
     ("actor", "outcome"),
     [
@@ -285,18 +301,19 @@ def test_a_triage_outcome_from_the_wrong_actor_is_refused(actor: str, outcome: s
     card_id, run = open_run(board, "triage")
     fields: dict[str, Any] = {"outcome": outcome, "comment": "1. Question ?"}
 
-    before = board.get_card("user", card_id)
+    before = board.get_card("user", card_id, owner=board.accounts.admin().id)
     refused(
         ActorNotAllowed,
         lambda: loose(board).finish_run(
             actor, run.id, status="success", cost_usd=0.1, duration_ms=1, **fields
         ),
     )
-    assert board.get_card("user", card_id) == before
+    assert board.get_card("user", card_id, owner=board.accounts.admin().id) == before
     # rien n'a été écrit : l'exécution est toujours ouverte, le bon acteur la clôt
     close(board, "triage", run, outcome=outcome, comment="1. Question ?")
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 @pytest.mark.parametrize("actor", ["triage", "user", "reviewer"])
 def test_a_delivery_from_the_wrong_actor_is_refused(actor: str) -> None:
     board = open_board(":memory:")
@@ -314,8 +331,8 @@ def test_a_delivery_from_the_wrong_actor_is_refused(actor: str) -> None:
             comment="Fini",
         ),
     )
-    assert board.get_card("user", card_id).status == "in_progress"
-    assert board.get_card("user", card_id).comments == []
+    assert board.get_card("user", card_id, owner=board.accounts.admin().id).status == "in_progress"
+    assert board.get_card("user", card_id, owner=board.accounts.admin().id).comments == []
     ok(lambda: loose(board).finish_run("worker", run.id, status="success", cost_usd=0.1, duration_ms=1))
 
 
@@ -340,6 +357,7 @@ def test_a_wrong_actor_message_names_the_expected_actor() -> None:
         raise AssertionError("ActorNotAllowed attendu")
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 def test_a_delivery_on_a_triage_run_is_refused() -> None:
     board = open_board(":memory:")
     card_id, run = open_run(board, "triage")
@@ -356,9 +374,10 @@ def test_a_delivery_on_a_triage_run_is_refused() -> None:
             comment="Fini",
         ),
     )
-    assert board.get_card("user", card_id).status == "in_progress"
+    assert board.get_card("user", card_id, owner=board.accounts.admin().id).status == "in_progress"
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 @pytest.mark.parametrize("outcome", ["ready", "needs_info"])
 def test_a_triage_outcome_on_a_work_run_is_refused(outcome: str) -> None:
     board = open_board(":memory:")
@@ -376,7 +395,7 @@ def test_a_triage_outcome_on_a_work_run_is_refused(outcome: str) -> None:
             comment="1. Q ?",
         ),
     )
-    card = board.get_card("user", card_id)
+    card = board.get_card("user", card_id, owner=board.accounts.admin().id)
     assert (card.status, card.stage, card.comments) == ("in_progress", "triage", [])
 
 
@@ -388,6 +407,7 @@ def test_an_outcome_requires_a_success_status(status: str) -> None:
     untouched_after(board, card_id, "triage", run, status=status, outcome="ready")
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 @pytest.mark.parametrize("comment", [None, "", "   \n "])
 @pytest.mark.parametrize("outcome", ["needs_info", "delivered"])
 def test_needs_info_and_delivered_require_a_comment(outcome: str, comment: str | None) -> None:
@@ -405,11 +425,12 @@ def test_needs_info_and_delivered_require_a_comment(outcome: str, comment: str |
             actor, run.id, status="success", cost_usd=0.1, duration_ms=1, **fields
         ),
     )
-    card = board.get_card("user", card_id)
+    card = board.get_card("user", card_id, owner=board.accounts.admin().id)
     assert (card.status, card.comments) == ("in_progress", [])
     ok(lambda: loose(board).finish_run(actor, run.id, status="failed", cost_usd=0.1, duration_ms=1))
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 def test_a_comment_of_more_than_10000_characters_is_refused() -> None:
     board = open_board(":memory:")
     card_id, run = open_run(board, "work")
@@ -426,16 +447,17 @@ def test_a_comment_of_more_than_10000_characters_is_refused() -> None:
             comment="x" * 10_001,
         ),
     )
-    assert board.get_card("user", card_id).status == "in_progress"
+    assert board.get_card("user", card_id, owner=board.accounts.admin().id).status == "in_progress"
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 def test_a_comment_of_exactly_10000_characters_is_accepted() -> None:
     board = open_board(":memory:")
     card_id, run = open_run(board, "work")
 
     close(board, "worker", run, outcome="delivered", comment="x" * 10_000)
 
-    card = board.get_card("user", card_id)
+    card = board.get_card("user", card_id, owner=board.accounts.admin().id)
     assert (card.status, card.stage) == ("in_progress", "review")
 
 
@@ -465,9 +487,10 @@ def test_schedule_checks_the_actor() -> None:
     refused(UnknownActor, lambda: loose(board).schedule("admin", since=MIDNIGHT))
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 def test_schedule_picks_the_smallest_id_in_progress() -> None:
     board = open_board(":memory:")
-    todo = board.create_card("user", CARD).id
+    todo = board.create_card("user", CARD, owner=board.accounts.admin().id).id
     first = in_progress_card(board)
     second = in_progress_card(board)
 
@@ -548,11 +571,12 @@ def test_schedule_spent_excludes_everything_before_since() -> None:
     assert view.spent_usd == 0
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 def test_schedule_spent_counts_a_cancelled_run_at_its_recorded_cost() -> None:
     clock = FakeClock(T0)
     board = open_board(":memory:", clock=clock)
     card_id, run = open_run(board, "work", budget_usd=0.5)
-    board.move_card("user", card_id, "todo")
+    board.move_card("user", card_id, "todo", owner=board.accounts.admin().id)
     close(board, "worker", run, status="cancelled", cost_usd=0.5, cost_estimated=True)
 
     view = ok(lambda: loose(board).schedule("worker", since=MIDNIGHT))

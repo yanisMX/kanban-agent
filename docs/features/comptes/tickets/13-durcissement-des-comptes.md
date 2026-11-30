@@ -1,6 +1,6 @@
 # 13: Durcissement des comptes
 
-Status: ready
+Status: in-progress
 Blocked by: 12
 Spec stories: 28, 30
 Security boundary: yes

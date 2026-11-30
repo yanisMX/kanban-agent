@@ -30,7 +30,9 @@ def env_for(tmp_path: Path, actor: str = "user") -> dict[str, str]:
 def seed_card(db: Path) -> int:
     board = open_board(db)
     card = board.create_card(
-        "user", {"role": "report", "title": "Carte", "description": "D", "params": PARAMS}
+        "user",
+        {"role": "report", "title": "Carte", "description": "D", "params": PARAMS},
+        owner=board.accounts.admin().id,
     )
     board.close()
     return card.id
@@ -63,12 +65,13 @@ def test_no_tool_schema_has_an_author_or_actor(tmp_path: Path) -> None:
         assert "actor" not in text
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 def test_comment_carries_the_configured_identity(tmp_path: Path) -> None:
     card_id = seed_card(tmp_path / "kanban.db")
     server = create_server(env_for(tmp_path, "reviewer"))
     asyncio.run(server.call_tool("add_comment", {"id": card_id, "body": "Relu"}))
     board = open_board(tmp_path / "kanban.db")
-    comments = board.get_card("user", card_id).comments
+    comments = board.get_card("user", card_id, owner=board.accounts.admin().id).comments
     board.close()
     assert [(c.author, c.body) for c in comments] == [("reviewer", "Relu")]
 
@@ -88,6 +91,7 @@ def test_unknown_card_error_message_is_explicit(tmp_path: Path) -> None:
     assert "999" in str(caught.value)
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 def test_interrupted_run_is_failed_after_server_start(tmp_path: Path) -> None:
     db = tmp_path / "kanban.db"
     card_id = seed_card(db)
@@ -98,7 +102,7 @@ def test_interrupted_run_is_failed_after_server_start(tmp_path: Path) -> None:
     create_server(env_for(tmp_path))
 
     board = open_board(db)
-    card = board.get_card("user", card_id)
+    card = board.get_card("user", card_id, owner=board.accounts.admin().id)
     board.close()
     assert card.failed is True
     assert card.failure_reason == "interrupted"
@@ -121,6 +125,9 @@ def test_nothing_is_written_to_stdout(tmp_path: Path, capsys: pytest.CaptureFixt
     assert capsys.readouterr().out == ""
 
 
+@pytest.mark.factory_green_ok(
+    reason="ajout mécanique de owner= ; les refus de 2 et True sont déjà vrais"
+)
 @pytest.mark.parametrize(
     "budget",
     [
@@ -144,5 +151,5 @@ def test_create_card_tool_refuses_a_non_numeric_budget(tmp_path: Path, budget: o
     else:
         raise AssertionError(f"create_card accepted max_budget_usd={budget!r}")
     board = open_board(tmp_path / "kanban.db")
-    assert board.list_cards("user") == []
+    assert board.list_cards("user", owner=board.accounts.admin().id) == []
     board.close()

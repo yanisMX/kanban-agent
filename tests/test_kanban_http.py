@@ -42,7 +42,9 @@ def http_env(tmp_path: Path, domain: str | None = PUBLIC_HOST) -> dict[str, str]
 def seed_card(db: Path) -> int:
     board = open_board(db)
     card = board.create_card(
-        "user", {"role": "report", "title": "Carte", "description": "D", "params": PARAMS}
+        "user",
+        {"role": "report", "title": "Carte", "description": "D", "params": PARAMS},
+        owner=board.accounts.admin().id,
     )
     board.close()
     return card.id
@@ -124,7 +126,7 @@ def test_two_successive_requests_are_both_signed_user(tmp_path: Path) -> None:
         )
     assert [comment_author(first), comment_author(second)] == ["user", "user"]
     board = open_board(tmp_path / "kanban.db")
-    comments = board.get_card("user", card_id).comments
+    comments = board.get_card("user", card_id, owner=board.accounts.admin().id).comments
     board.close()
     assert [(c.author, c.body) for c in comments] == [("user", "Un"), ("user", "Deux")]
 
@@ -182,6 +184,7 @@ def test_without_domain_only_the_local_host_is_accepted(tmp_path: Path) -> None:
     assert (local, public) == (200, 421)
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 def test_interrupted_run_is_failed_after_startup(tmp_path: Path) -> None:
     db = tmp_path / "kanban.db"
     card_id = seed_card(db)
@@ -191,7 +194,7 @@ def test_interrupted_run_is_failed_after_startup(tmp_path: Path) -> None:
     with TestClient(create_kanban_app(http_env(tmp_path))):
         pass
     board = open_board(db)
-    card = board.get_card("user", card_id)
+    card = board.get_card("user", card_id, owner=board.accounts.admin().id)
     board.close()
     assert card.failed is True
     assert card.failure_reason == "interrupted"

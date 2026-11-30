@@ -263,6 +263,7 @@ def test_the_migration_sets_the_api_key_budget_to_five_dollars(tmp_path: Path, k
         assert query(path, f"SELECT COUNT(*) FROM {table}") == [(0,)]
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 @pytest.mark.parametrize("kind", KINDS)
 def test_migrated_cards_are_not_deleted_and_are_listed_through_the_board(
     tmp_path: Path, kind: str
@@ -275,7 +276,7 @@ def test_migrated_cards_are_not_deleted_and_are_listed_through_the_board(
     assert query(path, "SELECT COUNT(*) FROM cards WHERE deleted_at IS NULL") == [(card_count,)]
     board = open_board(path)
     try:
-        assert len(board.list_cards("user")) == card_count
+        assert len(board.list_cards("user", owner=board.accounts.admin().id)) == card_count
     finally:
         board.close()
 
@@ -467,12 +468,15 @@ def test_an_in_memory_board_has_its_admin_account() -> None:
     assert admin.daily_budget_usd == 3.0
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 def test_a_created_card_is_attached_to_the_admin(tmp_path: Path) -> None:
     path = tmp_path / "kanban.db"
     board = open_board(path)
     try:
         card = board.create_card(
-            "user", {"role": "report", "title": "Neuve", "description": "D", "params": NEW_PARAMS}
+            "user",
+            {"role": "report", "title": "Neuve", "description": "D", "params": NEW_PARAMS},
+            owner=board.accounts.admin().id,
         )
     finally:
         board.close()

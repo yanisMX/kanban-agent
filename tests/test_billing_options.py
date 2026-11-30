@@ -91,6 +91,9 @@ def test_the_other_secret_never_reaches_the_environment(tmp_path: Path, source: 
     assert other not in env.values()
 
 
+@pytest.mark.factory_green_ok(
+    reason="MissingCredential est déjà levée ; l'attente est resserrée sur ce type"
+)
 def test_a_source_without_value_makes_the_runner_crash_before_the_sdk(tmp_path: Path) -> None:
     calls: list[Any] = []
 
@@ -107,7 +110,7 @@ def test_a_source_without_value_makes_the_runner_crash_before_the_sdk(tmp_path: 
         raise AssertionError(f"SdkRunner n'accepte pas credentials : {error}") from error
     try:
         asyncio.run(runner.run(request))
-    except Exception:
+    except sdk_runner.MissingCredential:
         assert calls == []
         return
     raise AssertionError("aucun plantage sans valeur pour la source")
@@ -122,3 +125,12 @@ def test_the_repr_of_credentials_hides_both_secrets() -> None:
     for text in (repr(creds), str(creds)):
         assert TOKEN not in text
         assert KEY not in text
+
+
+@pytest.mark.parametrize("source", ["subscription", "api_key"])
+@pytest.mark.parametrize(
+    "name", ["ANTHROPIC_BASE_URL", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX"]
+)
+def test_the_routing_variables_are_always_emptied(tmp_path: Path, source: str, name: str) -> None:
+    env = options_env(source, tmp_path)
+    assert env.get(name) == ""

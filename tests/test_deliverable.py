@@ -68,6 +68,7 @@ def seed_card(tmp_path: Path, output_format: str = "pdf") -> int:
             "description": "D",
             "params": {**PARAMS, "output_format": output_format},
         },
+        owner=board.accounts.admin().id,
     )
     board.close()
     return card.id
