@@ -385,3 +385,13 @@ Chemin critique : 00 → 02 → 04 → 06 → 07 → 08 → 10 → 11 → 12. Le
 ## Changements d'architecture
 
 Écarts entre ce plan et le code, notés par le développeur à chaque ticket.
+
+### Ticket 00 (outillage)
+
+- `scripts/__init__.py` (vide) ajouté : avec `scripts` dans `[tool.mypy] files`, mypy trouvait `scripts/web_budget.py` sous deux noms (`web_budget` et `scripts.web_budget`, importé par les tests). Le paquet lève l'ambiguïté.
+- `npm ci --ignore-scripts` suffit : le build Vite 8 et Tailwind 4 réussit (question ouverte 5 réglée). Le `Makefile`, la cible `web-deps` et le Dockerfile l'utilisent.
+- Empreinte relevée : `node:24.22.3-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530` (question ouverte 4 réglée).
+- Budget mesuré sur l'amorce : 68 Ko gzip (limite 200 000).
+- ESLint : `tseslint.config` avec `no-restricted-syntax` (API HTML, `document.cookie`, `localStorage`, `indexedDB`, `sessionStorage` hors `src/auth/pendingEmail.ts`) et `no-restricted-imports` (`firebase`, `firebase/*`) ; l'import dynamique reste permis.
+- `web/tsconfig.json` inclut `tests` et `vite.config.ts` ; `vite.config.ts` porte la configuration de Vitest (jsdom, `TZ=UTC`, `tests/setup.ts`).
+- `typecheck` et `lint` lancent `tsc` et ESLint par `node node_modules/<paquet>/bin/...` et non par `.bin/` : `tests/test_kanban_contracts.py` copie le dépôt avec `shutil.copytree`, qui transforme les liens de `.bin/` en fichiers dont les `require` relatifs cassent.

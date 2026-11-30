@@ -2,11 +2,11 @@
   "feature": "interface",
   "tickets": {
     "00": {
-      "phase": "code",
+      "phase": "review",
       "security_boundary": true,
       "review_cycles": 0,
       "security_cycles": 0,
-      "attempts": 1
+      "attempts": 0
     },
     "01": {
       "phase": "ready",
