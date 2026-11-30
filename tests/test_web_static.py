@@ -531,3 +531,44 @@ def test_existing_routes_answer_exactly_as_before_and_gain_no_header(
     }
     for name in CSP_HEADERS:
         assert new.headers.get(name) == old.headers.get(name)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        pytest.param(
+            v, marks=pytest.mark.factory_green_ok(reason="existing refusal; mutation proves the test")
+        )
+        for v in ("sentinelle;.example.org", "auth.exa;mple.org")
+    ],
+)
+def test_the_server_refuses_a_semicolon_that_alone_makes_the_auth_domain_invalid(
+    tmp_path: Path, value: str
+) -> None:
+    message = refusal(server_env(tmp_path, FIREBASE_AUTH_DOMAIN=value))
+    assert "FIREBASE_AUTH_DOMAIN" in message
+    assert value not in message
+    assert "sentinelle" not in message
+
+
+NOSNIFF: dict[tuple[str, str, bool], str | None] = {
+    ("GET", "/health", False): None,
+    ("GET", "/api/me", False): "nosniff",
+    ("GET", "/api/cards", False): "nosniff",
+    ("DELETE", "/api/session", False): "nosniff",
+    ("GET", "/cards/1/deliverable", False): None,
+    ("GET", "/cards/1/deliverable", True): None,
+    ("POST", "/mcp", False): None,
+}
+
+
+@pytest.mark.factory_green_ok(reason="caractérisation : les routes existantes ne changent pas")
+@pytest.mark.parametrize(("method", "path", "headers"), EXISTING)
+def test_existing_routes_carry_no_new_security_header(
+    tmp_path: Path, dist: Path, method: str, path: str, headers: dict[str, str]
+) -> None:
+    with open_site(tmp_path, dist) as after:
+        new = after.request(method, path, headers=headers)
+    assert "content-security-policy" not in new.headers
+    assert "referrer-policy" not in new.headers
+    assert new.headers.get("x-content-type-options") == NOSNIFF[(method, path, bool(headers))]
