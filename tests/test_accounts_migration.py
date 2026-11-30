@@ -189,6 +189,7 @@ def server_env(tmp_path: Path, **changes: str) -> dict[str, str]:
         "WORK_ROOT": str(tmp_path / "work"),
         "ADMIN_EMAIL": "admin@example.org",
         "FIREBASE_PROJECT_ID": "kanban-test",
+        "FIREBASE_API_KEY": "cle-firebase-de-test",
         **changes,
     }
 

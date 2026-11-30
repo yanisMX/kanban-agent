@@ -30,6 +30,7 @@ def make_app(tmp_path: Path) -> Any:
         "DOMAIN": PUBLIC_HOST,
         "ADMIN_EMAIL": "admin@example.org",
         "FIREBASE_PROJECT_ID": "kanban-test",
+        "FIREBASE_API_KEY": "cle-firebase-de-test",
     }
     return create_app(env)
 

@@ -62,6 +62,7 @@ def server_env(tmp_path: Path, **changes: str) -> dict[str, str]:
         "DOMAIN": DOMAIN,
         "ADMIN_EMAIL": ADMIN_EMAIL,
         "FIREBASE_PROJECT_ID": "kanban-test",
+        "FIREBASE_API_KEY": "cle-firebase-de-test",
     }
     env.update(changes)
     return env
