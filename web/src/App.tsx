@@ -1,5 +1,13 @@
+import { useEffect, useMemo, useState } from "react";
 import type { JSX } from "react";
+import { createApiClient } from "./api/client";
+import type { Me } from "./api/types";
 import type { Identity } from "./identity/types";
+import { TopBar } from "./layout/TopBar";
+import { BoardPage } from "./pages/BoardPage";
+import { NotFoundPage } from "./pages/NotFoundPage";
+import { SignInPage } from "./pages/SignInPage";
+import { useRoute } from "./routing";
 
 export interface AppProps {
   fetch: typeof fetch;
@@ -7,7 +15,54 @@ export interface AppProps {
   saveFile: (file: Blob, name: string) => void;
 }
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-export function App(_props?: Partial<AppProps>): JSX.Element {
-  throw new Error("not implemented");
+type Session = { state: "loading" } | { state: "out"; message?: string } | { state: "in"; me: Me };
+
+export function App(props: AppProps): JSX.Element {
+  const [session, setSession] = useState<Session>({ state: "loading" });
+  const route = useRoute();
+  const { fetch: fetchFn } = props;
+
+  const api = useMemo(
+    () =>
+      createApiClient(fetchFn, () =>
+        setSession((current) =>
+          current.state === "in" ? { state: "out", message: "Session expirée. Reconnectez-vous." } : current,
+        ),
+      ),
+    [fetchFn],
+  );
+
+  useEffect(() => {
+    let active = true;
+    api.me().then(
+      (me) => {
+        if (!active) return;
+        setSession({ state: "in", me });
+      },
+      () => {
+        if (active) setSession({ state: "out" });
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [api]);
+
+  async function signOut(): Promise<void> {
+    try {
+      await api.closeSession();
+    } catch {
+      // un 401 a déjà ramené à la connexion ; toute autre erreur ferme aussi la vue
+    }
+    setSession((current) => (current.state === "in" ? { state: "out" } : current));
+  }
+
+  if (session.state === "loading") return <div role="status">Chargement…</div>;
+  if (session.state === "out") return <SignInPage message={session.message} />;
+  return (
+    <>
+      <TopBar me={session.me} onSignOut={() => void signOut()} />
+      {route.name === "board" || route.name === "card" || route.name === "signin" ? <BoardPage /> : <NotFoundPage />}
+    </>
+  );
 }

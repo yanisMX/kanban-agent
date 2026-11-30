@@ -1,15 +1,32 @@
+import { useSyncExternalStore } from "react";
+
 export type Route = { name: "signin" } | { name: "board" } | { name: "card"; id: number } | { name: "admin" } | { name: "notFound" };
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-export function parseRoute(_pathname: string): Route {
-  throw new Error("not implemented");
+export function parseRoute(pathname: string): Route {
+  if (pathname === "/connexion") return { name: "signin" };
+  if (pathname === "/") return { name: "board" };
+  if (pathname === "/administration") return { name: "admin" };
+  const card = /^\/cartes\/([1-9][0-9]*)$/.exec(pathname);
+  if (card) return { name: "card", id: Number(card[1]) };
+  return { name: "notFound" };
+}
+
+function subscribe(listener: () => void): () => void {
+  window.addEventListener("popstate", listener);
+  window.addEventListener("app:navigate", listener);
+  return () => {
+    window.removeEventListener("popstate", listener);
+    window.removeEventListener("app:navigate", listener);
+  };
 }
 
 export function useRoute(): Route {
-  throw new Error("not implemented");
+  const pathname = useSyncExternalStore(subscribe, () => window.location.pathname);
+  return parseRoute(pathname);
 }
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-export function navigate(_path: string, _options?: { replace?: boolean }): void {
-  throw new Error("not implemented");
+export function navigate(path: string, options?: { replace?: boolean }): void {
+  if (options?.replace) window.history.replaceState({}, "", path);
+  else window.history.pushState({}, "", path);
+  window.dispatchEvent(new Event("app:navigate"));
 }

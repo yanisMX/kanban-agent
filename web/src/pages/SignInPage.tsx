@@ -1,6 +1,10 @@
 import type { JSX } from "react";
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-export function SignInPage(_props: { message?: string }): JSX.Element {
-  throw new Error("not implemented");
+export function SignInPage(props: { message?: string }): JSX.Element {
+  return (
+    <main>
+      <h1>Connexion</h1>
+      {props.message ? <p role="alert">{props.message}</p> : null}
+    </main>
+  );
 }
