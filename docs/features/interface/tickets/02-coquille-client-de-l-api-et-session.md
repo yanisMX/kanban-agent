@@ -1,6 +1,6 @@
 # 02: Coquille, client de l'API et session
 
-Status: in-progress
+Status: done
 Blocked by: 00
 Spec stories: 6, 7, 8
 Security boundary: yes
