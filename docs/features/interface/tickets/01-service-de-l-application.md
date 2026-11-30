@@ -1,6 +1,6 @@
 # 01: Service de l'application
 
-Status: in-progress
+Status: done
 Blocked by: 00
 Spec stories: 1, 57, 60
 Security boundary: yes
