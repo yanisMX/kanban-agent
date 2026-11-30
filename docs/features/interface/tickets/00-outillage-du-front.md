@@ -1,6 +1,6 @@
 # 00: Outillage du front
 
-Status: in-progress
+Status: done
 Blocked by: None
 Spec stories: 61
 Security boundary: yes
