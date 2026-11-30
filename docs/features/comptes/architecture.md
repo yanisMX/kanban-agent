@@ -930,3 +930,13 @@ Modèle de menaces de la fonctionnalité (skill security-threat-model). Il compl
 
 **Ticket 12.**
 - Documentation seulement, aucun fichier source touché : `docs/architecture.md` (comptes, routes `/api`, schéma v4, invariants, menaces, écarts provisoires du ticket 05), `GLOSSARY.md` (section « Comptes et facturation » ; Acteur, Plafond quotidien et Limite d'usage mis à jour), `README.md` (section « Les comptes » et procédure « Mettre en place les comptes » : projet Firebase, variables, sauvegarde, vérifications du critère 36, premier test réel, connexion, invitation après le pare-feu de sortie). `DAILY_BUDGET_USD` est documenté à 8 partout (review 10-1) ; le README dit que `ANTHROPIC_API_KEY` n'est lue qu'au démarrage (review 10-security-1).
+
+**Ticket 13.**
+- `app/kanban/board.py` : `owner: int` est un argument nommé obligatoire sur `create_card`, `list_cards`, `get_card`, `update_card`, `move_card`, `add_comment`, `list_runs` et `delete_card` ; `_owner_id` (l'administrateur par défaut) est supprimé. `add_comment_for` est fusionné dans `add_comment(actor, card_id, body, *, owner)`. `list_cards` refuse un `owner` qui n'est pas un `int` (booléen compris) par `InvalidInput`.
+- `app/kanban/accounts.py` : `normalize_email` refuse toute adresse non ASCII (signe Kelvin et autres).
+- `app/web/api.py` : `caller` vérifie le rôle `admin` avant toute lecture du corps ; un `member` reçoit 403 `admin_only` même avec un corps invalide.
+- `app/orchestrator/deliverable_http.py` : `deliverable_app` et `serve_deliverable` exigent `owner: int`.
+- `app/orchestrator/sdk_runner.py` : `_billing_env(source: BillingSource, ...)` vide aussi `ANTHROPIC_BASE_URL`, `CLAUDE_CODE_USE_BEDROCK` et `CLAUDE_CODE_USE_VERTEX`.
+- `app/orchestrator/reconciler.py` : `_comment` appelle `add_comment` ; un propriétaire inconnu (reprise après redémarrage) vaut toujours l'administrateur.
+- `app/kanban/mcp_server.py` : `build_server` garde `owner: int | None = None` (décision du ticket 13) ; il résout l'administrateur à la construction.
+- Écart : les points 6 et 7 de la section « Part au ticket de durcissement » sont faits ; `PyJWT >= 2.10.1` est fait hors de ce commit (commit `134fe31`).

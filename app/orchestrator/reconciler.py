@@ -213,7 +213,9 @@ class Orchestrator:
 
     def _comment(self, actor: str, card_id: int, text: str) -> None:
         try:
-            self._board.add_comment_for(actor, card_id, text, owner=self._owners.get(card_id))
+            owner = self._owners.get(card_id)  # inconnu (reprise après redémarrage) : l'administrateur
+            owner = self._board.accounts.admin().id if owner is None else owner
+            self._board.add_comment(actor, card_id, text, owner=owner)
         except KanbanError as error:
             logger.warning("Commentaire refusé sur la carte %s : %s", card_id, error)
 

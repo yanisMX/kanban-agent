@@ -251,15 +251,10 @@ def parse_actor(value: str | None) -> Actor:
     return value  # type: ignore[return-value]
 
 
-def _owner_id(tx: Transaction, owner: int | None) -> int:
-    """Écart provisoire à Q1 : `None` désigne l'administrateur."""
-    return tx.admin_account().id if owner is None else owner
-
-
-def _owned(tx: Transaction, card_id: int, owner: int | None) -> Card:
+def _owned(tx: Transaction, card_id: int, owner: int) -> Card:
     """La carte du compte `owner`, sinon `CardNotFound` : absente, supprimée ou d'un autre compte."""
     card = tx.get_card(card_id)
-    if card is None or card.deleted_at is not None or card.owner_id != _owner_id(tx, owner):
+    if card is None or card.deleted_at is not None or card.owner_id != owner:
         raise CardNotFound(f"Carte inconnue : {card_id}.")
     return card
 
@@ -282,7 +277,7 @@ class Board:
         """Les règles de comptes, sur le même magasin et la même horloge."""
         return self._accounts
 
-    def create_card(self, actor: str, data: Mapping[str, Any], *, owner: int | None = None) -> Card:
+    def create_card(self, actor: str, data: Mapping[str, Any], *, owner: int) -> Card:
         """Valide `data` contre `NewCard` ; carte en `todo` du compte `owner`, sans Échec."""
         parse_actor(actor)
         try:
@@ -304,7 +299,7 @@ class Board:
                 params=new.params,
                 created_at=now,
                 updated_at=now,
-                owner_id=_owner_id(tx, owner),
+                owner_id=owner,
             )
             return tx.insert_card(draft)
 
@@ -314,16 +309,18 @@ class Board:
         *,
         status: str | None = None,
         role: str | None = None,
-        owner: Any = None,  # int | None ; `Any` : un test déplie `**dict[str, str]` de filtres
+        owner: int,
     ) -> list[Card]:
         """Cartes par `id` croissant ; filtres combinables ; filtre hors liste → `InvalidInput`."""
         parse_actor(actor)
         _check_filter("status", status, _STATUSES)
         _check_filter("role", role, _ROLES)
+        if not isinstance(owner, int) or isinstance(owner, bool):
+            raise InvalidInput("Le propriétaire (owner) doit être un entier.")
         with self._store.transaction(write=False) as tx:
-            return tx.find_cards(status, role, _owner_id(tx, owner))  # type: ignore[arg-type]
+            return tx.find_cards(status, role, owner)  # type: ignore[arg-type]
 
-    def get_card(self, actor: str, card_id: int, *, owner: int | None = None) -> CardDetail:
+    def get_card(self, actor: str, card_id: int, *, owner: int) -> CardDetail:
         """La carte et ses commentaires dans l'ordre chronologique."""
         parse_actor(actor)
         with self._store.transaction(write=False) as tx:
@@ -331,9 +328,7 @@ class Board:
             comments = tx.comments_of(card_id)
         return CardDetail(**card.model_dump(), comments=comments)
 
-    def update_card(
-        self, actor: str, card_id: int, changes: Mapping[str, Any], *, owner: int | None = None
-    ) -> Card:
+    def update_card(self, actor: str, card_id: int, changes: Mapping[str, Any], *, owner: int) -> Card:
         """Modifie les champs éditables ; `params` fusionné champ à champ puis revalidé.
 
         Permis hors verrou, et en `todo`, en `needs_info` ou avec le badge Échec.
@@ -390,7 +385,7 @@ class Board:
             tx.save_card(updated)
             return updated
 
-    def move_card(self, actor: str, card_id: int, status: str, *, owner: int | None = None) -> Card:
+    def move_card(self, actor: str, card_id: int, status: str, *, owner: int) -> Card:
         """Déplace selon la machine à états ; le 3e rejet pose l'Échec `too_many_rejections`."""
         parse_actor(actor)
         _check_filter("status", status, _STATUSES)
@@ -431,11 +426,7 @@ class Board:
             tx.save_card(moved)
             return moved
 
-    def add_comment(self, actor: str, card_id: int, body: str) -> Comment:
-        """Commentaire sur une carte de l'administrateur (provisoire, voir `add_comment_for`)."""
-        return self.add_comment_for(actor, card_id, body, owner=None)
-
-    def add_comment_for(self, actor: str, card_id: int, body: str, *, owner: int | None) -> Comment:
+    def add_comment(self, actor: str, card_id: int, body: str, *, owner: int) -> Comment:
         """Ajoute un commentaire dont l'auteur est `actor` ; permis même sur une carte verrouillée."""
         author = parse_actor(actor)
         text = body.strip()
@@ -448,7 +439,7 @@ class Board:
             _owned(tx, card_id, owner)
             return tx.insert_comment(card_id, author, text, self._clock())
 
-    def list_runs(self, actor: str, card_id: int, *, owner: int | None = None) -> CardRuns:
+    def list_runs(self, actor: str, card_id: int, *, owner: int) -> CardRuns:
         """Exécutions de la carte et coût total des exécutions closes."""
         parse_actor(actor)
         with self._store.transaction(write=False) as tx:
@@ -457,7 +448,7 @@ class Board:
         total = sum(r.cost_usd or 0.0 for r in runs if r.status != "running")
         return CardRuns(runs=runs, total_cost_usd=total)
 
-    def delete_card(self, actor: str, card_id: int, *, owner: int | None = None) -> Card:
+    def delete_card(self, actor: str, card_id: int, *, owner: int) -> Card:
         """Suppression logique de la carte du compte `owner` ; `CardLocked` pendant une exécution."""
         if parse_actor(actor) != "user":
             raise ActorNotAllowed("Seul l'acteur user supprime une carte.")

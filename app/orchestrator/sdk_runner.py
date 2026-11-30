@@ -21,6 +21,7 @@ from claude_agent_sdk import (
     ResultMessage,
 )
 
+from app.kanban.model import BillingSource
 from app.orchestrator.path_guard import check_tool_call
 from app.orchestrator.ports import AgentOutcome, AgentRequest, AgentStatus
 from app.orchestrator.profiles import BillingCredentials
@@ -50,13 +51,16 @@ class MissingCredential(Exception):
     """La source de facturation choisie n'a aucune valeur."""
 
 
-def _billing_env(source: str, credentials: BillingCredentials) -> dict[str, str]:
+def _billing_env(source: BillingSource, credentials: BillingCredentials) -> dict[str, str]:
     """Une seule source reçoit sa valeur ; l'autre et `ANTHROPIC_AUTH_TOKEN` sont vidées."""
     subscription = source == "subscription"
     return {
         "CLAUDE_CODE_OAUTH_TOKEN": credentials.subscription_token if subscription else "",
         "ANTHROPIC_API_KEY": "" if subscription else credentials.api_key,
         "ANTHROPIC_AUTH_TOKEN": "",
+        "ANTHROPIC_BASE_URL": "",
+        "CLAUDE_CODE_USE_BEDROCK": "",
+        "CLAUDE_CODE_USE_VERTEX": "",
         "KANBAN_TOKEN_USER": "",
     }
 

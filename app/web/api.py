@@ -167,8 +167,9 @@ def create_api(
         return _json({"email": account.email, "role": account.role})
 
     def caller(request: Request) -> int:
+        """Compte administrateur de la session ; le rôle est vérifié avant toute lecture du corps."""
         account = account_of(request.scope)
-        if account is None:  # le gardien l'exclut ; défense en profondeur
+        if account is None or account.role != "admin":
             raise AdminOnly("Réservé à l'administrateur.")
         return account.id
 
@@ -243,7 +244,7 @@ def create_api(
         who = owner(request)
         data = await _read_object(request, ("body",))
         body = text_field(data, "body")
-        comment = board.add_comment_for("user", card_id(request), body, owner=who)
+        comment = board.add_comment("user", card_id(request), body, owner=who)
         return _json(comment.model_dump(mode="json"), 201)
 
     async def delete_card(request: Request) -> Response:

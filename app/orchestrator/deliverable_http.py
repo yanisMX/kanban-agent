@@ -27,7 +27,7 @@ _CHUNK = 64 * 1024
 _OPEN_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
 
 
-def deliverable_app(board: Board, files: CardFiles, *, owner: int | None = None) -> ASGIApp:
+def deliverable_app(board: Board, files: CardFiles, *, owner: int) -> ASGIApp:
     """Application ASGI qui sert le livrable en pièce jointe ; 404 si carte ou livrable absents."""
 
     async def app(scope: Scope, receive: Receive, send: Send) -> None:
@@ -51,9 +51,7 @@ def deliverable_app(board: Board, files: CardFiles, *, owner: int | None = None)
     return app
 
 
-def serve_deliverable(
-    board: Board, files: CardFiles, card_id: int, *, owner: int | None
-) -> Response | None:
+def serve_deliverable(board: Board, files: CardFiles, card_id: int, *, owner: int) -> Response | None:
     """Livrable en pièce jointe ; `None` si la carte ou le livrable est absent."""
     try:
         card = board.get_card("user", card_id, owner=owner)

@@ -69,6 +69,7 @@ def build_server(
 
     Chaque outil agit pour le compte `owner` (`None` : l'administrateur, écart provisoire à Q1).
     """
+    who: int = board.accounts.admin().id if owner is None else owner
     server = MCPServer("kanban")
     read_only = ToolAnnotations(read_only_hint=True)
     statuses, roles = _values(Status), _values(Role)
@@ -84,7 +85,7 @@ def build_server(
     )
     def list_cards(ctx: Context, status: str | None = None, role: str | None = None) -> dict[str, Any]:
         with _tool_errors("list_cards"):
-            cards = board.list_cards(actor_of(ctx), owner=owner, status=status, role=role)
+            cards = board.list_cards(actor_of(ctx), owner=who, status=status, role=role)
         return {"cards": [card.model_dump(mode="json") for card in cards]}
 
     @server.tool(
@@ -97,7 +98,7 @@ def build_server(
     )
     def get_card(ctx: Context, id: int) -> dict[str, Any]:
         with _tool_errors("get_card"):
-            return board.get_card(actor_of(ctx), id, owner=owner).model_dump(mode="json")
+            return board.get_card(actor_of(ctx), id, owner=who).model_dump(mode="json")
 
     @server.tool(
         description=(
@@ -128,7 +129,7 @@ def build_server(
             "max_budget_usd": max_budget_usd,
         }
         with _tool_errors("create_card"):
-            return board.create_card(actor_of(ctx), data, owner=owner).model_dump(mode="json")
+            return board.create_card(actor_of(ctx), data, owner=who).model_dump(mode="json")
 
     @server.tool(
         description=(
@@ -140,7 +141,7 @@ def build_server(
     )
     def update_card(ctx: Context, id: int, changes: dict[str, Any]) -> dict[str, Any]:
         with _tool_errors("update_card"):
-            return board.update_card(actor_of(ctx), id, changes, owner=owner).model_dump(mode="json")
+            return board.update_card(actor_of(ctx), id, changes, owner=who).model_dump(mode="json")
 
     @server.tool(
         description=(
@@ -151,7 +152,7 @@ def build_server(
     )
     def move_card(ctx: Context, id: int, status: str) -> dict[str, Any]:
         with _tool_errors("move_card"):
-            return board.move_card(actor_of(ctx), id, status, owner=owner).model_dump(mode="json")
+            return board.move_card(actor_of(ctx), id, status, owner=who).model_dump(mode="json")
 
     @server.tool(
         description=(
@@ -162,7 +163,7 @@ def build_server(
     )
     def add_comment(ctx: Context, id: int, body: str) -> dict[str, Any]:
         with _tool_errors("add_comment"):
-            return board.add_comment_for(actor_of(ctx), id, body, owner=owner).model_dump(mode="json")
+            return board.add_comment(actor_of(ctx), id, body, owner=who).model_dump(mode="json")
 
     return server
 

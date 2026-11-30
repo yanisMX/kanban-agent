@@ -52,7 +52,7 @@ def normalize_email(value: object) -> str:
     Le message ne cite jamais la valeur reçue.
     """
     invalid = InvalidInput("Adresse e-mail invalide.")
-    if not isinstance(value, str):
+    if not isinstance(value, str) or not value.isascii():
         raise invalid
     email = value.strip().lower()
     if not 3 <= len(email) <= 254 or email.count("@") != 1:
