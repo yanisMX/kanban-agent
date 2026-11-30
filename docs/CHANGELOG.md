@@ -80,3 +80,13 @@
 - `render_pages` coupe à `max_pages` en Python, par numéro, et ignore un nom de fichier inattendu.
 - `requirements.txt` porte `fonttools<4.69`, comme `pyproject.toml`.
 - Tests : rapport hostile par le rendu des pages, redémarrage prouvé par `create_app`, tests de durée indépendants de la charge. 1 359 tests.
+
+## 2026-11-30 : Kanban étape 5a (les comptes)
+
+- Comptes sur invitation : un administrateur et des proches. Firebase prouve l'identité (PyJWT, `httpx`, port `IdentityVerifier`). Le serveur ouvre sa propre session (cookie `__Host-session`, empreinte SHA-256 en base, 7 jours sans usage, 30 jours au plus).
+- Isolation dans le cœur : `owner: int` obligatoire sur toutes les méthodes humaines de `Board`, une seule fonction `_owned`, carte d'un autre compte ou supprimée = `CardNotFound`. Le MCP, le stdio et la route Bearer du livrable agissent comme l'administrateur.
+- Nouveau cœur pur `app/kanban/accounts.py`, paquets `app/identity` et `app/web`, API JSON `/api` (session, cartes, suppression logique, administration, `schedule`).
+- Facturation par source : abonnement pour l'administrateur, clé API pour les proches, sans repli. Trois plafonds (absolu 8 $, personnel, clé API) et pause de limite d'usage par source. La file ne bloque plus : la première carte qui peut partir est lancée.
+- Paramètres de rapport facultatifs (`subject`, `goal`, `audience`), `depth` à `summary` par défaut.
+- Schéma SQLite v4, migration automatique depuis v1, v2 et v3. `ADMIN_EMAIL` et `FIREBASE_PROJECT_ID` obligatoires.
+- 1 977 tests. Reste ouvert : critère 36 (production) ; sauvegarder `/data/kanban.db` avant le déploiement (l'ancien code refuse une base v4) ; pare-feu de sortie du conteneur avant d'inviter un proche ; mineurs dans `docs/features/comptes/durcissement-reporte.md`.
