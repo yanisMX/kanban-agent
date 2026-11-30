@@ -106,7 +106,7 @@ def test_add_comment_writes_on_the_card_of_the_given_owner() -> None:
     admin = board.accounts.admin().id
     card = board.create_card("user", CARD, owner=admin)
     try:
-        comment = board.add_comment("user", card.id, "Bonjour", owner=admin)  # type: ignore[call-arg]
+        comment = board.add_comment("user", card.id, "Bonjour", owner=admin)
     except TypeError as error:
         raise AssertionError(f"add_comment n'accepte pas owner : {error}") from error
     assert comment.body == "Bonjour"

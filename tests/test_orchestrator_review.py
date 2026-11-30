@@ -376,7 +376,7 @@ def test_a_rejection_after_the_cap_restarts_a_full_cycle_of_work_and_review(tmp_
     assert (capped.status, capped.retouch_count, capped.revision_count) == ("in_review", 2, 0)
     assert len(kinds(env)) == 7
 
-    env.board.add_comment("user", card_id, "Trop long, resserrez.")
+    env.board.add_comment("user", card_id, "Trop long, resserrez.", owner=env.board.accounts.admin().id)
     env.board.move_card("user", card_id, "in_progress", owner=env.board.accounts.admin().id)
     rejected = card_of(env, card_id)
     assert (rejected.status, rejected.stage, rejected.retouch_count, rejected.revision_count) == (

@@ -100,7 +100,7 @@ def prepare(tmp_path: Path, clock: FakeClock) -> World:
         "review": new_card(board, ids["proche"], "Carte du proche en revue"),
         "locked": new_card(board, ids["proche"], "Carte du proche verrouillée"),
     }
-    board.add_comment_for("user", cards["proche"], "Note du proche", owner=ids["proche"])
+    board.add_comment("user", cards["proche"], "Note du proche", owner=ids["proche"])
     board.close()
     sql(db, "UPDATE cards SET status = 'in_review', stage = NULL WHERE id = ?", (cards["review"],))
     started = T0.isoformat()

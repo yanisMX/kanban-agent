@@ -232,7 +232,7 @@ def test_card_and_comment_dates_come_from_the_injected_clock() -> None:
     assert card.updated_at == T0
 
     clock.advance(60)
-    comment = board.add_comment("user", card.id, "Bonjour")
+    comment = board.add_comment("user", card.id, "Bonjour", owner=board.accounts.admin().id)
     assert comment.created_at == T0 + timedelta(seconds=60)
 
     clock.advance(60)

@@ -94,7 +94,7 @@ def ask_cancel(board: Board, card_id: int) -> object:
 def test_user_cancels_a_running_card_and_keeps_its_thread(kind: str) -> None:
     board = open_board(":memory:")
     card_id, _run = running(board, kind)
-    board.add_comment("user", card_id, "Ma précision")
+    board.add_comment("user", card_id, "Ma précision", owner=board.accounts.admin().id)
 
     ok(lambda: ask_cancel(board, card_id))
 

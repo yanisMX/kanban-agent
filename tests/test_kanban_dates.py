@@ -84,7 +84,7 @@ def test_comment_date_without_timezone_is_read_as_utc(tmp_path: Path) -> None:
     database = tmp_path / "kanban.db"
     card_id = seed_card(database)
     board = open_board(database)
-    board.add_comment("user", card_id, "Bonjour")
+    board.add_comment("user", card_id, "Bonjour", owner=board.accounts.admin().id)
     board.close()
     rewrite(database, "UPDATE comments SET created_at = ?", ("2026-01-01T10:00:00",))
     board = open_board(database)

@@ -74,7 +74,9 @@ def test_move_is_refused_while_a_run_is_running(board: Board) -> None:
 def test_comment_is_still_allowed_while_a_run_is_running(board: Board) -> None:
     card_id = new_card(board)
     board.start_run("worker", card_id, "work")
-    comment = board.add_comment("worker", card_id, "Je travaille dessus")
+    comment = board.add_comment(
+        "worker", card_id, "Je travaille dessus", owner=board.accounts.admin().id
+    )
     assert comment.author == "worker"
 
 
