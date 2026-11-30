@@ -111,10 +111,13 @@ describe("createFirebaseIdentity : codes d'erreur traduits en IdentityFailure", 
   ];
 
   it.each(codes)("%s devient IdentityFailure(%s)", async (code, expected) => {
-    vi.mocked(authSdk.signInWithPopup).mockRejectedValueOnce(Object.assign(new Error(code), { code }));
-    vi.mocked(authSdk.signInWithEmailLink).mockRejectedValueOnce(Object.assign(new Error(code), { code }));
+    const viaLink = code.includes("action-code");
+    // Une seule erreur en file, sur le faux que le cas appelle : une erreur
+    // non consommée passerait au cas suivant (clearAllMocks ne vide pas la file).
+    const target = viaLink ? authSdk.signInWithEmailLink : authSdk.signInWithPopup;
+    vi.mocked(target).mockRejectedValueOnce(Object.assign(new Error(code), { code }));
     const identity = createFirebaseIdentity(configFetch());
-    const run = code.includes("action-code")
+    const run = viaLink
       ? () => identity.completeEmailLink("eleve@example.com", "https://app.example/connexion?oobCode=x")
       : () => identity.signInWithGoogle();
 
