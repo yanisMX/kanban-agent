@@ -1,5 +1,7 @@
 {
   "feature": "comptes",
+  "feature_phase": "acceptance",
+  "final_cycles": 1,
   "tickets": {
     "00": {
       "phase": "done",
