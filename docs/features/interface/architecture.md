@@ -400,3 +400,4 @@ Chemin critique : 00 → 02 → 04 → 06 → 07 → 08 → 10 → 11 → 12. Le
 
 - `create_web_app` rend une instance de classe (`_WebApp`) et non une fonction : Starlette traite une fonction comme un point d'entrée requête-réponse, pas comme une application ASGI.
 - `app/server.py` : `_not_found` est supprimée (remplacée par `_WebApp`). `FIREBASE_API_KEY` est contrôlée par `load_public_config`, pas par `_REQUIRED`.
+- `_RESERVED` contient `/cards` (et non `/cards/`) : la règle « égal au préfixe ou préfixe suivi de `/` » couvre `/cards` et `/cards/…`. `GET /cards` répond donc 404, comme avant ce ticket (revue 01-1, mineur).
