@@ -23,11 +23,11 @@
       "attempts": 0
     },
     "03": {
-      "phase": "ready",
+      "phase": "code",
       "security_boundary": true,
       "review_cycles": 0,
       "security_cycles": 0,
-      "attempts": 1
+      "attempts": 0
     },
     "04": {
       "phase": "ready",

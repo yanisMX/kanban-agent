@@ -1,6 +1,6 @@
 # 03: Connexion par Firebase
 
-Status: ready
+Status: in-progress
 Blocked by: 02
 Spec stories: 1, 2, 3, 4, 5, 59
 Security boundary: yes
