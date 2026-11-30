@@ -34,7 +34,7 @@ from app.orchestrator.reconciler import Orchestrator
 
 
 def card_of(env: Env, card_id: int) -> Any:
-    return env.board.get_card("user", card_id)
+    return env.board.get_card("user", card_id, owner=env.board.accounts.admin().id)
 
 
 def test_cycle_triage_then_work_then_in_review(tmp_path: Path) -> None:
@@ -102,13 +102,14 @@ def test_triage_needs_info_moves_card_with_numbered_questions(tmp_path: Path) ->
     assert [r.kind for r in env.runner.requests] == ["triage"]
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 def test_card_back_in_progress_after_needs_info_is_triaged_again(tmp_path: Path) -> None:
     runner = FakeRunner(triage=needs_info_outcome(["Quel budget ?"]))
     env = make_env(tmp_path, runner)
     card_id = env.submit()
     asyncio_run(settle(env, 2))
     runner.triage = ready_outcome()
-    env.board.move_card("user", card_id, "in_progress")
+    env.board.move_card("user", card_id, "in_progress", owner=env.board.accounts.admin().id)
     asyncio_run(settle(env, 4))
     assert [r.kind for r in runner.requests] == ["triage", "triage", "work", "review"]
     assert card_of(env, card_id).status == "in_review"
@@ -428,6 +429,7 @@ def test_runner_crash_fails_with_error_and_never_leaks_the_exception_text(tmp_pa
     assert "SECRET" not in everything and "boom" not in everything
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 def test_second_attempt_finds_the_files_of_the_first(tmp_path: Path) -> None:
     seen: list[bool] = []
 
@@ -444,7 +446,9 @@ def test_second_attempt_finds_the_files_of_the_first(tmp_path: Path) -> None:
     card_id = env.submit()
     asyncio_run(settle(env, 4))
     assert card_of(env, card_id).failed
-    env.board.move_card("user", card_id, "in_progress")  # acquittement : le tri rejuge la carte
+    env.board.move_card(
+        "user", card_id, "in_progress", owner=env.board.accounts.admin().id
+    )  # acquittement : le tri rejuge la carte
     asyncio_run(settle(env, 4))
     assert seen == [False, True]
     assert card_of(env, card_id).status == "in_review"

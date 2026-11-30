@@ -38,12 +38,14 @@ jobs:
           MAX_BUDGET_USD: ${{ vars.MAX_BUDGET_USD }}
           DAILY_BUDGET_USD: ${{ vars.DAILY_BUDGET_USD }}
           KANBAN_TOKEN_USER: ${{ secrets.KANBAN_TOKEN_USER }}
+          ADMIN_EMAIL: ${{ vars.ADMIN_EMAIL }}
+          FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
         run: |
           install -m 700 -d ~/.ssh
           printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
-          ENV_NAMES="ANTHROPIC_API_KEY CLAUDE_CODE_OAUTH_TOKEN DOMAIN MAX_TURNS MAX_BUDGET_USD DAILY_BUDGET_USD KANBAN_TOKEN_USER"
+          ENV_NAMES="ANTHROPIC_API_KEY CLAUDE_CODE_OAUTH_TOKEN ADMIN_EMAIL FIREBASE_PROJECT_ID DOMAIN MAX_TURNS MAX_BUDGET_USD DAILY_BUDGET_USD KANBAN_TOKEN_USER"
           # stdin : le jeton éphémère, puis le .env (seules les variables remplies).
           {
             printf '%s\n' "$REPO_TOKEN"

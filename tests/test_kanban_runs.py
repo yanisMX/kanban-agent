@@ -36,7 +36,7 @@ def new_card(board: Board) -> int:
         "description": "Description",
         "params": PARAMS,
     }
-    return board.create_card("user", data).id
+    return board.create_card("user", data, owner=board.accounts.admin().id).id
 
 
 @pytest.fixture
@@ -53,26 +53,30 @@ def test_start_run_creates_a_running_run(board: Board) -> None:
     assert run.ended_at is None
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 def test_update_is_refused_while_a_run_is_running(board: Board) -> None:
     card_id = new_card(board)
     run = board.start_run("worker", card_id, "work")
     with pytest.raises(CardLocked, match=str(run.id)):
-        board.update_card("user", card_id, {"title": "Nouveau"})
-    assert board.get_card("user", card_id).title == "Carte"
+        board.update_card("user", card_id, {"title": "Nouveau"}, owner=board.accounts.admin().id)
+    assert board.get_card("user", card_id, owner=board.accounts.admin().id).title == "Carte"
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 def test_move_is_refused_while_a_run_is_running(board: Board) -> None:
     card_id = new_card(board)
     run = board.start_run("worker", card_id, "work")
     with pytest.raises(CardLocked, match=str(run.id)):
-        board.move_card("user", card_id, "in_progress")
-    assert board.get_card("user", card_id).status == "todo"
+        board.move_card("user", card_id, "in_progress", owner=board.accounts.admin().id)
+    assert board.get_card("user", card_id, owner=board.accounts.admin().id).status == "todo"
 
 
 def test_comment_is_still_allowed_while_a_run_is_running(board: Board) -> None:
     card_id = new_card(board)
     board.start_run("worker", card_id, "work")
-    comment = board.add_comment("worker", card_id, "Je travaille dessus")
+    comment = board.add_comment(
+        "worker", card_id, "Je travaille dessus", owner=board.accounts.admin().id
+    )
     assert comment.author == "worker"
 
 
@@ -116,6 +120,7 @@ def test_run_operations_check_the_actor(board: Board) -> None:
         board.recover_interrupted_runs("admin")
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 def test_finish_success_records_cost_and_duration_and_unlocks(board: Board) -> None:
     card_id = new_card(board)
     run = board.start_run("worker", card_id, "work")
@@ -127,12 +132,16 @@ def test_finish_success_records_cost_and_duration_and_unlocks(board: Board) -> N
     assert done.duration_ms == 1500
     assert done.session_id == "s-1"
     assert done.ended_at is not None
-    card = board.get_card("user", card_id)
+    card = board.get_card("user", card_id, owner=board.accounts.admin().id)
     assert card.failed is False
     assert card.failure_reason is None
-    assert board.move_card("user", card_id, "in_progress").status == "in_progress"
+    assert (
+        board.move_card("user", card_id, "in_progress", owner=board.accounts.admin().id).status
+        == "in_progress"
+    )
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 @pytest.mark.parametrize(
     ("status", "reason"),
     [("failed", "error"), ("budget_exceeded", "budget_exceeded"), ("max_turns", "max_turns")],
@@ -141,19 +150,20 @@ def test_finish_with_a_failure_status_sets_the_card_badge(
     board: Board, status: str, reason: str
 ) -> None:
     card_id = new_card(board)
-    board.move_card("user", card_id, "in_progress")
+    board.move_card("user", card_id, "in_progress", owner=board.accounts.admin().id)
     run = board.start_run("worker", card_id, "work")
     done = board.finish_run("worker", run.id, status=status, cost_usd=0.0, duration_ms=0)
     assert done.status == status
     assert done.cost_usd == 0.0
     assert done.duration_ms == 0
-    card = board.get_card("user", card_id)
+    card = board.get_card("user", card_id, owner=board.accounts.admin().id)
     assert card.failed is True
     assert card.failure_reason == reason
     assert card.status == "in_progress"
     assert card.revision_count == 0
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 def test_finish_rejects_running_status_and_negative_values(board: Board) -> None:
     card_id = new_card(board)
     run = board.start_run("worker", card_id, "work")
@@ -164,7 +174,7 @@ def test_finish_rejects_running_status_and_negative_values(board: Board) -> None
     with pytest.raises(InvalidInput):
         board.finish_run("worker", run.id, status="success", cost_usd=0, duration_ms=-1)
     with pytest.raises(CardLocked):
-        board.move_card("user", card_id, "in_progress")
+        board.move_card("user", card_id, "in_progress", owner=board.accounts.admin().id)
 
 
 def test_finish_unknown_run_and_already_finished_run(board: Board) -> None:
@@ -176,11 +186,12 @@ def test_finish_unknown_run_and_already_finished_run(board: Board) -> None:
         board.finish_run("worker", run.id, status="failed", cost_usd=0, duration_ms=0)
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 def test_recover_fails_every_running_run_and_marks_cards_interrupted(board: Board) -> None:
     first = new_card(board)
     second = new_card(board)
     untouched = new_card(board)
-    board.move_card("user", second, "in_progress")
+    board.move_card("user", second, "in_progress", owner=board.accounts.admin().id)
     run_a = board.start_run("worker", first, "work")
     run_b = board.start_run("reviewer", second, "review")
     recovered = board.recover_interrupted_runs("user")
@@ -191,15 +202,18 @@ def test_recover_fails_every_running_run_and_marks_cards_interrupted(board: Boar
         assert run.duration_ms is not None
         assert run.duration_ms >= 0
         assert run.ended_at is not None
-    card = board.get_card("user", first)
+    card = board.get_card("user", first, owner=board.accounts.admin().id)
     assert card.failed is True
     assert card.failure_reason == "interrupted"
     # story 29 : une relecture interrompue est close en échec sans badge, la carte passe « En revue »
-    reviewed = board.get_card("user", second)
+    reviewed = board.get_card("user", second, owner=board.accounts.admin().id)
     assert reviewed.failed is False
     assert reviewed.status == "in_review"
-    assert board.get_card("user", untouched).failed is False
-    assert board.move_card("user", first, "in_progress").status == "in_progress"
+    assert board.get_card("user", untouched, owner=board.accounts.admin().id).failed is False
+    assert (
+        board.move_card("user", first, "in_progress", owner=board.accounts.admin().id).status
+        == "in_progress"
+    )
 
 
 def test_recover_is_idempotent_and_empty_without_running_runs(board: Board) -> None:

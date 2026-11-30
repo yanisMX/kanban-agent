@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import os
 import secrets
+import shutil
 import stat
 from pathlib import Path
 
@@ -102,6 +103,14 @@ class LocalCardFiles:
         finally:
             with contextlib.suppress(OSError):
                 temporary.unlink(missing_ok=True)
+
+    def remove(self, card_id: int) -> None:
+        """Efface le dossier de la carte s'il existe ; ne suit aucun lien ; absent : rien."""
+        folder = self._root / str(int(card_id))
+        if folder.is_symlink() or (folder.exists() and not folder.is_dir()):
+            folder.unlink()
+        elif folder.is_dir():
+            shutil.rmtree(folder)
 
     def deliverable(self, card_id: int, fmt: OutputFormat) -> Path | None:
         folder = self._root / str(int(card_id))

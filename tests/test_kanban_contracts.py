@@ -298,3 +298,168 @@ def test_every_orchestrator_module_but_the_sdk_adapter_is_under_the_sdk_contract
     modules = {f"app.orchestrator.{m.name}" for m in pkgutil.iter_modules(app.orchestrator.__path__)}
     missing = sorted(modules - {"app.orchestrator.sdk_runner"} - sources)
     assert missing == [], f"modules hors du contrat du SDK : {missing}"
+
+
+# --- Comptes, ticket 01 : contrats du cœur, de l'identité et du web ------------------
+
+PURE_CORE_ADDED = [
+    "app.kanban.http_app",
+    "app.web",
+    "app.identity.firebase",
+    "jwt",
+    "httpx",
+    "cryptography",
+]
+JWT_AND_HTTP = ["jwt", "httpx", "cryptography"]
+FIREBASE_ONLY = "Seul l adaptateur Firebase importe JWT et le client HTTP"
+MATPLOTLIB = "Seul le dessin des graphiques importe matplotlib"
+BOARD_IGNORES_WEB = "Le tableau ignore le web et l identite"
+IDENTITY_PORT = "Le port d identite est pur"
+FIREBASE_ISOLATED = "L adaptateur Firebase est isole"
+WEB_ADAPTER = "L adaptateur web n importe ni MCP ni le SDK"
+
+
+def _contract(name: str) -> dict[str, list[str]]:
+    config = tomllib.loads((ROOT / "pyproject.toml").read_text())
+    found = [c for c in config["tool"]["importlinter"]["contracts"] if c["name"] == name]
+    assert len(found) == 1, f"contrat absent ou en double : {name}"
+    return {key: list(value) for key, value in found[0].items() if isinstance(value, list)}
+
+
+def _missing(declared: list[str], expected: list[str]) -> list[str]:
+    return sorted(set(expected) - set(declared))
+
+
+@pytest.mark.factory_green_ok(
+    reason="board importe accounts : la chaîne indirecte casse déjà le contrat du cœur"
+)
+@pytest.mark.parametrize("forbidden", ["sqlite3", "os", "subprocess", "socket", "mcp", "starlette"])
+def test_the_accounts_module_is_under_the_pure_core_contract(tmp_path: Path, forbidden: str) -> None:
+    result = _lint_with_import(tmp_path, "app/kanban/accounts.py", forbidden)
+    _assert_broken(result, CORE)
+
+
+@pytest.mark.parametrize("forbidden", ["jwt", "httpx", "cryptography"])
+@pytest.mark.parametrize("module", ["model", "errors", "board", "accounts"])
+def test_the_core_cannot_import_the_jwt_or_http_libraries(
+    tmp_path: Path, module: str, forbidden: str
+) -> None:
+    result = _lint_with_import(tmp_path, f"app/kanban/{module}.py", forbidden)
+    _assert_broken(result, CORE)
+
+
+@pytest.mark.factory_green_ok(reason="hashlib reste permis au cœur : le hachage des sessions")
+def test_the_accounts_module_may_import_hashlib(tmp_path: Path) -> None:
+    result = _lint_with_import(tmp_path, "app/kanban/accounts.py", "hashlib")
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("forbidden", JWT_AND_HTTP)
+@pytest.mark.parametrize(
+    "relative",
+    [
+        "app/kanban/mcp_server.py",
+        "app/kanban/http_app.py",
+        "app/kanban/sqlite_store.py",
+        "app/orchestrator/card_files.py",
+        "app/orchestrator/sdk_runner.py",
+        "app/orchestrator/deliverable_http.py",
+        "app/server.py",
+    ],
+)
+def test_only_the_firebase_adapter_may_import_jwt_and_http(
+    tmp_path: Path, relative: str, forbidden: str
+) -> None:
+    result = _lint_with_import(tmp_path, relative, forbidden)
+    _assert_broken(result, FIREBASE_ONLY)
+
+
+@pytest.mark.parametrize("forbidden", PURE_CORE_ADDED)
+def test_the_pure_core_contract_forbids_the_account_adapters(forbidden: str) -> None:
+    contract = _contract(CORE)
+    assert "app.kanban.accounts" in contract["source_modules"]
+    assert forbidden in contract["forbidden_modules"]
+
+
+def test_the_board_contract_ignores_the_web_and_the_identity() -> None:
+    contract = _contract(BOARD_IGNORES_WEB)
+    assert contract["source_modules"] == ["app.kanban"]
+    assert _missing(contract["forbidden_modules"], ["app.web", "app.identity"]) == []
+
+
+def test_the_identity_port_is_pure() -> None:
+    contract = _contract(IDENTITY_PORT)
+    assert contract["source_modules"] == ["app.identity.ports"]
+    expected = [
+        "sqlite3",
+        "os",
+        "subprocess",
+        "socket",
+        "starlette",
+        "mcp",
+        "claude_agent_sdk",
+        "jwt",
+        "httpx",
+        "cryptography",
+        "app.identity.firebase",
+        "app.kanban.sqlite_store",
+    ]
+    assert _missing(contract["forbidden_modules"], expected) == []
+
+
+def test_only_the_firebase_adapter_is_allowed_jwt_and_http() -> None:
+    contract = _contract(FIREBASE_ONLY)
+    assert sorted(contract["forbidden_modules"]) == sorted(JWT_AND_HTTP)
+    sources = ["app.kanban", "app.orchestrator", "app.web", "app.identity.ports", "app.server"]
+    assert _missing(contract["source_modules"], sources) == []
+    assert "app.identity.firebase" not in contract["source_modules"]
+
+
+def test_the_firebase_adapter_is_isolated() -> None:
+    contract = _contract(FIREBASE_ISOLATED)
+    assert contract["source_modules"] == ["app.identity.firebase"]
+    expected = [
+        "app.kanban.board",
+        "app.kanban.accounts",
+        "app.kanban.sqlite_store",
+        "app.kanban.mcp_server",
+        "app.web",
+        "app.orchestrator",
+        "starlette",
+        "mcp",
+        "claude_agent_sdk",
+    ]
+    assert _missing(contract["forbidden_modules"], expected) == []
+
+
+def test_the_web_adapter_imports_neither_mcp_nor_the_sdk() -> None:
+    contract = _contract(WEB_ADAPTER)
+    assert contract["source_modules"] == ["app.web"]
+    expected = [
+        "mcp",
+        "claude_agent_sdk",
+        "app.kanban.mcp_server",
+        "app.kanban.http_app",
+        "app.kanban.sqlite_store",
+        "app.identity.firebase",
+        "app.orchestrator.sdk_runner",
+        "app.orchestrator.reconciler",
+    ]
+    assert _missing(contract["forbidden_modules"], expected) == []
+
+
+def test_the_orchestrator_core_forbids_the_web_and_the_identity_adapter() -> None:
+    contract = _contract(ORCHESTRATOR)
+    expected = ["app.web", "app.identity.firebase", "jwt", "httpx"]
+    assert _missing(contract["forbidden_modules"], expected) == []
+
+
+@pytest.mark.parametrize("name", [SDK, MATPLOTLIB, ROOT_ON_TOP])
+def test_the_web_and_identity_packages_fall_under_the_existing_contracts(name: str) -> None:
+    contract = _contract(name)
+    assert _missing(contract["source_modules"], ["app.web", "app.identity"]) == []
+
+
+@pytest.mark.factory_green_ok(reason="contrôle : le contrat du SDK n'interdit déjà que claude_agent_sdk")
+def test_the_sdk_contract_still_forbids_only_the_sdk() -> None:
+    assert _contract(SDK)["forbidden_modules"] == ["claude_agent_sdk"]

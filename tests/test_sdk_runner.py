@@ -22,8 +22,10 @@ from claude_agent_sdk import (
 )
 
 from app.orchestrator.ports import AgentOutcome, AgentRequest
-from app.orchestrator.profiles import PROFILES
+from app.orchestrator.profiles import PROFILES, BillingCredentials
 from app.orchestrator.sdk_runner import SdkRunner, build_options
+
+CREDS = BillingCredentials(subscription_token="jeton-test", api_key="cle-test")
 
 REPORT_TOOLS = ("Read", "Write", "Edit", "Glob", "Grep", "WebSearch", "WebFetch")
 RESETS_AT = 1_900_000_000  # secondes Unix
@@ -33,6 +35,7 @@ def make_request(
     tmp_path: Path, *, kind: str = "work", adaptive: bool = False, tools: tuple[str, ...] | None = None
 ) -> AgentRequest:
     return AgentRequest(
+        billing_source="subscription",
         kind="triage" if kind == "triage" else "work",
         model="claude-haiku-5-5" if kind == "triage" else "claude-sonnet-5-5",
         tools=() if kind == "triage" else (REPORT_TOOLS if tools is None else tools),
@@ -50,13 +53,13 @@ def make_request(
 
 
 def test_options_du_tri_sans_aucun_outil(tmp_path: Path) -> None:
-    options = build_options(make_request(tmp_path, kind="triage"))
+    options = build_options(make_request(tmp_path, kind="triage"), credentials=CREDS)
     assert options.tools == []
     assert options.allowed_tools == []
 
 
 def test_options_du_rapport_avec_les_sept_outils_exacts(tmp_path: Path) -> None:
-    options = build_options(make_request(tmp_path))
+    options = build_options(make_request(tmp_path), credentials=CREDS)
     assert options.tools == list(REPORT_TOOLS)
     assert options.allowed_tools == list(REPORT_TOOLS)
     assert "Bash" not in (options.tools or [])
@@ -64,7 +67,7 @@ def test_options_du_rapport_avec_les_sept_outils_exacts(tmp_path: Path) -> None:
 
 
 def test_options_sans_serveur_mcp_ni_reglage_charge(tmp_path: Path) -> None:
-    options = build_options(make_request(tmp_path))
+    options = build_options(make_request(tmp_path), credentials=CREDS)
     assert options.mcp_servers == {}
     assert options.strict_mcp_config is True
     assert options.setting_sources == []
@@ -72,16 +75,17 @@ def test_options_sans_serveur_mcp_ni_reglage_charge(tmp_path: Path) -> None:
 
 
 def test_options_masquent_le_jeton_du_tableau(tmp_path: Path) -> None:
-    options = build_options(make_request(tmp_path))
+    options = build_options(make_request(tmp_path), credentials=CREDS)
     assert options.env.get("KANBAN_TOKEN_USER") == ""
+    # Seul le jeton de la source de facturation choisie (ticket 09) garde sa valeur.
     for name, value in options.env.items():
-        if "TOKEN" in name:
+        if "TOKEN" in name and name != "CLAUDE_CODE_OAUTH_TOKEN":
             assert value == ""
 
 
 def test_options_reprennent_la_requete(tmp_path: Path) -> None:
     request = make_request(tmp_path)
-    options = build_options(request)
+    options = build_options(request, credentials=CREDS)
     assert options.model == "claude-sonnet-5-5"
     assert options.cwd == tmp_path
     assert options.system_prompt == "PROMPT-SYSTEME"  # une chaîne, pas le préréglage claude_code
@@ -91,12 +95,12 @@ def test_options_reprennent_la_requete(tmp_path: Path) -> None:
 
 
 def test_reflexion_adaptative_si_la_requete_le_demande(tmp_path: Path) -> None:
-    options = build_options(make_request(tmp_path, adaptive=True))
+    options = build_options(make_request(tmp_path, adaptive=True), credentials=CREDS)
     assert options.thinking == {"type": "adaptive"}
 
 
 def test_reflexion_desactivee_sinon(tmp_path: Path) -> None:
-    options = build_options(make_request(tmp_path, adaptive=False))
+    options = build_options(make_request(tmp_path, adaptive=False), credentials=CREDS)
     assert options.thinking == {"type": "disabled"}
 
 
@@ -133,7 +137,7 @@ def scripted(*messages: Any, then: BaseException | None = None) -> Callable[...,
 
 
 def run(query: Callable[..., AsyncIterator[Any]], tmp_path: Path) -> AgentOutcome:
-    return asyncio.run(SdkRunner(query=query).run(make_request(tmp_path)))
+    return asyncio.run(SdkRunner(credentials=CREDS, query=query).run(make_request(tmp_path)))
 
 
 def test_succes_avec_sortie_structuree_cout_et_tours(tmp_path: Path) -> None:
@@ -159,7 +163,7 @@ def test_la_requete_est_transmise_a_query(tmp_path: Path) -> None:
         seen.update(kwargs)
         yield result(structured_output={})
 
-    asyncio.run(SdkRunner(query=query).run(make_request(tmp_path)))
+    asyncio.run(SdkRunner(credentials=CREDS, query=query).run(make_request(tmp_path)))
     assert seen["prompt"] == "MESSAGE-UTILISATEUR"
     assert seen["options"].model == "claude-sonnet-5-5"
     assert seen["options"].cwd == tmp_path
@@ -246,7 +250,9 @@ def test_annuler_la_tache_ferme_le_generateur_du_sdk(tmp_path: Path) -> None:
             state["closed"] = True
 
     async def scenario() -> bool:
-        task = asyncio.ensure_future(SdkRunner(query=blocked).run(make_request(tmp_path)))
+        task = asyncio.ensure_future(
+            SdkRunner(credentials=CREDS, query=blocked).run(make_request(tmp_path))
+        )
         while not state["started"]:
             await asyncio.sleep(0)
         task.cancel()
@@ -269,6 +275,7 @@ JUDGE = PROFILES["review"]
 def review_request(tmp_path: Path, images: tuple[bytes, ...] = ()) -> AgentRequest:
     """Requête du juge construite depuis le vrai profil `review`, comme le réconciliateur."""
     return AgentRequest(
+        billing_source="subscription",
         kind=JUDGE["kind"],
         model=JUDGE["model"],
         tools=JUDGE["tools"],
@@ -296,7 +303,7 @@ def captured_prompt(request: AgentRequest) -> Any:
             seen["messages"] = await collect_prompt(kwargs["prompt"])
         yield result(structured_output={})
 
-    asyncio.run(SdkRunner(query=query).run(request))
+    asyncio.run(SdkRunner(credentials=CREDS, query=query).run(request))
     return seen
 
 
@@ -312,7 +319,7 @@ def test_le_profil_du_juge_est_sonnet_sans_outil_a_duree_tours_et_budget_fixes()
 
 @pytest.mark.factory_green_ok(reason="options construites depuis le vrai profil review, déjà sans outil")
 def test_options_du_juge_sans_outil_ni_mcp_ni_reglage(tmp_path: Path) -> None:
-    options = build_options(review_request(tmp_path))
+    options = build_options(review_request(tmp_path), credentials=CREDS)
     assert options.tools == []
     assert options.allowed_tools == []
     assert options.mcp_servers == {}
@@ -323,7 +330,7 @@ def test_options_du_juge_sans_outil_ni_mcp_ni_reglage(tmp_path: Path) -> None:
 
 @pytest.mark.factory_green_ok(reason="F-016 : le vrai profil review n'a déjà aucun outil")
 def test_options_du_juge_ne_suivent_pas_les_outils_du_rapport(tmp_path: Path) -> None:
-    options = build_options(review_request(tmp_path))
+    options = build_options(review_request(tmp_path), credentials=CREDS)
     assert options.tools == []
     assert options.model == "claude-sonnet-5-5"
     assert "Bash" not in options.allowed_tools

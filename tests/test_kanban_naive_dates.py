@@ -23,6 +23,7 @@ def seed_running_run(database: Path, started_at: str) -> int:
     card = board.create_card(
         "user",
         {"role": "report", "title": "Carte", "description": "Description", "params": PARAMS},
+        owner=board.accounts.admin().id,
     )
     run = board.start_run("worker", card.id, "work")
     board.close()
@@ -33,6 +34,7 @@ def seed_running_run(database: Path, started_at: str) -> int:
     return card.id
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 @pytest.mark.parametrize("started_at", ["2026-01-01", "2026-01-01T10:00:00"])
 def test_recover_fails_run_with_naive_started_at(tmp_path: Path, started_at: str) -> None:
     database = tmp_path / "kanban.db"
@@ -42,7 +44,7 @@ def test_recover_fails_run_with_naive_started_at(tmp_path: Path, started_at: str
         recovered = board.recover_interrupted_runs("user")
     except TypeError as error:
         raise AssertionError(f"le nettoyage plante sur une date sans fuseau : {error}") from error
-    card = board.get_card("user", card_id)
+    card = board.get_card("user", card_id, owner=board.accounts.admin().id)
     board.close()
     assert len(recovered) == 1
     assert recovered[0].status == "failed"
@@ -59,7 +61,7 @@ def test_recover_still_handles_aware_started_at(tmp_path: Path, started_at: str)
     card_id = seed_running_run(database, started_at)
     board = open_board(database)
     recovered = board.recover_interrupted_runs("user")
-    card = board.get_card("user", card_id)
+    card = board.get_card("user", card_id, owner=board.accounts.admin().id)
     board.close()
     assert len(recovered) == 1
     assert recovered[0].status == "failed"

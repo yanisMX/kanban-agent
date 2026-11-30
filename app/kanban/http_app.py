@@ -56,8 +56,10 @@ def create_kanban_app(env: Mapping[str, str], clock: Callable[[], datetime] | No
     security = TransportSecuritySettings(
         enable_dns_rebinding_protection=True, allowed_hosts=hosts, allowed_origins=origins
     )
-    board = open_board(env.get("KANBAN_DB") or _DEFAULT_DB, clock=clock)
-    server = build_server(board, _http_actor)
+    board = open_board(
+        env.get("KANBAN_DB") or _DEFAULT_DB, clock=clock, admin_email=env.get("ADMIN_EMAIL") or None
+    )
+    server = build_server(board, _http_actor, owner=board.accounts.admin().id)
     mcp_app = server.streamable_http_app(
         streamable_http_path="/mcp",
         stateless_http=True,
@@ -69,6 +71,7 @@ def create_kanban_app(env: Mapping[str, str], clock: Callable[[], datetime] | No
     async def lifespan(_app: Starlette) -> AsyncIterator[None]:
         try:
             board.recover_interrupted_runs("user")
+            board.accounts.purge_expired_sessions()
             async with server.session_manager.run():
                 yield
         finally:

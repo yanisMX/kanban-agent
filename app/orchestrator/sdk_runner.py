@@ -21,8 +21,10 @@ from claude_agent_sdk import (
     ResultMessage,
 )
 
+from app.kanban.model import BillingSource
 from app.orchestrator.path_guard import check_tool_call
 from app.orchestrator.ports import AgentOutcome, AgentRequest, AgentStatus
+from app.orchestrator.profiles import BillingCredentials
 
 logger = logging.getLogger(__name__)
 
@@ -45,8 +47,26 @@ def _guard(root: Path) -> Callable[[Any, str | None, Any], Any]:
     return hook
 
 
-def build_options(request: AgentRequest) -> ClaudeAgentOptions:
-    """Options du SDK pour une requête : outils exacts, garde de chemins, aucun MCP ni jeton."""
+class MissingCredential(Exception):
+    """La source de facturation choisie n'a aucune valeur."""
+
+
+def _billing_env(source: BillingSource, credentials: BillingCredentials) -> dict[str, str]:
+    """Une seule source reçoit sa valeur ; l'autre et `ANTHROPIC_AUTH_TOKEN` sont vidées."""
+    subscription = source == "subscription"
+    return {
+        "CLAUDE_CODE_OAUTH_TOKEN": credentials.subscription_token if subscription else "",
+        "ANTHROPIC_API_KEY": "" if subscription else credentials.api_key,
+        "ANTHROPIC_AUTH_TOKEN": "",
+        "ANTHROPIC_BASE_URL": "",
+        "CLAUDE_CODE_USE_BEDROCK": "",
+        "CLAUDE_CODE_USE_VERTEX": "",
+        "KANBAN_TOKEN_USER": "",
+    }
+
+
+def build_options(request: AgentRequest, *, credentials: BillingCredentials) -> ClaudeAgentOptions:
+    """Options du SDK pour une requête : outils exacts, garde de chemins, aucun MCP, une seule source."""
     thinking: Any = {"type": "adaptive"} if request.adaptive_thinking else {"type": "disabled"}
     return ClaudeAgentOptions(
         model=request.model,
@@ -67,7 +87,7 @@ def build_options(request: AgentRequest) -> ClaudeAgentOptions:
                 HookMatcher(matcher=None, hooks=[_guard(request.workdir)], on_failure="block")
             ]
         },
-        env={"KANBAN_TOKEN_USER": ""},
+        env=_billing_env(request.billing_source, credentials),
     )
 
 
@@ -105,17 +125,28 @@ def _status_of(subtype: str | None) -> AgentStatus:
 class SdkRunner:
     """Lance l'agent par `query` du SDK et traduit ses messages en `AgentOutcome`."""
 
-    def __init__(self, query: Callable[..., AsyncIterator[Any]] = claude_agent_sdk.query) -> None:
+    def __init__(
+        self,
+        *,
+        credentials: BillingCredentials,
+        query: Callable[..., AsyncIterator[Any]] = claude_agent_sdk.query,
+    ) -> None:
+        self._credentials = credentials
         self._query = query
 
     async def run(self, request: AgentRequest) -> AgentOutcome:
         """Annulable : l'annulation ferme le flux du SDK, donc son sous-processus."""
+        env = _billing_env(request.billing_source, self._credentials)
+        if not (env["CLAUDE_CODE_OAUTH_TOKEN"] or env["ANTHROPIC_API_KEY"]):
+            raise MissingCredential("Aucune valeur pour la source de facturation choisie.")
         limited = False
         resets_at: datetime | None = None
         final: ResultMessage | None = None
         failure: AgentStatus | None = None
         try:
-            stream: Any = self._query(prompt=_prompt(request), options=build_options(request))
+            stream: Any = self._query(
+                prompt=_prompt(request), options=build_options(request, credentials=self._credentials)
+            )
             async with aclosing(stream):
                 async for message in stream:
                     if isinstance(message, RateLimitEvent):

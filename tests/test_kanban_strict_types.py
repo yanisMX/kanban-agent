@@ -41,7 +41,7 @@ def valid_data(**extra: Any) -> dict[str, Any]:
 
 
 def running_run(board: Board) -> tuple[int, int]:
-    card_id = board.create_card("user", valid_data()).id
+    card_id = board.create_card("user", valid_data(), owner=board.accounts.admin().id).id
     return card_id, board.start_run("worker", card_id, "work").id
 
 
@@ -49,28 +49,30 @@ def assert_run_still_open(board: Board, card_id: int, run_id: int) -> None:
     """Un refus n'écrit rien : la clôture valide passe ensuite et la carte n'a pas le badge Échec."""
     run = board.finish_run("worker", run_id, status="success", cost_usd=0.1, duration_ms=10)
     assert run.status == "success"
-    assert board.get_card("user", card_id).failed is False
+    assert board.get_card("user", card_id, owner=board.accounts.admin().id).failed is False
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 @pytest.mark.parametrize("budget", [True, "2"])
 def test_create_card_refuses_a_non_numeric_budget(budget: Any) -> None:
     board = open_board(":memory:")
 
     with refused():
-        board.create_card("user", valid_data(max_budget_usd=budget))
+        board.create_card("user", valid_data(max_budget_usd=budget), owner=board.accounts.admin().id)
 
-    assert board.list_cards("user") == []
+    assert board.list_cards("user", owner=board.accounts.admin().id) == []
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 @pytest.mark.parametrize("budget", [True, "2"])
 def test_update_card_refuses_a_non_numeric_budget(budget: Any) -> None:
     board = open_board(":memory:")
-    card = board.create_card("user", valid_data(max_budget_usd=1.5))
+    card = board.create_card("user", valid_data(max_budget_usd=1.5), owner=board.accounts.admin().id)
 
     with refused():
-        board.update_card("user", card.id, {"max_budget_usd": budget})
+        board.update_card("user", card.id, {"max_budget_usd": budget}, owner=board.accounts.admin().id)
 
-    assert board.get_card("user", card.id).max_budget_usd == 1.5
+    assert board.get_card("user", card.id, owner=board.accounts.admin().id).max_budget_usd == 1.5
 
 
 @pytest.mark.factory_green_ok(reason="un budget numérique est déjà accepté : comportement à préserver")
@@ -78,7 +80,7 @@ def test_update_card_refuses_a_non_numeric_budget(budget: Any) -> None:
 def test_create_card_accepts_an_int_or_float_budget(budget: Any) -> None:
     board = open_board(":memory:")
 
-    card = board.create_card("user", valid_data(max_budget_usd=budget))
+    card = board.create_card("user", valid_data(max_budget_usd=budget), owner=board.accounts.admin().id)
 
     assert card.max_budget_usd == budget
 
@@ -87,9 +89,11 @@ def test_create_card_accepts_an_int_or_float_budget(budget: Any) -> None:
 @pytest.mark.parametrize("budget", [2, 0.5])
 def test_update_card_accepts_an_int_or_float_budget(budget: Any) -> None:
     board = open_board(":memory:")
-    card = board.create_card("user", valid_data())
+    card = board.create_card("user", valid_data(), owner=board.accounts.admin().id)
 
-    updated = board.update_card("user", card.id, {"max_budget_usd": budget})
+    updated = board.update_card(
+        "user", card.id, {"max_budget_usd": budget}, owner=board.accounts.admin().id
+    )
 
     assert updated.max_budget_usd == budget
 
@@ -157,17 +161,17 @@ def test_create_card_refuses_a_false_budget() -> None:
     board = open_board(":memory:")
 
     with refused():
-        board.create_card("user", valid_data(max_budget_usd=False))
+        board.create_card("user", valid_data(max_budget_usd=False), owner=board.accounts.admin().id)
 
-    assert board.list_cards("user") == []
+    assert board.list_cards("user", owner=board.accounts.admin().id) == []
 
 
 @pytest.mark.factory_green_ok(reason="False est déjà refusé par la borne gt=0 : le test garde ce refus")
 def test_update_card_refuses_a_false_budget() -> None:
     board = open_board(":memory:")
-    card = board.create_card("user", valid_data(max_budget_usd=1.5))
+    card = board.create_card("user", valid_data(max_budget_usd=1.5), owner=board.accounts.admin().id)
 
     with refused():
-        board.update_card("user", card.id, {"max_budget_usd": False})
+        board.update_card("user", card.id, {"max_budget_usd": False}, owner=board.accounts.admin().id)
 
-    assert board.get_card("user", card.id).max_budget_usd == 1.5
+    assert board.get_card("user", card.id, owner=board.accounts.admin().id).max_budget_usd == 1.5

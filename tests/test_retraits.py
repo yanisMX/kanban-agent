@@ -36,6 +36,8 @@ def env_of(tmp_path: Path, **extra: str) -> dict[str, str]:
         "KANBAN_DB": str(tmp_path / "kanban.db"),
         "DOMAIN": PUBLIC_HOST,
         "WORK_ROOT": str(tmp_path / "work"),
+        "ADMIN_EMAIL": "admin@example.org",
+        "FIREBASE_PROJECT_ID": "kanban-test",
         **extra,
     }
 
@@ -65,7 +67,9 @@ def seed_card(tmp_path: Path) -> int:
 
     board = open_board(tmp_path / "kanban.db")
     card = board.create_card(
-        "user", {"role": "report", "title": "Carte", "description": "D", "params": PARAMS}
+        "user",
+        {"role": "report", "title": "Carte", "description": "D", "params": PARAMS},
+        owner=board.accounts.admin().id,
     )
     board.close()
     return card.id

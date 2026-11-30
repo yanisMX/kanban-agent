@@ -13,8 +13,9 @@ from contextlib import AbstractContextManager
 from datetime import UTC, datetime
 from typing import Any, Protocol, get_args
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
+from app.kanban.accounts import Accounts
 from app.kanban.errors import (
     ActorNotAllowed,
     CardFailed,
@@ -29,18 +30,27 @@ from app.kanban.errors import (
 )
 from app.kanban.model import (
     MAX_RETOUCHES,
+    Account,
     Actor,
+    BudgetSettings,
+    Candidate,
     Card,
     CardDetail,
     CardDraft,
+    CardRuns,
     Comment,
+    Depth,
+    Invitation,
     NewCard,
+    OutputFormat,
+    ReportParams,
     Role,
     Run,
     RunKind,
     RunOutcome,
     Schedule,
     Status,
+    TaskType,
 )
 
 _ACTORS: tuple[str, ...] = get_args(Actor)
@@ -141,13 +151,67 @@ class Transaction(Protocol):
 
     def get_card(self, card_id: int) -> Card | None: ...
 
-    def find_cards(self, status: Status | None, role: Role | None) -> list[Card]: ...
+    def find_cards(self, status: Status | None, role: Role | None, owner: int) -> list[Card]:
+        """Cartes non supprimées du compte `owner`, par `id`."""
+        ...
 
     def insert_card(self, draft: CardDraft) -> Card: ...
+
+    def admin_account(self) -> Account: ...
+
+    def account_by_uid(self, uid: str) -> Account | None: ...
+
+    def account_by_email(self, email: str) -> Account | None: ...
+
+    def save_account(self, account: Account) -> None: ...
+
+    def get_account(self, account_id: int) -> Account | None: ...
+
+    def insert_account(self, email: str, uid: str, budget_usd: float, at: datetime) -> Account:
+        """Crée un compte `member` actif."""
+        ...
+
+    def list_accounts(self) -> list[Account]: ...
+
+    def spent_by_owner(self, since: datetime) -> dict[int, float]:
+        """Dépense par propriétaire depuis `since`, cartes supprimées comprises."""
+        ...
+
+    def invitation_by_email(self, email: str) -> Invitation | None: ...
+
+    def get_invitation(self, invitation_id: int) -> Invitation | None: ...
+
+    def list_invitations(self) -> list[Invitation]: ...
+
+    def insert_invitation(self, email: str, invited_by: int, at: datetime) -> Invitation: ...
+
+    def consume_invitation(self, invitation_id: int, at: datetime) -> None: ...
+
+    def delete_invitation(self, invitation_id: int) -> None: ...
+
+    def delete_sessions_of(self, account_id: int) -> None: ...
+
+    def get_settings(self) -> BudgetSettings: ...
+
+    def save_settings(self, settings: BudgetSettings) -> None: ...
+
+    def insert_session(self, digest: str, account_id: int, at: datetime) -> None: ...
+
+    def get_session(self, digest: str) -> tuple[Account, datetime, datetime] | None:
+        """Compte, `created_at` et `last_seen_at` de la session de cette empreinte."""
+        ...
+
+    def touch_session(self, digest: str, at: datetime) -> None: ...
+
+    def delete_session(self, digest: str) -> None: ...
+
+    def delete_expired_sessions(self, idle_before: datetime, created_before: datetime) -> int: ...
 
     def save_card(self, card: Card) -> None: ...
 
     def comments_of(self, card_id: int) -> list[Comment]: ...
+
+    def runs_of(self, card_id: int) -> list[Run]: ...
 
     def insert_comment(self, card_id: int, author: Actor, body: str, at: datetime) -> Comment: ...
 
@@ -161,7 +225,9 @@ class Transaction(Protocol):
         self, card_id: int, kind: RunKind, at: datetime, budget_usd: float | None = None
     ) -> Run: ...
 
-    def next_card_to_run(self) -> Card | None: ...
+    def candidates(self, since: datetime) -> list[Candidate]: ...
+
+    def api_key_spent_since(self, since: datetime) -> float: ...
 
     def cancelling_runs(self) -> list[Run]: ...
 
@@ -185,6 +251,14 @@ def parse_actor(value: str | None) -> Actor:
     return value  # type: ignore[return-value]
 
 
+def _owned(tx: Transaction, card_id: int, owner: int) -> Card:
+    """La carte du compte `owner`, sinon `CardNotFound` : absente, supprimée ou d'un autre compte."""
+    card = tx.get_card(card_id)
+    if card is None or card.deleted_at is not None or card.owner_id != owner:
+        raise CardNotFound(f"Carte inconnue : {card_id}.")
+    return card
+
+
 class Board:
     """Le tableau. Chaque opération reçoit l'acteur en premier argument et le vérifie.
 
@@ -196,53 +270,65 @@ class Board:
     def __init__(self, store: Store, clock: Callable[[], datetime] | None = None) -> None:
         self._store = store
         self._clock: Callable[[], datetime] = clock or (lambda: datetime.now(UTC))
+        self._accounts = Accounts(store, self._clock)
 
-    def create_card(self, actor: str, data: Mapping[str, Any]) -> Card:
-        """Valide `data` contre `NewCard` ; carte en `todo`, sans Échec, `revision_count = 0`."""
+    @property
+    def accounts(self) -> Accounts:
+        """Les règles de comptes, sur le même magasin et la même horloge."""
+        return self._accounts
+
+    def create_card(self, actor: str, data: Mapping[str, Any], *, owner: int) -> Card:
+        """Valide `data` contre `NewCard` ; carte en `todo` du compte `owner`, sans Échec."""
         parse_actor(actor)
         try:
             new = NewCard.model_validate(dict(data))
         except ValidationError as error:
             raise InvalidInput(_describe(error)) from None
         now = self._clock()
-        draft = CardDraft(
-            role=new.role,
-            title=new.title,
-            description=new.description,
-            status="todo",
-            failed=False,
-            failure_reason=None,
-            revision_count=0,
-            workflow_override=new.workflow_override,
-            max_budget_usd=new.max_budget_usd,
-            params=new.params,
-            created_at=now,
-            updated_at=now,
-        )
         with self._store.transaction(write=True) as tx:
+            draft = CardDraft(
+                role=new.role,
+                title=new.title,
+                description=new.description,
+                status="todo",
+                failed=False,
+                failure_reason=None,
+                revision_count=0,
+                workflow_override=new.workflow_override,
+                max_budget_usd=new.max_budget_usd,
+                params=new.params,
+                created_at=now,
+                updated_at=now,
+                owner_id=owner,
+            )
             return tx.insert_card(draft)
 
     def list_cards(
-        self, actor: str, *, status: str | None = None, role: str | None = None
+        self,
+        actor: str,
+        *,
+        status: str | None = None,
+        role: str | None = None,
+        owner: int,
     ) -> list[Card]:
         """Cartes par `id` croissant ; filtres combinables ; filtre hors liste → `InvalidInput`."""
         parse_actor(actor)
         _check_filter("status", status, _STATUSES)
         _check_filter("role", role, _ROLES)
+        if not isinstance(owner, int) or isinstance(owner, bool):
+            raise InvalidInput("Le propriétaire (owner) doit être un entier.")
         with self._store.transaction(write=False) as tx:
-            return tx.find_cards(status, role)  # type: ignore[arg-type]
+            return tx.find_cards(status, role, owner)  # type: ignore[arg-type]
 
-    def get_card(self, actor: str, card_id: int) -> CardDetail:
+    def get_card(self, actor: str, card_id: int, *, owner: int) -> CardDetail:
         """La carte et ses commentaires dans l'ordre chronologique."""
         parse_actor(actor)
         with self._store.transaction(write=False) as tx:
-            card = tx.get_card(card_id)
-            if card is None:
-                raise CardNotFound(f"Carte inconnue : {card_id}.")
+            card = _owned(tx, card_id, owner)
             comments = tx.comments_of(card_id)
         return CardDetail(**card.model_dump(), comments=comments)
 
-    def update_card(self, actor: str, card_id: int, changes: Mapping[str, Any]) -> Card:
+    def update_card(self, actor: str, card_id: int, changes: Mapping[str, Any], *, owner: int) -> Card:
         """Modifie les champs éditables ; `params` fusionné champ à champ puis revalidé.
 
         Permis hors verrou, et en `todo`, en `needs_info` ou avec le badge Échec.
@@ -260,9 +346,7 @@ class Board:
         if not changes:
             raise InvalidInput(f"Modification vide. Champs modifiables : {', '.join(_EDITABLE)}.")
         with self._store.transaction(write=True) as tx:
-            card = tx.get_card(card_id)
-            if card is None:
-                raise CardNotFound(f"Carte inconnue : {card_id}.")
+            card = _owned(tx, card_id, owner)
             run = tx.running_run(card_id)
             if run is not None:
                 raise CardLocked(f"Carte verrouillée par l'exécution n° {run.id}.")
@@ -301,16 +385,14 @@ class Board:
             tx.save_card(updated)
             return updated
 
-    def move_card(self, actor: str, card_id: int, status: str) -> Card:
+    def move_card(self, actor: str, card_id: int, status: str, *, owner: int) -> Card:
         """Déplace selon la machine à états ; le 3e rejet pose l'Échec `too_many_rejections`."""
         parse_actor(actor)
         _check_filter("status", status, _STATUSES)
         if status == "done" and actor != "user":
             raise ActorNotAllowed("Seul l'acteur user passe une carte en done.")
         with self._store.transaction(write=True) as tx:
-            card = tx.get_card(card_id)
-            if card is None:
-                raise CardNotFound(f"Carte inconnue : {card_id}.")
+            card = _owned(tx, card_id, owner)
             run = tx.running_run(card_id)
             if run is not None:
                 if actor == "user" and card.status == "in_progress" and status == "todo":
@@ -344,7 +426,7 @@ class Board:
             tx.save_card(moved)
             return moved
 
-    def add_comment(self, actor: str, card_id: int, body: str) -> Comment:
+    def add_comment(self, actor: str, card_id: int, body: str, *, owner: int) -> Comment:
         """Ajoute un commentaire dont l'auteur est `actor` ; permis même sur une carte verrouillée."""
         author = parse_actor(actor)
         text = body.strip()
@@ -354,9 +436,31 @@ class Board:
                 f"après retrait des espaces ({len(text)} reçus)."
             )
         with self._store.transaction(write=True) as tx:
-            if tx.get_card(card_id) is None:
-                raise CardNotFound(f"Carte inconnue : {card_id}.")
+            _owned(tx, card_id, owner)
             return tx.insert_comment(card_id, author, text, self._clock())
+
+    def list_runs(self, actor: str, card_id: int, *, owner: int) -> CardRuns:
+        """Exécutions de la carte et coût total des exécutions closes."""
+        parse_actor(actor)
+        with self._store.transaction(write=False) as tx:
+            _owned(tx, card_id, owner)
+            runs = tx.runs_of(card_id)
+        total = sum(r.cost_usd or 0.0 for r in runs if r.status != "running")
+        return CardRuns(runs=runs, total_cost_usd=total)
+
+    def delete_card(self, actor: str, card_id: int, *, owner: int) -> Card:
+        """Suppression logique de la carte du compte `owner` ; `CardLocked` pendant une exécution."""
+        if parse_actor(actor) != "user":
+            raise ActorNotAllowed("Seul l'acteur user supprime une carte.")
+        with self._store.transaction(write=True) as tx:
+            card = _owned(tx, card_id, owner)
+            run = tx.running_run(card_id)
+            if run is not None:
+                raise CardLocked(f"Carte verrouillée par l'exécution n° {run.id}.")
+            now = self._clock()
+            deleted = card.model_copy(update={"deleted_at": now, "updated_at": now})
+            tx.save_card(deleted)
+            return deleted
 
     def start_run(self, actor: str, card_id: int, kind: str, *, budget_usd: float | None = None) -> Run:
         """Ouvre une exécution `running` ; `CardLocked` si une autre tourne, `CardFailed` si Échec.
@@ -382,7 +486,7 @@ class Board:
             )
         with self._store.transaction(write=True) as tx:
             card = tx.get_card(card_id)
-            if card is None:
+            if card is None or card.deleted_at is not None:
                 raise CardNotFound(f"Carte inconnue : {card_id}.")
             running = tx.running_run(card_id)
             if running is not None:
@@ -568,11 +672,14 @@ class Board:
         """Vue de la file en une lecture : carte suivante, annulations, exécutions, dépense."""
         parse_actor(actor)
         with self._store.transaction(write=False) as tx:
+            start = since.astimezone(UTC)
             return Schedule(
-                next_card=tx.next_card_to_run(),
+                candidates=tx.candidates(start),
                 cancelling=tx.cancelling_runs(),
                 running=tx.running_runs(),
-                spent_usd=tx.spent_since(since.astimezone(UTC)),
+                spent_usd=tx.spent_since(start),
+                api_key_spent_usd=tx.api_key_spent_since(start),
+                api_key_daily_budget_usd=tx.get_settings().api_key_daily_budget_usd,
             )
 
     @staticmethod
@@ -586,3 +693,41 @@ class Board:
     def close(self) -> None:
         """Ferme le stockage."""
         self._store.close()
+
+
+def meta() -> dict[str, Any]:
+    """Listes fermées, transitions, acquittement et bornes du modèle, lues dans le cœur."""
+
+    def limit(model: type[BaseModel], name: str) -> int:
+        for item in model.model_fields[name].metadata:
+            found = getattr(item, "max_length", None)
+            if found is not None:
+                return int(found)
+        raise LookupError(name)
+
+    def exclusive_minimum(model: type[BaseModel], name: str) -> float:
+        for item in model.model_fields[name].metadata:
+            found = getattr(item, "gt", None)
+            if found is not None:
+                return float(found)
+        raise LookupError(name)
+
+    return {
+        "roles": list(_ROLES),
+        "statuses": list(_STATUSES),
+        "task_types": list(get_args(TaskType)),
+        "depths": list(get_args(Depth)),
+        "output_formats": list(get_args(OutputFormat)),
+        "transitions": {status: list(targets) for status, targets in _TRANSITIONS.items()},
+        "acknowledge": list(_ACKNOWLEDGE),
+        "limits": {
+            "title_max_length": limit(NewCard, "title"),
+            "description_max_length": limit(NewCard, "description"),
+            "comment_max_length": _MAX_COMMENT,
+            "workflow_override_max_length": limit(NewCard, "workflow_override"),
+            "subject_max_length": limit(ReportParams, "subject"),
+            "goal_max_length": limit(ReportParams, "goal"),
+            "audience_max_length": limit(ReportParams, "audience"),
+            "max_budget_usd_exclusive_minimum": exclusive_minimum(NewCard, "max_budget_usd"),
+        },
+    }

@@ -59,3 +59,29 @@ class ActorNotAllowed(KanbanError):
 class SchemaVersionError(KanbanError):
     """Base d'une version de schéma plus récente que le code ; le serveur refuse de démarrer et le
     message donne les deux versions."""
+
+
+class AccountConflict(KanbanError):
+    """Conflit de comptes : adresse déjà invitée ou liée, invitation consommée, désactivation de soi,
+    adresse de l'administrateur prise ; le message ne cite jamais l'adresse."""
+
+
+class IdentityRefused(KanbanError):
+    """Identité refusée par le cœur : adresse non vérifiée par le fournisseur d'identité (401)."""
+
+
+class AccessDenied(KanbanError):
+    """Connexion refusée : sans invitation, compte désactivé ou adresse liée à un autre `uid`.
+    Message fixe, identique dans tous les cas (le serveur ne révèle pas l'état d'un compte)."""
+
+
+class AdminOnly(KanbanError):
+    """Route d'administration appelée par un compte qui n'est pas administrateur actif."""
+
+
+class AccountNotFound(KanbanError):
+    """Identifiant de compte inconnu."""
+
+
+class InvitationNotFound(KanbanError):
+    """Identifiant d'invitation inconnu."""

@@ -1,0 +1,645 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kanban agentique — maquette</title>
+<!--
+  PROTOTYPE JETABLE — étape 5, fonctionnalité « interface ».
+  Question : à quoi doivent ressembler les écrans ? Trois variantes de l'écran principal,
+  via ?variant=A|B|C (barre flottante en bas, ou flèches ← →), et les écrans communs
+  (#/connexion, #/tableau, #/nouvelle, #/admin). Fausse API en mémoire, aucune donnée réelle,
+  aucun appel réseau sauf le chargement de React. À ne jamais fusionner tel quel dans main.
+-->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.development.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.development.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.5/babel.min.js"></script>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --ink: #1d2330; --muted: #6b7385; --line: #e3e6ec;
+    --accent: #3b5bdb; --accent-soft: #e8edff; --ok: #2b8a3e; --ok-soft: #e6f4ea;
+    --warn: #b35c00; --warn-soft: #fff1e0; --bad: #c92a2a; --bad-soft: #fdecec;
+    --agent: #5f3dc4; --agent-soft: #f0ebff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12151c; --panel: #1b1f29; --ink: #e7e9ef; --muted: #9aa2b5; --line: #2c3240;
+      --accent: #7b93ff; --accent-soft: #232b48; --ok: #6fcf87; --ok-soft: #1c3324;
+      --warn: #ffb35c; --warn-soft: #3a2a17; --bad: #ff8080; --bad-soft: #3d1f1f;
+      --agent: #b39bff; --agent-soft: #2a2343;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 6px 12px; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.danger { color: var(--bad); border-color: var(--bad); }
+  button.ghost { border-color: transparent; background: transparent; }
+  input, select, textarea { width: 100%; border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 8px 10px; }
+  label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 4px; }
+  h1, h2, h3 { margin: 0; }
+  .topbar { display: flex; align-items: center; gap: 16px; padding: 10px 20px; background: var(--panel); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
+  .topbar .brand { font-weight: 700; }
+  .topbar nav a { color: var(--muted); text-decoration: none; margin-right: 12px; }
+  .topbar nav a.on { color: var(--ink); font-weight: 600; }
+  .spacer { flex: 1; }
+  .budget { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+  .meter { width: 90px; height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; }
+  .meter i { display: block; height: 100%; background: var(--accent); }
+  .page { padding: 20px; max-width: 1400px; margin: 0 auto; }
+  .pill { display: inline-block; font-size: 11px; padding: 1px 8px; border-radius: 999px; background: var(--line); color: var(--muted); white-space: nowrap; }
+  .pill.agent { background: var(--agent-soft); color: var(--agent); }
+  .pill.ok { background: var(--ok-soft); color: var(--ok); }
+  .pill.warn { background: var(--warn-soft); color: var(--warn); }
+  .pill.bad { background: var(--bad-soft); color: var(--bad); }
+  .pill.accent { background: var(--accent-soft); color: var(--accent); }
+  .muted { color: var(--muted); }
+  .small { font-size: 12px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+  .comment { border-left: 3px solid var(--line); padding: 6px 10px; margin: 8px 0; }
+  .comment.user { border-color: var(--accent); }
+  .comment.triage, .comment.worker, .comment.reviewer { border-color: var(--agent); }
+  .comment .who { font-size: 12px; font-weight: 600; }
+  .comment .body { white-space: pre-wrap; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 12px; color: var(--muted); font-weight: 600; }
+  .proto-bar { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: #111; color: #fff; border-radius: 999px; padding: 6px 10px; display: flex; gap: 10px; align-items: center; box-shadow: 0 6px 24px rgba(0,0,0,.35); z-index: 50; font-size: 13px; }
+  .proto-bar button { background: #333; color: #fff; border: 0; border-radius: 999px; padding: 4px 10px; }
+  .proto-bar .tag { background: #f59f00; color: #111; border-radius: 999px; padding: 1px 8px; font-weight: 700; font-size: 11px; }
+  .modal-back { position: fixed; inset: 0; background: rgba(0,0,0,.4); display: flex; align-items: center; justify-content: center; z-index: 40; }
+  .modal { background: var(--panel); border-radius: 12px; padding: 20px; width: min(440px, 92vw); }
+  /* Variante A : colonnes */
+  .cols { display: grid; grid-template-columns: repeat(5, minmax(200px, 1fr)); gap: 12px; align-items: start; overflow-x: auto; }
+  .col { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px; min-height: 200px; }
+  .col h3 { font-size: 13px; display: flex; justify-content: space-between; margin-bottom: 8px; }
+  .kcard { border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin-bottom: 8px; background: var(--bg); cursor: pointer; }
+  .kcard:hover { border-color: var(--accent); }
+  .kcard.failed { border-color: var(--bad); }
+  .kcard .t { font-weight: 600; margin-bottom: 6px; }
+  .drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(520px, 100vw); background: var(--panel); border-left: 1px solid var(--line); box-shadow: -8px 0 30px rgba(0,0,0,.15); overflow-y: auto; padding: 20px; z-index: 30; }
+  /* Variante B : boîte de réception */
+  .split { display: grid; grid-template-columns: minmax(320px, 1fr) minmax(380px, 1.2fr); gap: 16px; align-items: start; }
+  .inbox-item { display: flex; gap: 10px; padding: 12px; border-bottom: 1px solid var(--line); cursor: pointer; align-items: flex-start; }
+  .inbox-item:hover, .inbox-item.on { background: var(--accent-soft); }
+  .inbox-item .why { font-size: 12px; font-weight: 600; }
+  /* Variante C : fils de discussion */
+  .chat { display: grid; grid-template-columns: 300px 1fr; height: calc(100vh - 54px); }
+  .chat-list { border-right: 1px solid var(--line); overflow-y: auto; background: var(--panel); }
+  .chat-item { padding: 12px 14px; border-bottom: 1px solid var(--line); cursor: pointer; }
+  .chat-item.on { background: var(--accent-soft); }
+  .chat-main { display: flex; flex-direction: column; min-width: 0; }
+  .chat-head { padding: 12px 20px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  .chat-thread { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 10px; }
+  .bubble { max-width: 70%; padding: 10px 14px; border-radius: 14px; white-space: pre-wrap; }
+  .bubble.me { align-self: flex-end; background: var(--accent); color: #fff; border-bottom-right-radius: 4px; }
+  .bubble.bot { align-self: flex-start; background: var(--panel); border: 1px solid var(--line); border-bottom-left-radius: 4px; }
+  .bubble.sys { align-self: center; background: transparent; color: var(--muted); font-size: 12px; padding: 2px; }
+  .composer { padding: 12px 20px; border-top: 1px solid var(--line); background: var(--panel); display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
+  .composer textarea { flex: 1; min-width: 200px; min-height: 42px; }
+  @media (max-width: 900px) {
+    .split, .chat { grid-template-columns: 1fr; }
+    .chat { height: auto; }
+  }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel" data-presets="react">
+const { useState, useEffect, useMemo } = React;
+
+// ---------- Fausse API en mémoire (forme du contrat /api, brouillon) ----------
+const META = {
+  statuses: [
+    { key: "todo", label: "À faire" },
+    { key: "in_progress", label: "En cours" },
+    { key: "needs_info", label: "Besoin de précisions" },
+    { key: "in_review", label: "En revue" },
+    { key: "done", label: "Terminé" },
+  ],
+  stages: { triage: "Tri", work: "Réalisation", review: "Relecture" },
+  taskTypes: { create_report: "Rapport", benchmark: "Comparatif", market_study: "Étude de marché", case_study: "Étude de cas" },
+  depths: { summary: "Synthèse", in_depth: "Approfondi" },
+  formats: { md: "Markdown", pdf: "PDF", docx: "Word" },
+  failures: {
+    error: "Erreur de l'agent", budget_exceeded: "Budget dépassé", max_turns: "Trop d'étapes",
+    timeout: "Trop long", too_many_rejections: "Trop de rejets", interrupted: "Interrompue",
+  },
+  authors: { user: "Toi", triage: "Tri (Haiku)", worker: "Rapport (Sonnet)", reviewer: "Relecteur" },
+};
+const minutesAgo = (m) => new Date(Date.now() - m * 60000).toISOString();
+let nextId = 7;
+const DB = {
+  me: { email: "yanis@exemple.fr", role: "admin" },
+  schedule: { spent: 1.34, cap: 3, paused_until: null },
+  cards: [
+    { id: 2, title: "Sécuriser un serveur MCP exposé en HTTP", status: "in_review", stage: null, failed: false, failure_reason: null,
+      retouch_count: 1, revision_count: 0, params: { task_type: "create_report", subject: "Sécurité d'un serveur MCP exposé en HTTP", goal: "Savoir l'expliquer en entretien", audience: "Développeur junior", depth: "summary", output_format: "pdf" },
+      deliverable: true, updated_at: minutesAgo(12),
+      comments: [
+        { author: "triage", body: "1. Le rapport doit-il auditer votre serveur réel ? Sinon, synthèse et grille de contrôle.", at: minutesAgo(40) },
+        { author: "user", body: "Pas d'audit : synthèse + grille de contrôle (pratique, pourquoi, comment vérifier).", at: minutesAgo(35) },
+        { author: "reviewer", body: "1. La grille déborde en bas de la page 4.\n2. Les sources ne sont pas numérotées dans le texte.", at: minutesAgo(25) },
+        { author: "worker", body: "Rapport révisé : grille sur deux pages, 20 lignes, sources numérotées.", at: minutesAgo(18) },
+        { author: "reviewer", body: "Relecture satisfaisante.", at: minutesAgo(12) },
+      ],
+      runs: [
+        { kind: "triage", status: "success", cost: 0.01, ms: 7000 }, { kind: "triage", status: "success", cost: 0.01, ms: 6000 },
+        { kind: "work", status: "success", cost: 0.62, ms: 68000 }, { kind: "review", status: "needs_fixes", cost: 0.09, ms: 21000 },
+        { kind: "work", status: "success", cost: 0.41, ms: 52000 }, { kind: "review", status: "satisfied", cost: 0.08, ms: 19000 },
+      ] },
+    { id: 3, title: "Comparer Hetzner, OVH et Scaleway pour un petit VPS", status: "in_progress", stage: "work", failed: false, failure_reason: null,
+      retouch_count: 0, revision_count: 0, params: { task_type: "benchmark", subject: "VPS européens", goal: "Choisir un hébergeur", audience: "Moi", depth: "summary", output_format: "pdf" },
+      deliverable: false, updated_at: minutesAgo(1),
+      comments: [], runs: [{ kind: "triage", status: "success", cost: 0.01, ms: 5000 }, { kind: "work", status: "running", cost: 0, ms: 0 }] },
+    { id: 4, title: "Étude de marché : outils Kanban avec IA", status: "needs_info", stage: null, failed: false, failure_reason: null,
+      retouch_count: 0, revision_count: 0, params: { task_type: "market_study", subject: "Kanban + IA", goal: "Positionner mon projet", audience: "Recruteur", depth: "in_depth", output_format: "docx" },
+      deliverable: false, updated_at: minutesAgo(90),
+      comments: [{ author: "triage", body: "1. Quel marché géographique (France, Europe, monde) ?\n2. Faut-il inclure les outils gratuits ?", at: minutesAgo(90) }],
+      runs: [{ kind: "triage", status: "success", cost: 0.01, ms: 6000 }] },
+    { id: 5, title: "Cas d'étude : migration d'une API vers MCP", status: "todo", stage: null, failed: true, failure_reason: "timeout",
+      retouch_count: 0, revision_count: 0, params: { task_type: "case_study", subject: "Migration vers MCP", goal: "Article de blog", audience: "Développeurs", depth: "in_depth", output_format: "md" },
+      deliverable: false, updated_at: minutesAgo(200),
+      comments: [{ author: "worker", body: "Échec (timeout) : l'exécution a dépassé 15 minutes. Coût : 0,84 $.", at: minutesAgo(200) }],
+      runs: [{ kind: "triage", status: "success", cost: 0.01, ms: 5000 }, { kind: "work", status: "timeout", cost: 0.84, ms: 900000 }] },
+    { id: 6, title: "Rapport : bonnes pratiques de sauvegarde SQLite", status: "todo", stage: null, failed: false, failure_reason: null,
+      retouch_count: 0, revision_count: 0, params: { task_type: "create_report", subject: "Sauvegarde SQLite", goal: "Vérifier ma stratégie", audience: "Moi", depth: "summary", output_format: "md" },
+      deliverable: false, updated_at: minutesAgo(5), comments: [], runs: [] },
+    { id: 1, title: "Smoke test étape 2", status: "done", stage: null, failed: false, failure_reason: null,
+      retouch_count: 0, revision_count: 0, params: { task_type: "create_report", subject: "test", goal: "test", audience: "moi", depth: "summary", output_format: "md" },
+      deliverable: true, updated_at: minutesAgo(3000), comments: [], runs: [{ kind: "work", status: "success", cost: 0.3, ms: 40000 }] },
+  ],
+  users: [
+    { email: "yanis@exemple.fr", role: "admin", status: "active", cap: 3, spent: 1.34, since: "2026-11-21" },
+    { email: "sarah@exemple.fr", role: "member", status: "active", cap: 1, spent: 0.42, since: "2026-11-22" },
+    { email: "karim@exemple.fr", role: "member", status: "disabled", cap: 1, spent: 0, since: "2026-11-22" },
+  ],
+  invitations: [{ email: "lea@exemple.fr", at: "2026-11-23", consumed: null }],
+};
+const TRANSITIONS = {
+  todo: ["in_progress"], in_progress: ["todo"], needs_info: ["in_progress", "todo"], in_review: ["done", "in_progress"], done: [],
+};
+const cost = (c) => c.runs.reduce((s, r) => s + r.cost, 0);
+const money = (v) => v.toFixed(2).replace(".", ",") + " $";
+const ago = (iso) => {
+  const m = Math.round((Date.now() - new Date(iso)) / 60000);
+  if (m < 1) return "à l'instant"; if (m < 60) return `il y a ${m} min`;
+  const h = Math.round(m / 60); return h < 48 ? `il y a ${h} h` : `il y a ${Math.round(h / 24)} j`;
+};
+const statusLabel = (k) => META.statuses.find((s) => s.key === k).label;
+const runningRun = (c) => c.runs.some((r) => r.status === "running");
+
+// ---------- Petits composants partagés (aucune mise en page partagée entre variantes) ----------
+function StatePills({ c }) {
+  return (
+    <span className="row">
+      {c.failed && <span className="pill bad">Échec : {META.failures[c.failure_reason]}</span>}
+      {c.stage && <span className="pill agent">● {META.stages[c.stage]}</span>}
+      {c.retouch_count > 0 && <span className="pill">retouche {c.retouch_count}/2</span>}
+      <span className="pill">{META.taskTypes[c.params.task_type]} · {META.formats[c.params.output_format]}</span>
+    </span>
+  );
+}
+function Confirm({ text, onYes, onNo, yes = "Confirmer", danger }) {
+  return (
+    <div className="modal-back" onClick={onNo}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <p style={{ marginTop: 0 }}>{text}</p>
+        <div className="row" style={{ justifyContent: "flex-end" }}>
+          <button onClick={onNo}>Annuler</button>
+          <button className={danger ? "danger" : "primary"} onClick={onYes}>{yes}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+// Actions possibles selon l'état : le vrai front les lirait dans GET /api/meta (transitions permises).
+function useActions(c, refresh, close) {
+  const [ask, setAsk] = useState(null);
+  const [reply, setReply] = useState("");
+  const move = (to, comment) => {
+    if (comment) c.comments.push({ author: "user", body: comment, at: new Date().toISOString() });
+    if (c.failed) { c.failed = false; c.failure_reason = null; }
+    if (to === "in_progress") { c.stage = "triage"; c.runs.push({ kind: "triage", status: "running", cost: 0, ms: 0 }); }
+    else c.stage = null;
+    if (c.status === "in_review" && to === "in_progress") { c.revision_count += 1; c.retouch_count = 0; }
+    c.status = to; c.updated_at = new Date().toISOString(); refresh();
+  };
+  const del = () => { DB.cards = DB.cards.filter((x) => x !== c); refresh(); close && close(); };
+  const locked = runningRun(c);
+  const buttons = [];
+  if (c.status === "todo" && !c.failed) buttons.push(<button key="go" className="primary" onClick={() => move("in_progress")}>Lancer l'agent</button>);
+  if (c.failed) buttons.push(<button key="ack" className="primary" onClick={() => move("in_progress")}>Relancer</button>,
+                             <button key="ack2" onClick={() => move("todo")}>Acquitter l'échec</button>);
+  if (c.status === "in_progress") buttons.push(<button key="cancel" className="danger" onClick={() => setAsk({ text: "Annuler l'exécution en cours ? La carte revient dans « À faire » ; le coût déjà engagé reste compté.", yes: "Annuler l'exécution", danger: true, then: () => move("todo") })}>Annuler l'exécution</button>);
+  if (c.status === "in_review") buttons.push(<button key="done" className="primary" onClick={() => move("done")}>Valider (Terminé)</button>);
+  if (c.deliverable) buttons.push(<button key="dl" onClick={() => alert("Téléchargerait GET /api/cards/" + c.id + "/deliverable")}>Télécharger le {META.formats[c.params.output_format]}</button>);
+  if (!locked) buttons.push(<button key="del" className="ghost danger" onClick={() => setAsk({ text: `Supprimer « ${c.title} » ? Elle disparaît du tableau ; ses coûts restent comptés dans le plafond du jour.`, yes: "Supprimer", danger: true, then: del })}>Supprimer</button>);
+  const replyBox = (c.status === "in_review" || c.status === "needs_info") && (
+    <div style={{ marginTop: 12 }}>
+      <label>{c.status === "in_review" ? "Rejeter avec un commentaire (l'agent repart de ce retour)" : "Répondre aux questions du tri"}</label>
+      <textarea rows={3} value={reply} onChange={(e) => setReply(e.target.value)} placeholder="Ton commentaire…" />
+      <div className="row" style={{ marginTop: 8 }}>
+        <button disabled={!reply.trim()} className={c.status === "needs_info" ? "primary" : ""}
+          onClick={() => { move("in_progress", reply.trim()); setReply(""); }}>
+          {c.status === "in_review" ? "Rejeter et relancer" : "Répondre et relancer"}
+        </button>
+      </div>
+    </div>
+  );
+  const modal = ask && <Confirm text={ask.text} yes={ask.yes} danger={ask.danger} onNo={() => setAsk(null)} onYes={() => { ask.then(); setAsk(null); }} />;
+  return { buttons, replyBox, modal, locked };
+}
+function CardDetail({ c, refresh, close, compact }) {
+  const { buttons, replyBox, modal, locked } = useActions(c, refresh, close);
+  return (
+    <div>
+      <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
+        <div>
+          <div className="small muted">#{c.id} · {statusLabel(c.status)} · {ago(c.updated_at)}</div>
+          <h2 style={{ fontSize: 18, marginTop: 4 }}>{c.title}</h2>
+        </div>
+        {close && <button className="ghost" onClick={close}>✕</button>}
+      </div>
+      <div style={{ margin: "10px 0" }}><StatePills c={c} /></div>
+      {locked && <p className="small muted">Un agent travaille sur cette carte : elle est verrouillée, seule l'annulation est possible.</p>}
+      <div className="row" style={{ margin: "12px 0" }}>{buttons}</div>
+      {replyBox}
+      {!compact && (
+        <table style={{ marginTop: 16 }}>
+          <tbody>
+            <tr><th>Sujet</th><td>{c.params.subject}</td></tr>
+            <tr><th>Objectif</th><td>{c.params.goal}</td></tr>
+            <tr><th>Public</th><td>{c.params.audience}</td></tr>
+            <tr><th>Profondeur</th><td>{META.depths[c.params.depth]}</td></tr>
+          </tbody>
+        </table>
+      )}
+      <h3 style={{ fontSize: 14, marginTop: 20 }}>Fil</h3>
+      {c.comments.length === 0 && <p className="muted small">Aucun commentaire.</p>}
+      {c.comments.map((m, i) => (
+        <div key={i} className={"comment " + m.author}>
+          <div className="who">{META.authors[m.author]} <span className="muted small">· {ago(m.at)}</span></div>
+          <div className="body">{m.body}</div>
+        </div>
+      ))}
+      <h3 style={{ fontSize: 14, marginTop: 20 }}>Exécutions · {money(cost(c))}</h3>
+      <table>
+        <thead><tr><th>Type</th><th>Issue</th><th>Coût</th><th>Durée</th></tr></thead>
+        <tbody>
+          {c.runs.map((r, i) => (
+            <tr key={i}>
+              <td>{META.stages[r.kind]}</td>
+              <td><span className={"pill " + (r.status === "running" ? "agent" : ["success", "satisfied"].includes(r.status) ? "ok" : r.status === "needs_fixes" ? "warn" : "bad")}>{r.status === "running" ? "en cours…" : r.status}</span></td>
+              <td>{money(r.cost)}</td>
+              <td>{r.ms ? Math.round(r.ms / 1000) + " s" : "—"}</td>
+            </tr>
+          ))}
+          {c.runs.length === 0 && <tr><td colSpan={4} className="muted">Aucune exécution.</td></tr>}
+        </tbody>
+      </table>
+      {modal}
+    </div>
+  );
+}
+
+// ---------- Variante A : colonnes Kanban + tiroir ----------
+function VariantA({ refresh }) {
+  const [open, setOpen] = useState(null);
+  const card = DB.cards.find((c) => c.id === open);
+  return (
+    <div className="page">
+      <div className="row" style={{ marginBottom: 14, justifyContent: "space-between" }}>
+        <h1 style={{ fontSize: 20 }}>Mon tableau</h1>
+        <a href="#/nouvelle"><button className="primary">+ Nouvelle carte</button></a>
+      </div>
+      <div className="cols">
+        {META.statuses.map((s) => {
+          const cards = DB.cards.filter((c) => c.status === s.key);
+          return (
+            <div key={s.key} className="col">
+              <h3>{s.label} <span className="muted">{cards.length}</span></h3>
+              {cards.map((c) => (
+                <div key={c.id} className={"kcard" + (c.failed ? " failed" : "")} onClick={() => setOpen(c.id)}>
+                  <div className="t">{c.title}</div>
+                  <StatePills c={c} />
+                  <div className="small muted" style={{ marginTop: 6 }}>{money(cost(c))} · {ago(c.updated_at)}</div>
+                </div>
+              ))}
+              {cards.length === 0 && <p className="small muted">Vide</p>}
+            </div>
+          );
+        })}
+      </div>
+      {card && <div className="drawer"><CardDetail c={card} refresh={refresh} close={() => setOpen(null)} /></div>}
+    </div>
+  );
+}
+
+// ---------- Variante B : « à traiter » d'abord, liste + panneau ----------
+function VariantB({ refresh }) {
+  const why = (c) => c.failed ? ["bad", "Échec à acquitter"] : c.status === "in_review" ? ["ok", "Prêt à valider"]
+    : c.status === "needs_info" ? ["warn", "Question du tri"] : null;
+  const mine = DB.cards.filter((c) => why(c));
+  const rest = DB.cards.filter((c) => !why(c));
+  const [sel, setSel] = useState(mine[0] ? mine[0].id : DB.cards[0] && DB.cards[0].id);
+  const card = DB.cards.find((c) => c.id === sel);
+  const Item = ({ c }) => {
+    const w = why(c);
+    return (
+      <div className={"inbox-item" + (c.id === sel ? " on" : "")} onClick={() => setSel(c.id)}>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          {w && <div className={"why"} style={{ color: `var(--${w[0]})` }}>{w[1]}</div>}
+          <div style={{ fontWeight: 600 }}>{c.title}</div>
+          <div className="small muted">{statusLabel(c.status)}{c.stage ? " · " + META.stages[c.stage] : ""} · {ago(c.updated_at)}</div>
+        </div>
+        <div className="small muted">{money(cost(c))}</div>
+      </div>
+    );
+  };
+  return (
+    <div className="page">
+      <div className="split">
+        <div className="panel">
+          <div className="row" style={{ padding: 12, justifyContent: "space-between", borderBottom: "1px solid var(--line)" }}>
+            <h2 style={{ fontSize: 15 }}>À traiter par toi <span className="pill accent">{mine.length}</span></h2>
+            <a href="#/nouvelle"><button className="primary">+ Nouvelle</button></a>
+          </div>
+          {mine.map((c) => <Item key={c.id} c={c} />)}
+          {mine.length === 0 && <p className="muted" style={{ padding: 12 }}>Rien à traiter : les agents travaillent.</p>}
+          <div style={{ padding: "14px 12px 6px" }} className="small muted">Le reste</div>
+          {rest.map((c) => <Item key={c.id} c={c} />)}
+        </div>
+        <div className="panel" style={{ padding: 20, position: "sticky", top: 70 }}>
+          {card ? <CardDetail c={card} refresh={refresh} /> : <p className="muted">Choisis une carte.</p>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------- Variante C : chaque carte est une conversation ----------
+function VariantC({ refresh }) {
+  const [sel, setSel] = useState(DB.cards[0] && DB.cards[0].id);
+  const card = DB.cards.find((c) => c.id === sel);
+  const actions = card ? <ChatActions c={card} refresh={refresh} /> : null;
+  return (
+    <div className="chat">
+      <div className="chat-list">
+        <div className="row" style={{ padding: 12, justifyContent: "space-between" }}>
+          <strong>Cartes</strong><a href="#/nouvelle"><button className="primary">+</button></a>
+        </div>
+        {DB.cards.slice().sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at)).map((c) => {
+          const last = c.comments[c.comments.length - 1];
+          return (
+            <div key={c.id} className={"chat-item" + (c.id === sel ? " on" : "")} onClick={() => setSel(c.id)}>
+              <div className="row" style={{ justifyContent: "space-between" }}>
+                <strong style={{ fontSize: 13 }}>{c.title}</strong>
+              </div>
+              <div className="small muted" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                {last ? META.authors[last.author] + " : " + last.body : "Pas encore de message"}
+              </div>
+              <div style={{ marginTop: 4 }}>
+                <span className={"pill " + (c.failed ? "bad" : c.status === "in_review" ? "ok" : c.status === "needs_info" ? "warn" : c.stage ? "agent" : "")}>
+                  {c.failed ? "Échec" : c.stage ? META.stages[c.stage] + "…" : statusLabel(c.status)}
+                </span>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      {card ? (
+        <div className="chat-main">
+          <div className="chat-head">
+            <div className="row" style={{ justifyContent: "space-between" }}>
+              <div>
+                <h2 style={{ fontSize: 16 }}>{card.title}</h2>
+                <div className="small muted">{META.taskTypes[card.params.task_type]} · {card.params.subject} · pour {card.params.audience} · {money(cost(card))}</div>
+              </div>
+              <StatePills c={card} />
+            </div>
+          </div>
+          <div className="chat-thread">
+            <div className="bubble sys">Carte créée · {META.depths[card.params.depth]} en {META.formats[card.params.output_format]}</div>
+            {card.comments.map((m, i) => (
+              <div key={i} className={"bubble " + (m.author === "user" ? "me" : "bot")}>
+                {m.author !== "user" && <div className="small" style={{ fontWeight: 600, color: "var(--agent)" }}>{META.authors[m.author]}</div>}
+                {m.body}
+              </div>
+            ))}
+            {card.stage && <div className="bubble sys">● {META.stages[card.stage]} en cours…</div>}
+            {card.deliverable && <div className="bubble bot">📄 Livrable prêt : rapport.{card.params.output_format}</div>}
+          </div>
+          {actions}
+        </div>
+      ) : <div className="chat-main"><p className="muted" style={{ padding: 20 }}>Aucune carte.</p></div>}
+    </div>
+  );
+}
+function ChatActions({ c, refresh }) {
+  const { buttons, replyBox, modal } = useActions(c, refresh);
+  return (
+    <div className="composer">
+      <div style={{ width: "100%" }}>{replyBox}</div>
+      <div className="row">{buttons}</div>
+      {modal}
+    </div>
+  );
+}
+
+// ---------- Écrans communs ----------
+function Login({ onIn }) {
+  const [mode, setMode] = useState("start");
+  const [email, setEmail] = useState("");
+  return (
+    <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
+      <div className="panel" style={{ padding: 28, width: "min(380px, 100%)" }}>
+        <h1 style={{ fontSize: 20 }}>Kanban agentique</h1>
+        <p className="muted small">Accès sur invitation.</p>
+        {mode === "start" && (
+          <>
+            <button style={{ width: "100%", marginTop: 12 }} onClick={onIn}>Continuer avec Google</button>
+            <button style={{ width: "100%", marginTop: 8 }} disabled title="Plus tard : programme développeur Apple">Continuer avec Apple (bientôt)</button>
+            <div className="muted small" style={{ textAlign: "center", margin: "14px 0" }}>ou</div>
+            <label>Adresse e-mail</label>
+            <input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="toi@exemple.fr" />
+            <button className="primary" style={{ width: "100%", marginTop: 10 }} disabled={!email.includes("@")} onClick={() => setMode(email.startsWith("inconnu") ? "refused" : "sent")}>Recevoir un lien de connexion</button>
+            <p className="small muted">Astuce maquette : une adresse qui commence par « inconnu » montre le refus.</p>
+          </>
+        )}
+        {mode === "sent" && (
+          <>
+            <p>Un lien de connexion a été envoyé à <strong>{email}</strong>. Il est valable quelques minutes.</p>
+            <button className="primary" onClick={onIn}>(Maquette) J'ai cliqué sur le lien</button>
+          </>
+        )}
+        {mode === "refused" && (
+          <>
+            <p className="pill bad" style={{ display: "block", padding: 10, borderRadius: 8 }}>Cette adresse n'a pas été invitée.</p>
+            <p className="small muted">Demande une invitation à la personne qui t'a parlé du service.</p>
+            <button onClick={() => setMode("start")}>Retour</button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+function NewCard({ refresh }) {
+  const [f, setF] = useState({ title: "", description: "", task_type: "create_report", subject: "", goal: "", audience: "", depth: "summary", output_format: "pdf", budget: "" });
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const ok = f.title && f.description && f.subject && f.goal && f.audience;
+  const create = () => {
+    DB.cards.unshift({ id: nextId++, title: f.title, status: "todo", stage: null, failed: false, failure_reason: null, retouch_count: 0, revision_count: 0,
+      params: { task_type: f.task_type, subject: f.subject, goal: f.goal, audience: f.audience, depth: f.depth, output_format: f.output_format },
+      deliverable: false, updated_at: new Date().toISOString(), comments: [], runs: [] });
+    refresh(); location.hash = "#/tableau";
+  };
+  return (
+    <div className="page" style={{ maxWidth: 720 }}>
+      <h1 style={{ fontSize: 20 }}>Nouvelle carte</h1>
+      <p className="muted small">La carte dit <em>quoi</em> produire. Les listes viennent de GET /api/meta ; le serveur revalide tout.</p>
+      <div className="panel" style={{ padding: 20 }}>
+        <label>Titre</label><input value={f.title} onChange={set("title")} maxLength={200} />
+        <label>Description</label><textarea rows={3} value={f.description} onChange={set("description")} />
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12 }}>
+          <div><label>Type</label><select value={f.task_type} onChange={set("task_type")}>{Object.entries(META.taskTypes).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
+          <div><label>Profondeur</label><select value={f.depth} onChange={set("depth")}>{Object.entries(META.depths).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
+          <div><label>Format</label><select value={f.output_format} onChange={set("output_format")}>{Object.entries(META.formats).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
+        </div>
+        <label>Sujet</label><input value={f.subject} onChange={set("subject")} />
+        <label>Objectif</label><input value={f.goal} onChange={set("goal")} />
+        <label>Public</label><input value={f.audience} onChange={set("audience")} />
+        <label>Budget max de la carte (facultatif, $)</label><input value={f.budget} onChange={set("budget")} placeholder="vide = limite du serveur" />
+        <div className="row" style={{ marginTop: 16, justifyContent: "flex-end" }}>
+          <a href="#/tableau"><button>Annuler</button></a>
+          <button className="primary" disabled={!ok} onClick={create}>Créer dans « À faire »</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+function Admin({ refresh }) {
+  const [email, setEmail] = useState("");
+  const [ask, setAsk] = useState(null);
+  return (
+    <div className="page" style={{ maxWidth: 900 }}>
+      <h1 style={{ fontSize: 20 }}>Administration</h1>
+      <p className="muted small">Tu gères des comptes, jamais leur contenu : les cartes de tes proches ne sont pas visibles ici.</p>
+      <div className="panel" style={{ padding: 20, marginTop: 12 }}>
+        <h2 style={{ fontSize: 15 }}>Inviter un proche</h2>
+        <div className="row" style={{ marginTop: 8 }}>
+          <input style={{ flex: 1, width: "auto" }} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="adresse@exemple.fr" />
+          <button className="primary" disabled={!email.includes("@")} onClick={() => { DB.invitations.push({ email, at: new Date().toISOString().slice(0, 10), consumed: null }); setEmail(""); refresh(); }}>Inviter</button>
+        </div>
+        <p className="small muted">L'invitation est consommée à sa première connexion avec cette adresse vérifiée.</p>
+        <table style={{ marginTop: 8 }}>
+          <thead><tr><th>Invitation</th><th>Envoyée</th><th>État</th></tr></thead>
+          <tbody>{DB.invitations.map((i, k) => <tr key={k}><td>{i.email}</td><td>{i.at}</td><td><span className="pill warn">en attente</span></td></tr>)}</tbody>
+        </table>
+      </div>
+      <div className="panel" style={{ padding: 20, marginTop: 12 }}>
+        <h2 style={{ fontSize: 15 }}>Comptes</h2>
+        <table style={{ marginTop: 8 }}>
+          <thead><tr><th>Compte</th><th>Rôle</th><th>Aujourd'hui</th><th>Plafond / jour</th><th>Source</th><th></th></tr></thead>
+          <tbody>
+            {DB.users.map((u, k) => (
+              <tr key={k}>
+                <td>{u.email}<div className="small muted">depuis le {u.since}</div></td>
+                <td>{u.role === "admin" ? "Administrateur" : "Proche"}</td>
+                <td>{money(u.spent)}</td>
+                <td><input style={{ width: 80 }} defaultValue={u.cap} disabled={u.role === "admin"} /> $</td>
+                <td><span className={"pill " + (u.role === "admin" ? "accent" : "")}>{u.role === "admin" ? "abonnement" : "clé API"}</span></td>
+                <td>{u.role !== "admin" && (u.status === "active"
+                  ? <button className="danger" onClick={() => setAsk(u)}>Désactiver</button>
+                  : <span className="pill bad">désactivé</span>)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="small muted">Clé API (proches) : 0,42 $ sur 5,00 $ aujourd'hui · limite mensuelle à régler dans la console Anthropic.</p>
+      </div>
+      {ask && <Confirm danger yes="Désactiver" text={`Désactiver ${ask.email} ? Toutes ses sessions sont coupées immédiatement ; ses cartes restent en base.`}
+        onNo={() => setAsk(null)} onYes={() => { ask.status = "disabled"; setAsk(null); refresh(); }} />}
+    </div>
+  );
+}
+
+// ---------- Coquille, routage par hash, barre de prototype ----------
+const VARIANTS = [["A", "Colonnes + tiroir"], ["B", "À traiter d'abord"], ["C", "Conversations"]];
+function ProtoBar({ variant, setVariant }) {
+  const i = VARIANTS.findIndex((v) => v[0] === variant);
+  const go = (d) => setVariant(VARIANTS[(i + d + VARIANTS.length) % VARIANTS.length][0]);
+  useEffect(() => {
+    const onKey = (e) => {
+      const t = e.target; if (t.closest && t.closest("input, textarea, select, [contenteditable]")) return;
+      if (e.key === "ArrowLeft") go(-1); if (e.key === "ArrowRight") go(1);
+    };
+    window.addEventListener("keydown", onKey); return () => window.removeEventListener("keydown", onKey);
+  });
+  return (
+    <div className="proto-bar">
+      <span className="tag">MAQUETTE</span>
+      <button onClick={() => go(-1)}>←</button>
+      <span>{variant} ({VARIANTS[i][1]})</span>
+      <button onClick={() => go(1)}>→</button>
+      <span style={{ opacity: .6 }}>|</span>
+      <a style={{ color: "#fff" }} href="#/connexion">connexion</a>
+      <a style={{ color: "#fff" }} href="#/admin">admin</a>
+    </div>
+  );
+}
+function App() {
+  const [, setTick] = useState(0);
+  const refresh = () => setTick((t) => t + 1);
+  const [route, setRoute] = useState(location.hash || "#/tableau");
+  const [variant, setV] = useState(new URLSearchParams(location.search).get("variant") || "A");
+  useEffect(() => { const f = () => setRoute(location.hash || "#/tableau"); window.addEventListener("hashchange", f); return () => window.removeEventListener("hashchange", f); }, []);
+  // Rafraîchissement périodique (Q4) : simulé, fait avancer la carte en cours.
+  useEffect(() => {
+    const t = setInterval(() => {
+      if (document.hidden) return;
+      DB.cards.forEach((c) => {
+        const r = c.runs.find((x) => x.status === "running");
+        if (r && Math.random() < 0.25) {
+          r.status = "success"; r.cost = r.kind === "triage" ? 0.01 : 0.5; r.ms = r.kind === "triage" ? 6000 : 60000;
+          if (c.stage === "triage") { c.stage = "work"; c.runs.push({ kind: "work", status: "running", cost: 0, ms: 0 }); }
+          else if (c.stage === "work") { c.stage = "review"; c.runs.push({ kind: "review", status: "running", cost: 0, ms: 0 }); }
+          else if (c.stage === "review") { r.status = "satisfied"; r.cost = 0.08; c.stage = null; c.status = "in_review"; c.deliverable = true;
+            c.comments.push({ author: "reviewer", body: "Relecture satisfaisante.", at: new Date().toISOString() }); }
+          c.updated_at = new Date().toISOString();
+        }
+      });
+      refresh();
+    }, 5000);
+    return () => clearInterval(t);
+  }, []);
+  const setVariant = (v) => { const u = new URL(location); u.searchParams.set("variant", v); history.replaceState(null, "", u); setV(v); };
+  if (route === "#/connexion") return (<><Login onIn={() => (location.hash = "#/tableau")} /><ProtoBar variant={variant} setVariant={setVariant} /></>);
+  const pct = Math.min(100, (DB.schedule.spent / DB.schedule.cap) * 100);
+  const body = route === "#/nouvelle" ? <NewCard refresh={refresh} />
+    : route === "#/admin" ? <Admin refresh={refresh} />
+    : variant === "B" ? <VariantB refresh={refresh} /> : variant === "C" ? <VariantC refresh={refresh} /> : <VariantA refresh={refresh} />;
+  return (
+    <>
+      <div className="topbar">
+        <span className="brand">Kanban agentique</span>
+        <nav>
+          <a href="#/tableau" className={route === "#/tableau" ? "on" : ""}>Tableau</a>
+          {DB.me.role === "admin" && <a href="#/admin" className={route === "#/admin" ? "on" : ""}>Administration</a>}
+        </nav>
+        <span className="spacer" />
+        <span className="budget">Aujourd'hui {money(DB.schedule.spent)} / {money(DB.schedule.cap)} <span className="meter"><i style={{ width: pct + "%" }} /></span></span>
+        <span className="small muted">{DB.me.email}</span>
+        <a href="#/connexion"><button className="ghost">Se déconnecter</button></a>
+      </div>
+      {body}
+      <ProtoBar variant={variant} setVariant={setVariant} />
+    </>
+  );
+}
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+</script>
+</body>
+</html>

@@ -59,7 +59,9 @@ def test_user_comment_is_signed_user_through_a_real_server(tmp_path: Path) -> No
     db = tmp_path / "kanban.db"
     board = open_board(db)
     card = board.create_card(
-        "user", {"role": "report", "title": "Carte", "description": "D", "params": PARAMS}
+        "user",
+        {"role": "report", "title": "Carte", "description": "D", "params": PARAMS},
+        owner=board.accounts.admin().id,
     )
     board.close()
     env = {
@@ -69,6 +71,8 @@ def test_user_comment_is_signed_user_through_a_real_server(tmp_path: Path) -> No
         "KANBAN_TOKEN_REVIEWER": "r" * 16 + "-reviewer-token-" + "4" * 16,
         "KANBAN_DB": str(db),
         "DOMAIN": PUBLIC_HOST,
+        "ADMIN_EMAIL": "admin@example.org",
+        "FIREBASE_PROJECT_ID": "kanban-test",
     }
     port = free_port()
     server = uvicorn.Server(
@@ -87,6 +91,6 @@ def test_user_comment_is_signed_user_through_a_real_server(tmp_path: Path) -> No
         thread.join(timeout=15)
     assert author == "user"
     board = open_board(db)
-    comments = board.get_card("user", card.id).comments
+    comments = board.get_card("user", card.id, owner=board.accounts.admin().id).comments
     board.close()
     assert [(c.author, c.body) for c in comments] == [("user", "Fait de bout en bout")]

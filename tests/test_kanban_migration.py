@@ -160,7 +160,7 @@ def test_a_v1_database_opens_in_v2_with_the_same_content(tmp_path: Path) -> None
 
     open_and_close(path)
 
-    assert user_version(path) == 3
+    assert user_version(path) == 4
     assert snapshot(path) == before
     connection = sqlite3.connect(path)
     assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
@@ -168,12 +168,13 @@ def test_a_v1_database_opens_in_v2_with_the_same_content(tmp_path: Path) -> None
     connection.close()
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 def test_migrated_in_progress_cards_get_the_triage_stage(tmp_path: Path) -> None:
     path = tmp_path / "kanban.db"
     make_v1_database(path)
 
     board = open_board(path)
-    cards = {card.id: card for card in board.list_cards("user")}
+    cards = {card.id: card for card in board.list_cards("user", owner=board.accounts.admin().id)}
     board.close()
 
     assert {card_id: card.stage for card_id, card in cards.items()} == EXPECTED_STAGES
@@ -201,22 +202,27 @@ def test_a_migrated_running_run_still_locks_its_card(tmp_path: Path) -> None:
         board.close()
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 def test_a_migrated_database_keeps_working(tmp_path: Path) -> None:
     path = tmp_path / "kanban.db"
     make_v1_database(path)
     open_and_close(path)
 
     board = open_board(path)
-    moved = board.move_card("user", 3, "in_progress")  # needs_info -> in_progress
+    moved = board.move_card(
+        "user", 3, "in_progress", owner=board.accounts.admin().id
+    )  # needs_info -> in_progress
     created = board.create_card(
-        "user", {"role": "report", "title": "Neuve", "description": "D", "params": _new_params()}
+        "user",
+        {"role": "report", "title": "Neuve", "description": "D", "params": _new_params()},
+        owner=board.accounts.admin().id,
     )
     board.close()
 
     assert moved.stage == "triage"
     assert created.id == 7
     assert created.stage is None
-    assert user_version(path) == 3
+    assert user_version(path) == 4
 
 
 def _new_params() -> dict[str, str]:
@@ -238,14 +244,14 @@ def test_reopening_a_v2_database_changes_nothing(tmp_path: Path) -> None:
 
     open_and_close(path)
 
-    assert user_version(path) == 3
+    assert user_version(path) == 4
     assert snapshot(path) == first
 
 
 # --- Version future ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("version", [4, 99])
+@pytest.mark.parametrize("version", [5, 99])
 def test_a_future_schema_version_is_refused_without_any_change(tmp_path: Path, version: int) -> None:
     path = tmp_path / "kanban.db"
     make_v1_database(path, version=version)
@@ -259,7 +265,7 @@ def test_a_future_schema_version_is_refused_without_any_change(tmp_path: Path, v
         raise AssertionError("une base de version future a été ouverte")
 
     assert str(version) in message
-    assert "3" in message
+    assert "4" in message
     assert user_version(path) == version
     assert snapshot(path) == before
 
@@ -272,17 +278,26 @@ def test_a_new_database_is_created_in_v2(tmp_path: Path) -> None:
 
     open_and_close(path)
 
-    assert user_version(path) == 3
+    assert user_version(path) == 4
+
+
+def owner_sql(connection: sqlite3.Connection) -> tuple[str, str]:
+    """Colonne et valeur du propriétaire, si le schéma en a une (v4 : `owner_id` obligatoire)."""
+    columns = [row[1] for row in connection.execute("PRAGMA table_info(cards)")]
+    if "owner_id" in columns:
+        return ", owner_id", ", (SELECT id FROM users WHERE role = 'admin')"
+    return "", ""
 
 
 def insert_card_sql(path: Path, status: str, stage: str | None) -> None:
     connection = sqlite3.connect(path)
     try:
+        owner_column, owner_value = owner_sql(connection)
         connection.execute(
             "INSERT INTO cards (role, title, description, status, failed, failure_reason, "
-            "revision_count, params, created_at, updated_at, stage) "
+            f"revision_count, params, created_at, updated_at, stage{owner_column}) "
             "VALUES ('report', 't', 'd', ?, 0, NULL, 0, ?, "
-            "'2026-11-10T08:00:00+00:00', '2026-11-10T08:00:00+00:00', ?)",
+            f"'2026-11-10T08:00:00+00:00', '2026-11-10T08:00:00+00:00', ?{owner_value})",
             (status, PARAMS_JSON, stage),
         )
         connection.commit()
@@ -558,21 +573,22 @@ def test_a_v2_database_opens_in_v3_with_the_same_content(tmp_path: Path) -> None
 
     open_and_close(path)
 
-    assert user_version(path) == 3
+    assert user_version(path) == 4
     assert snapshot_v2(path) == before
     assert retouch_counts(path) == [0] * len(V2_CARDS)
     assert_database_is_sound(path)
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 def test_a_v2_database_read_through_the_board_has_retouch_count_zero(tmp_path: Path) -> None:
     path = tmp_path / "kanban.db"
     make_v2_database(path)
 
     board = open_board(path)
-    cards = {card.id: card for card in board.list_cards("user")}
+    cards = {card.id: card for card in board.list_cards("user", owner=board.accounts.admin().id)}
     board.close()
 
-    assert user_version(path) == 3
+    assert user_version(path) == 4
     assert {card_id: card.stage for card_id, card in cards.items()} == {
         card_id: stage for card_id, _status, stage, *_rest in V2_CARDS
     }
@@ -590,21 +606,26 @@ def test_a_v1_database_gets_retouch_count_zero_on_every_card(tmp_path: Path) -> 
 
     open_and_close(path)
 
-    assert user_version(path) == 3
+    assert user_version(path) == 4
     assert snapshot(path) == before
     assert retouch_counts(path) == [0] * len(V1_CARDS)
     assert_database_is_sound(path)
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 def test_a_migrated_v2_database_keeps_working(tmp_path: Path) -> None:
     path = tmp_path / "kanban.db"
     make_v2_database(path)
     open_and_close(path)
 
     board = open_board(path)
-    moved = board.move_card("user", 4, "in_progress")  # needs_info -> in_progress
+    moved = board.move_card(
+        "user", 4, "in_progress", owner=board.accounts.admin().id
+    )  # needs_info -> in_progress
     created = board.create_card(
-        "user", {"role": "report", "title": "Neuve", "description": "D", "params": _new_params()}
+        "user",
+        {"role": "report", "title": "Neuve", "description": "D", "params": _new_params()},
+        owner=board.accounts.admin().id,
     )
     try:
         board.start_run("worker", 3, "work")
@@ -618,7 +639,7 @@ def test_a_migrated_v2_database_keeps_working(tmp_path: Path) -> None:
     assert moved.status == "in_progress"
     assert created.id == len(V2_CARDS) + 1
     assert locked, "la carte 3 porte une exécution running : elle doit rester verrouillée"
-    assert user_version(path) == 3
+    assert user_version(path) == 4
 
 
 def test_a_migration_keeps_foreign_keys_pointing_at_cards(tmp_path: Path) -> None:
@@ -626,7 +647,7 @@ def test_a_migration_keeps_foreign_keys_pointing_at_cards(tmp_path: Path) -> Non
     make_v2_database(path)
     open_and_close(path)
 
-    assert user_version(path) == 3
+    assert user_version(path) == 4
     connection = sqlite3.connect(path)
     connection.execute("PRAGMA foreign_keys = ON")
     try:
@@ -669,7 +690,7 @@ def test_reopening_a_migrated_database_changes_nothing(tmp_path: Path, make: Any
 
     open_and_close(path)
 
-    assert user_version(path) == 3
+    assert user_version(path) == 4
     assert snapshot_v2(path) == first
     assert retouch_counts(path) == [0] * len(retouch_counts(path))
 
@@ -741,7 +762,7 @@ def test_a_v1_migration_that_fails_at_the_end_leaves_the_v1_database_intact(tmp_
 @pytest.mark.factory_green_ok(
     reason="caractérisation : une version future est déjà refusée sans écriture"
 )
-@pytest.mark.parametrize("version", [4, 99])
+@pytest.mark.parametrize("version", [5, 99])
 def test_a_future_version_over_a_v2_layout_is_refused_without_any_change(
     tmp_path: Path, version: int
 ) -> None:
@@ -763,11 +784,12 @@ def test_a_future_version_over_a_v2_layout_is_refused_without_any_change(
 def insert_card_with_retouches(path: Path, status: str, stage: str | None, retouches: int) -> None:
     connection = sqlite3.connect(path)
     try:
+        owner_column, owner_value = owner_sql(connection)
         connection.execute(
             "INSERT INTO cards (role, title, description, status, failed, failure_reason, "
-            "revision_count, params, created_at, updated_at, stage, retouch_count) "
+            f"revision_count, params, created_at, updated_at, stage, retouch_count{owner_column}) "
             "VALUES ('report', 't', 'd', ?, 0, NULL, 0, ?, "
-            "'2026-11-10T08:00:00+00:00', '2026-11-10T08:00:00+00:00', ?, ?)",
+            f"'2026-11-10T08:00:00+00:00', '2026-11-10T08:00:00+00:00', ?, ?{owner_value})",
             (status, PARAMS_JSON, stage, retouches),
         )
         connection.commit()
@@ -829,6 +851,7 @@ def test_a_new_card_row_defaults_to_zero_retouches(tmp_path: Path, kind: str) ->
     assert counts and set(counts) == {0}
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 def test_a_card_in_review_stage_is_read_back_through_the_board(tmp_path: Path) -> None:
     path = tmp_path / "kanban.db"
     make_v2_database(path)
@@ -839,7 +862,7 @@ def test_a_card_in_review_stage_is_read_back_through_the_board(tmp_path: Path) -
         raise AssertionError(f"schéma v3 incomplet : {error!r}") from error
 
     board = open_board(path)
-    cards = {card.id: card for card in board.list_cards("user")}
+    cards = {card.id: card for card in board.list_cards("user", owner=board.accounts.admin().id)}
     board.close()
 
     inserted = cards[len(V2_CARDS) + 1]

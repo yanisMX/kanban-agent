@@ -153,12 +153,12 @@ La réponse d'un agent dans une forme fixée à l'avance (verdict et questions p
 _Avoid_ : réponse libre, sortie
 
 **Plafond quotidien** :
-La dépense maximale de toutes les exécutions d'un même jour UTC ; une exécution qui le dépasserait ne démarre pas, et la carte attend le lendemain sans Échec.
-_Avoid_ : budget global, quota (réservé à la limite d'usage)
+La dépense maximale de toutes les exécutions d'un même jour UTC, toutes sources de facturation et tous comptes confondus ; c'est le filet absolu, au-dessus des plafonds personnels et du plafond de la clé API. Une exécution qui le dépasserait ne démarre pas, et la carte attend le lendemain sans Échec.
+_Avoid_ : budget global, plafond personnel (réservé à un compte), quota (réservé à la limite d'usage)
 
 **Limite d'usage** :
-La limite de consommation de l'abonnement Claude ; atteinte, elle suspend toute exécution jusqu'à l'heure de remise à zéro, sans Échec.
-_Avoid_ : quota du jour, plafond (réservé au plafond quotidien), rate limit (en français)
+La limite de consommation d'une source de facturation, fixée par Anthropic ; atteinte, elle suspend jusqu'à l'heure de remise à zéro les exécutions de cette source seulement, sans Échec. L'autre source continue.
+_Avoid_ : quota du jour, plafond (réservé aux plafonds fixés par l'administrateur), rate limit (en français)
 
 **Réconciliation** :
 Le passage répété de l'orchestrateur qui compare le tableau à ce qui devrait tourner et lance, annule ou clôture les exécutions en conséquence.
@@ -173,8 +173,8 @@ Le passage, au démarrage du serveur, de toute exécution restée en cours en é
 _Avoid_ : purge, reprise
 
 **Acteur** :
-L'identité au nom de laquelle une action est faite sur le tableau : `user`, `triage`, `worker` ou `reviewer` (le juge) ; elle vient de la connexion, jamais d'un argument. Seul `user` fait la validation.
-_Avoid_ : auteur (réservé au commentaire), utilisateur (réservé à l'acteur `user`)
+L'identité au nom de laquelle une action est faite sur le tableau : `user`, `triage`, `worker` ou `reviewer` (le juge) ; elle vient de la connexion, jamais d'un argument. `user` désigne toute connexion humaine, et le compte de la connexion dit de quelle personne il s'agit. Seul `user` fait la validation, et seulement sur les cartes de son compte.
+_Avoid_ : auteur (réservé au commentaire), utilisateur (réservé à l'acteur `user`), compte (la personne, pas l'identité de l'action)
 
 **Jeton d'acteur** :
 Le secret qu'un client présente pour être reconnu comme un acteur ; le jeton ne dit rien d'autre que l'identité. Seul l'utilisateur en a un : les autres acteurs sont ceux de l'orchestrateur, qui n'en ont pas besoin.
@@ -183,3 +183,45 @@ _Avoid_ : mot de passe, clé, jeton de l'API (le secret distinct qui protège l'
 **Orchestrateur** :
 Le code côté serveur, déterministe, qui ouvre et clôture les exécutions et applique les déplacements consécutifs au travail d'un agent ; il agit sous l'identité de l'acteur concerné (`triage` pour le tri, `worker` pour la réalisation, `reviewer` pour la relecture). Ce n'est pas un agent : il appelle le juge comme une fonction, et les règles du tableau décident de la suite.
 _Avoid_ : agent, worker
+
+## Comptes et facturation
+
+**Compte** :
+Une personne admise sur le service, avec une adresse e-mail, un rôle (administrateur ou proche) et un statut (actif ou désactivé). Un compte désactivé ne se connecte plus et ses cartes ne partent plus.
+_Avoid_ : utilisateur (réservé à l'acteur `user`), profil, membre (en français courant)
+
+**Administrateur** :
+Le compte unique qui gère les comptes, les invitations et les plafonds ; ses cartes partent avec l'abonnement. Il ne voit pas les cartes des proches.
+_Avoid_ : admin (en français courant), propriétaire (réservé à la carte), superutilisateur
+
+**Proche** :
+Un compte invité par l'administrateur ; ses cartes partent avec la clé API, jamais avec l'abonnement.
+_Avoid_ : invité (réservé à l'adresse d'une invitation pas encore consommée), membre, client
+
+**Propriétaire** :
+Le compte qui a créé une carte ; il est seul à la voir et à la toucher. Pour tout autre compte, la carte n'existe pas.
+_Avoid_ : auteur (réservé au commentaire), créateur, utilisateur
+
+**Invitation** :
+Une adresse e-mail admise par l'administrateur ; la première connexion avec cette adresse, vérifiée, la consomme et crée le compte. Sans invitation, personne n'entre.
+_Avoid_ : inscription, demande d'accès
+
+**Session** :
+La preuve qu'un navigateur est connecté à un compte, ouverte par le serveur après la vérification de l'identité ; elle expire après 7 jours sans usage, et 30 jours après la connexion dans tous les cas. Désactiver un compte ferme toutes ses sessions.
+_Avoid_ : connexion (le geste qui ouvre la session), jeton (réservé au jeton d'acteur et au jeton d'identité), cookie (le support, pas la notion)
+
+**Source de facturation** :
+Ce qui paie une exécution : l'abonnement, pour les cartes de l'administrateur, ou la clé API, pour les cartes des proches. Il n'y a jamais de repli de l'une sur l'autre.
+_Avoid_ : compte Anthropic, mode de paiement, identifiants
+
+**Plafond personnel** :
+La dépense maximale des exécutions des cartes d'un compte sur un jour UTC, réglée par l'administrateur ; une carte qui le dépasserait attend le lendemain sans Échec, sans bloquer les cartes des autres.
+_Avoid_ : plafond quotidien (réservé au filet absolu), budget (réservé au budget d'une exécution), quota
+
+**Plafond de la clé API** :
+La dépense maximale de toutes les cartes des proches sur un jour UTC, réglée par l'administrateur.
+_Avoid_ : plafond quotidien, limite d'usage (fixée par Anthropic, pas par l'administrateur)
+
+**Suppression** :
+Le retrait définitif d'une carte par son propriétaire : elle disparaît du tableau et son dossier est effacé, mais ses exécutions restent et comptent toujours dans les dépenses. Refusée pendant une exécution.
+_Avoid_ : annulation (réservé à l'arrêt d'une exécution), archivage, corbeille

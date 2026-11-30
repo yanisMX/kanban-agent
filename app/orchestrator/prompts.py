@@ -53,7 +53,9 @@ class Prompts:
     def user_message(self, card: CardDetail) -> str:
         """Carte, paramètres, surcharge et fil, dans une enveloppe `<carte>`, textes échappés."""
         params = "\n".join(
-            f"{name}: {_escape(str(value))}" for name, value in card.params.model_dump().items()
+            f"{name}: {_escape(str(value))}"
+            for name, value in card.params.model_dump().items()
+            if value is not None
         )
         parts = [
             f'<carte id="{card.id}">',

@@ -38,15 +38,15 @@ MAX_RETOUCHES: Final = 2  # retouches demandées par le juge dans un cycle « En
 
 
 class ReportParams(BaseModel):
-    """Paramètres du rôle Rapport ; chaque texte fait 1 à 1 000 caractères après retrait des espaces."""
+    """Paramètres du rôle Rapport ; `subject`, `goal`, `audience` facultatifs (1 à 1 000 car.)."""
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     task_type: TaskType
-    subject: str = Field(min_length=1, max_length=1_000)
-    goal: str = Field(min_length=1, max_length=1_000)
-    audience: str = Field(min_length=1, max_length=1_000)
-    depth: Depth
+    subject: str | None = Field(default=None, min_length=1, max_length=1_000)
+    goal: str | None = Field(default=None, min_length=1, max_length=1_000)
+    audience: str | None = Field(default=None, min_length=1, max_length=1_000)
+    depth: Depth = "summary"
     output_format: OutputFormat
 
 
@@ -86,6 +86,57 @@ class CardDraft(BaseModel):
     updated_at: datetime
     stage: Stage | None = None
     retouch_count: int = 0
+    owner_id: int = 0  # compte propriétaire ; posé par le tableau (ticket 00 : l'administrateur)
+    deleted_at: datetime | None = None  # suppression logique (ticket 07)
+
+
+AccountRole = Literal["admin", "member"]
+AccountStatus = Literal["active", "disabled"]
+BillingSource = Literal["subscription", "api_key"]
+
+
+class Account(BaseModel):
+    """Compte : une personne admise sur le service. `uid` reste `None` jusqu'à la première
+    connexion de l'administrateur ; `email` est normalisée."""
+
+    id: int
+    uid: str | None
+    email: str
+    role: AccountRole
+    status: AccountStatus
+    daily_budget_usd: float
+    created_at: datetime
+    last_login_at: datetime | None
+
+
+class AccountView(Account):
+    """Compte avec sa dépense du jour UTC (vue de l'administration)."""
+
+    spent_today_usd: float
+
+
+class Invitation(BaseModel):
+    """Adresse admise par l'administrateur ; `consumed_at` vide tant qu'elle n'est pas utilisée."""
+
+    id: int
+    email: str
+    invited_by: int
+    created_at: datetime
+    consumed_at: datetime | None
+
+
+class Spending(BaseModel):
+    """Dépense du jour d'un compte, son plafond et sa source de facturation."""
+
+    spent_usd: float
+    daily_budget_usd: float
+    source: BillingSource
+
+
+class BudgetSettings(BaseModel):
+    """Réglages d'administration : plafond quotidien de la clé API."""
+
+    api_key_daily_budget_usd: float
 
 
 class Card(CardDraft):
@@ -136,16 +187,51 @@ class Run(BaseModel):
     cancel_requested: bool = False
 
 
+class CardRuns(BaseModel):
+    """Exécutions d'une carte par `id` croissant et somme des coûts des exécutions closes."""
+
+    runs: list[Run]
+    total_cost_usd: float
+
+
+class Candidate(BaseModel):
+    """Carte que l'orchestrateur peut lancer, avec les données de son propriétaire."""
+
+    card: Card
+    owner_role: AccountRole
+    owner_status: AccountStatus
+    owner_spent_usd: float  # dépense du jour du propriétaire, cartes supprimées comprises
+    owner_daily_budget_usd: float
+
+
 class Schedule(BaseModel):
     """Vue de la file, lue en une transaction par l'orchestrateur.
 
-    `next_card` : carte `in_progress` de plus petit `id`, hors Échec, sans exécution `running`.
-    `cancelling` : exécutions `running` dont l'annulation est demandée. `running` : toutes les
+    `candidates` : cartes `in_progress`, hors Échec, non supprimées, sans exécution `running`, par
+    `id`. `cancelling` : exécutions `running` dont l'annulation est demandée. `running` : toutes les
     exécutions `running`. `spent_usd` : coûts des exécutions closes commencées depuis `since`, plus le
-    budget des exécutions `running` commencées depuis `since`.
+    budget des exécutions `running` commencées depuis `since` (toutes sources). `api_key_spent_usd` :
+    la même dépense pour les cartes des comptes `member`.
     """
 
-    next_card: Card | None
+    candidates: list[Candidate]
     cancelling: list[Run]
     running: list[Run]
     spent_usd: float
+    api_key_spent_usd: float
+    api_key_daily_budget_usd: float
+
+    @property
+    def next_card(self) -> Card | None:
+        """Première candidate ; sans règle de comptes."""
+        return self.candidates[0].card if self.candidates else None
+
+
+class VerifiedIdentity(BaseModel):
+    """Identité rendue par un `IdentityVerifier` ; l'adresse n'est pas encore normalisée."""
+
+    model_config = ConfigDict(frozen=True)
+
+    uid: str = Field(min_length=1, max_length=128)
+    email: str = Field(min_length=1, max_length=320)
+    email_verified: bool

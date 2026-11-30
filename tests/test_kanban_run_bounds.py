@@ -33,7 +33,9 @@ def refusal_message(call: Any) -> str:
 
 def running_run(board: Board) -> tuple[int, int]:
     card_id = board.create_card(
-        "user", {"role": "report", "title": "Carte", "description": "D", "params": dict(PARAMS)}
+        "user",
+        {"role": "report", "title": "Carte", "description": "D", "params": dict(PARAMS)},
+        owner=board.accounts.admin().id,
     ).id
     return card_id, board.start_run("worker", card_id, "work").id
 
@@ -42,7 +44,7 @@ def assert_run_still_open(board: Board, card_id: int, run_id: int) -> None:
     """Un refus n'écrit rien : la clôture valide passe ensuite, la carte n'a pas le badge Échec."""
     run = board.finish_run("worker", run_id, status="success", cost_usd=0.1, duration_ms=10)
     assert run.status == "success"
-    assert board.get_card("user", card_id).failed is False
+    assert board.get_card("user", card_id, owner=board.accounts.admin().id).failed is False
 
 
 def finish(board: Board, run_id: int, **kwargs: Any) -> Any:
@@ -125,10 +127,13 @@ def test_finish_run_refuses_a_huge_integer_cost_with_a_short_message() -> None:
     assert_run_still_open(board, card_id, run_id)
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 def test_start_run_clips_a_long_kind_in_its_message() -> None:
     board = open_board(":memory:")
     card_id = board.create_card(
-        "user", {"role": "report", "title": "C", "description": "D", "params": dict(PARAMS)}
+        "user",
+        {"role": "report", "title": "C", "description": "D", "params": dict(PARAMS)},
+        owner=board.accounts.admin().id,
     ).id
 
     message = refusal_message(lambda: board.start_run("worker", card_id, "k" * 60))
@@ -143,7 +148,9 @@ def test_start_run_clips_a_long_kind_in_its_message() -> None:
 def test_start_run_keeps_a_short_kind_intact() -> None:
     board = open_board(":memory:")
     card_id = board.create_card(
-        "user", {"role": "report", "title": "C", "description": "D", "params": dict(PARAMS)}
+        "user",
+        {"role": "report", "title": "C", "description": "D", "params": dict(PARAMS)},
+        owner=board.accounts.admin().id,
     ).id
 
     message = refusal_message(lambda: board.start_run("worker", card_id, "nope"))

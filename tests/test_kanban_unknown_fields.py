@@ -33,7 +33,7 @@ def unknown(count: int) -> dict[str, Any]:
 
 def refusal_message(board: Board, card_id: int, changes: dict[str, Any]) -> str:
     try:
-        board.update_card("user", card_id, changes)
+        board.update_card("user", card_id, changes, owner=board.accounts.admin().id)
     except InvalidInput as exc:
         return str(exc)
     raise AssertionError("InvalidInput attendu : la modification a été acceptée")
@@ -41,7 +41,7 @@ def refusal_message(board: Board, card_id: int, changes: dict[str, Any]) -> str:
 
 def board_with_card() -> tuple[Board, int]:
     board = open_board(":memory:")
-    return board, board.create_card("user", card_data()).id
+    return board, board.create_card("user", card_data(), owner=board.accounts.admin().id).id
 
 
 def test_eleven_unknown_fields_cite_ten_then_one_omitted() -> None:
@@ -73,12 +73,13 @@ def test_one_thousand_unknown_fields_give_a_short_message() -> None:
     assert len(message) < 1000
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 def test_mcp_update_card_with_one_thousand_unknown_fields_gives_a_short_message(
     tmp_path: Path,
 ) -> None:
     db = tmp_path / "kanban.db"
     board = open_board(db)
-    card_id = board.create_card("user", card_data()).id
+    card_id = board.create_card("user", card_data(), owner=board.accounts.admin().id).id
     board.close()
     server = create_server({"KANBAN_ACTOR": "user", "KANBAN_DB": str(db)})
     try:
@@ -101,7 +102,7 @@ def test_mcp_create_card_accepts_an_int_or_float_budget(tmp_path: Path, budget: 
     server = create_server({"KANBAN_ACTOR": "user", "KANBAN_DB": str(db)})
     asyncio.run(server.call_tool("create_card", {**card_data(), "max_budget_usd": budget}))
     board = open_board(db)
-    cards = board.list_cards("user")
+    cards = board.list_cards("user", owner=board.accounts.admin().id)
     board.close()
     assert len(cards) == 1
     assert cards[0].max_budget_usd == budget

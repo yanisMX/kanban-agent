@@ -14,7 +14,7 @@ secrets:
 	gitleaks dir . --no-banner --redact --config .gitleaks.toml
 
 test:
-	uv run pytest
+	uv run pytest -n auto
 
 format:
 	uv run ruff format .

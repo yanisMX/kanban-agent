@@ -70,8 +70,8 @@ def refused(expected: type[KanbanError], action: Callable[[], object]) -> None:
 
 
 def in_progress_card(board: Board) -> int:
-    card_id = board.create_card("user", CARD).id
-    board.move_card("user", card_id, "in_progress")
+    card_id = board.create_card("user", CARD, owner=board.accounts.admin().id).id
+    board.move_card("user", card_id, "in_progress", owner=board.accounts.admin().id)
     return card_id
 
 
@@ -83,21 +83,22 @@ def running(board: Board, kind: str = "triage", **options: Any) -> tuple[int, Ru
 
 
 def ask_cancel(board: Board, card_id: int) -> object:
-    return ok(lambda: board.move_card("user", card_id, "todo"))
+    return ok(lambda: board.move_card("user", card_id, "todo", owner=board.accounts.admin().id))
 
 
 # --- Annulation par user --------------------------------------------------------------------
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 @pytest.mark.parametrize("kind", ["triage", "work"])
 def test_user_cancels_a_running_card_and_keeps_its_thread(kind: str) -> None:
     board = open_board(":memory:")
     card_id, _run = running(board, kind)
-    board.add_comment("user", card_id, "Ma précision")
+    board.add_comment("user", card_id, "Ma précision", owner=board.accounts.admin().id)
 
     ok(lambda: ask_cancel(board, card_id))
 
-    card = board.get_card("user", card_id)
+    card = board.get_card("user", card_id, owner=board.accounts.admin().id)
     assert card.status == "todo"
     assert card.stage is None
     assert card.failed is False
@@ -123,9 +124,9 @@ def test_other_actors_cannot_cancel_a_running_card(actor: str) -> None:
     board = open_board(":memory:")
     card_id, _run = running(board)
 
-    refused(CardLocked, lambda: board.move_card(actor, card_id, "todo"))
+    refused(CardLocked, lambda: board.move_card(actor, card_id, "todo", owner=board.accounts.admin().id))
 
-    card = board.get_card("user", card_id)
+    card = board.get_card("user", card_id, owner=board.accounts.admin().id)
     assert (card.status, card.stage) == ("in_progress", "triage")
 
 
@@ -134,11 +135,13 @@ def test_other_actors_cannot_cancel_a_running_card(actor: str) -> None:
 def test_user_cannot_make_any_other_move_while_running(target: str) -> None:
     board = open_board(":memory:")
     card_id, _run = running(board)
-    before = board.get_card("user", card_id)
+    before = board.get_card("user", card_id, owner=board.accounts.admin().id)
 
-    refused(CardLocked, lambda: board.move_card("user", card_id, target))
+    refused(
+        CardLocked, lambda: board.move_card("user", card_id, target, owner=board.accounts.admin().id)
+    )
 
-    assert board.get_card("user", card_id) == before
+    assert board.get_card("user", card_id, owner=board.accounts.admin().id) == before
 
 
 @pytest.mark.factory_green_ok(reason="le verrou refuse déjà toute modification pendant l'exécution")
@@ -146,9 +149,12 @@ def test_updates_stay_refused_while_running() -> None:
     board = open_board(":memory:")
     card_id, _run = running(board)
 
-    refused(CardLocked, lambda: board.update_card("user", card_id, {"title": "Autre"}))
+    refused(
+        CardLocked,
+        lambda: board.update_card("user", card_id, {"title": "Autre"}, owner=board.accounts.admin().id),
+    )
 
-    assert board.get_card("user", card_id).title == "Carte"
+    assert board.get_card("user", card_id, owner=board.accounts.admin().id).title == "Carte"
 
 
 @pytest.mark.factory_green_ok(reason="la table de transitions refuse déjà ce retour sans exécution")
@@ -156,9 +162,12 @@ def test_in_progress_to_todo_is_refused_without_a_running_run() -> None:
     board = open_board(":memory:")
     card_id = in_progress_card(board)
 
-    refused(TransitionRefused, lambda: board.move_card("user", card_id, "todo"))
+    refused(
+        TransitionRefused,
+        lambda: board.move_card("user", card_id, "todo", owner=board.accounts.admin().id),
+    )
 
-    assert board.get_card("user", card_id).status == "in_progress"
+    assert board.get_card("user", card_id, owner=board.accounts.admin().id).status == "in_progress"
 
 
 @pytest.mark.factory_green_ok(
@@ -169,12 +178,16 @@ def test_reentering_in_progress_is_refused_while_the_cancelled_run_is_open() -> 
     card_id, run = running(board)
     ask_cancel(board, card_id)
 
-    refused(CardLocked, lambda: board.move_card("user", card_id, "in_progress"))
+    refused(
+        CardLocked,
+        lambda: board.move_card("user", card_id, "in_progress", owner=board.accounts.admin().id),
+    )
 
-    assert board.get_card("user", card_id).status == "todo"
+    assert board.get_card("user", card_id, owner=board.accounts.admin().id).status == "todo"
     assert run.status == "running"
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 def test_reentering_in_progress_works_once_the_cancelled_run_is_closed() -> None:
     board = open_board(":memory:")
     card_id, run = running(board)
@@ -185,7 +198,7 @@ def test_reentering_in_progress_works_once_the_cancelled_run_is_closed() -> None
         )
     )
 
-    moved = board.move_card("user", card_id, "in_progress")
+    moved = board.move_card("user", card_id, "in_progress", owner=board.accounts.admin().id)
 
     assert (moved.status, moved.stage) == ("in_progress", "triage")
 
@@ -193,6 +206,7 @@ def test_reentering_in_progress_works_once_the_cancelled_run_is_closed() -> None
 # --- Course entre l'annulation et la clôture -------------------------------------------------
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 def test_a_delivery_after_a_cancellation_is_recorded_as_cancelled() -> None:
     board = open_board(":memory:")
     card_id, run = running(board, "work")
@@ -213,11 +227,12 @@ def test_a_delivery_after_a_cancellation_is_recorded_as_cancelled() -> None:
     assert done.status == "cancelled"
     assert done.cost_usd == 0.4
     assert done.duration_ms == 900
-    card = board.get_card("user", card_id)
+    card = board.get_card("user", card_id, owner=board.accounts.admin().id)
     assert (card.status, card.stage, card.failed) == ("todo", None, False)
     assert card.comments == []
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 def test_a_triage_verdict_after_a_cancellation_is_recorded_as_cancelled() -> None:
     board = open_board(":memory:")
     card_id, run = running(board, "triage")
@@ -236,11 +251,12 @@ def test_a_triage_verdict_after_a_cancellation_is_recorded_as_cancelled() -> Non
     )
 
     assert done.status == "cancelled"
-    card = board.get_card("user", card_id)
+    card = board.get_card("user", card_id, owner=board.accounts.admin().id)
     assert (card.status, card.stage) == ("todo", None)
     assert card.comments == []
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 @pytest.mark.parametrize("status", ["failed", "timeout", "budget_exceeded", "max_turns"])
 def test_a_failure_after_a_cancellation_sets_no_badge(status: str) -> None:
     board = open_board(":memory:")
@@ -252,10 +268,11 @@ def test_a_failure_after_a_cancellation_sets_no_badge(status: str) -> None:
     )
 
     assert done.status == "cancelled"
-    card = board.get_card("user", card_id)
+    card = board.get_card("user", card_id, owner=board.accounts.admin().id)
     assert (card.status, card.failed, card.failure_reason) == ("todo", False, None)
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 def test_an_explicit_cancelled_closure_sets_no_badge_and_unlocks_the_card() -> None:
     board = open_board(":memory:")
     card_id, run = running(board, "work")
@@ -268,13 +285,14 @@ def test_an_explicit_cancelled_closure_sets_no_badge_and_unlocks_the_card() -> N
     )
 
     assert done.status == "cancelled"
-    assert board.get_card("user", card_id).failed is False
+    assert board.get_card("user", card_id, owner=board.accounts.admin().id).failed is False
     assert ok(lambda: loose(board).schedule("worker", since=T0)).running == []
 
 
 # --- Nettoyage au démarrage -----------------------------------------------------------------
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 def test_recovery_closes_a_cancelled_run_without_a_badge_and_counts_its_budget() -> None:
     board = open_board(":memory:")
     card_id, run = running(board, "work", budget_usd=0.5)
@@ -285,10 +303,11 @@ def test_recovery_closes_a_cancelled_run_without_a_badge_and_counts_its_budget()
     assert [(r.id, r.status) for r in recovered] == [(run.id, "cancelled")]
     assert recovered[0].cost_usd == 0.5
     assert recovered[0].cost_estimated is True
-    card = board.get_card("user", card_id)
+    card = board.get_card("user", card_id, owner=board.accounts.admin().id)
     assert (card.status, card.failed, card.failure_reason) == ("todo", False, None)
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 def test_recovery_of_an_interrupted_run_counts_the_budget_as_an_estimate() -> None:
     clock = FakeClock(T0)
     board = open_board(":memory:", clock=clock)
@@ -301,7 +320,7 @@ def test_recovery_of_an_interrupted_run_counts_the_budget_as_an_estimate() -> No
     assert recovered[0].cost_usd == 0.5
     assert recovered[0].cost_estimated is True
     assert recovered[0].duration_ms == 3_000
-    card = board.get_card("user", card_id)
+    card = board.get_card("user", card_id, owner=board.accounts.admin().id)
     assert (card.failed, card.failure_reason) == (True, "interrupted")
 
 
@@ -365,5 +384,5 @@ def test_mcp_triage_cannot_cancel_a_running_card(tmp_path: Path) -> None:
         raise AssertionError("triage a pu annuler l'exécution")
 
     board = open_board(database)
-    assert board.get_card("user", card_id).status == "in_progress"
+    assert board.get_card("user", card_id, owner=board.accounts.admin().id).status == "in_progress"
     board.close()

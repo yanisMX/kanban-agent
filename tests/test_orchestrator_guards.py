@@ -51,7 +51,7 @@ KINDS = ["triage", "work"]
 
 
 def card_of(env: Env, card_id: int) -> Any:
-    return env.board.get_card("user", card_id)
+    return env.board.get_card("user", card_id, owner=env.board.accounts.admin().id)
 
 
 def run_rows(tmp_path: Path) -> list[tuple[int, str, str, float, int]]:
@@ -144,7 +144,7 @@ def work_requests(env: Env) -> int:
 
 def test_load_limits_defaults_when_absent_or_empty() -> None:
     expected = ServerLimits(
-        max_turns=20, max_budget_usd=0.5, daily_budget_usd=3.0, max_concurrent_runs=1
+        max_turns=20, max_budget_usd=0.5, daily_budget_usd=8.0, max_concurrent_runs=1
     )
     assert load_limits({}) == expected
     empty = {
@@ -372,6 +372,7 @@ def test_the_recorded_cost_is_the_real_one_when_the_agent_gives_it(tmp_path: Pat
 # --- annulation ----------------------------------------------------------------------------------
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 @pytest.mark.parametrize("kind", KINDS)
 def test_a_cancellation_stops_the_agent_and_closes_the_run_cancelled(tmp_path: Path, kind: str) -> None:
     blocker = Blocker()
@@ -383,7 +384,7 @@ def test_a_cancellation_stops_the_agent_and_closes_the_run_cancelled(tmp_path: P
             await step(env)
         await env.orch.reconcile_once()
         await until(lambda: blocker.started)
-        env.board.move_card("user", card_id, "todo")
+        env.board.move_card("user", card_id, "todo", owner=env.board.accounts.admin().id)
         await env.orch.reconcile_once()
         await env.orch.wait_idle()
 
@@ -401,17 +402,20 @@ def test_a_cancellation_stops_the_agent_and_closes_the_run_cancelled(tmp_path: P
 
     # La carte garde son fil et ses fichiers : elle repart du tri une fois remise « En cours ».
     set_behaviour(env.runner, kind, ready_outcome() if kind == "triage" else report_writer())
-    env.board.move_card("user", card_id, "in_progress")
+    env.board.move_card("user", card_id, "in_progress", owner=env.board.accounts.admin().id)
     play(env, lambda: settle(env, 3))
     assert card_of(env, card_id).status == "in_review"
     assert (env.files.workdir(card_id) / "notes.md").is_file()
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 def test_an_orphan_cancelled_run_is_closed_without_a_task(tmp_path: Path) -> None:
     env = make_env(tmp_path)
     card_id = env.submit()
     env.board.start_run("triage", card_id, "triage", budget_usd=0.05)  # exécution sans tâche
-    env.board.move_card("user", card_id, "todo")  # annulation demandée
+    env.board.move_card(
+        "user", card_id, "todo", owner=env.board.accounts.admin().id
+    )  # annulation demandée
     assert env.running_card_ids() == [card_id]
 
     play(env, env.orch.reconcile_once)
@@ -421,6 +425,7 @@ def test_an_orphan_cancelled_run_is_closed_without_a_task(tmp_path: Path) -> Non
     assert (card.status, card.failed) == ("todo", False)
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 @pytest.mark.parametrize("kind", KINDS)
 def test_an_agent_finishing_during_the_cancellation_does_not_move_the_card(
     tmp_path: Path, kind: str
@@ -430,7 +435,9 @@ def test_an_agent_finishing_during_the_cancellation_does_not_move_the_card(
     def finishing(request: AgentRequest) -> AgentOutcome:
         if kind == "work":
             write_report(request)
-        holder["env"].board.move_card("user", int(request.workdir.name), "todo")
+        holder["env"].board.move_card(
+            "user", int(request.workdir.name), "todo", owner=holder["env"].board.accounts.admin().id
+        )
         return ready_outcome() if kind == "triage" else report_outcome()
 
     env = make_env(tmp_path, runner_for(kind, finishing))
@@ -512,6 +519,7 @@ def _unreadable(error: Exception) -> Callable[..., Any]:
     return failing
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 @pytest.mark.parametrize(
     "error", [sqlite3.OperationalError("base verrouillée"), KanbanError("carte illisible")]
 )
@@ -521,7 +529,9 @@ def test_an_orphan_is_cancelled_even_when_its_card_cannot_be_read(
     env = make_env(tmp_path)
     card_id = env.submit()
     env.board.start_run("triage", card_id, "triage", budget_usd=0.05)  # exécution sans tâche
-    env.board.move_card("user", card_id, "todo")  # annulation demandée
+    env.board.move_card(
+        "user", card_id, "todo", owner=env.board.accounts.admin().id
+    )  # annulation demandée
     assert env.running_card_ids() == [card_id]
 
     with monkeypatch.context() as patch:

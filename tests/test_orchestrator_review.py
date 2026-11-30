@@ -34,7 +34,7 @@ SATISFIED_NOTE = "Relecture satisfaisante : aucune retouche demandée."
 
 
 def card_of(env: Env, card_id: int) -> Any:
-    return env.board.get_card("user", card_id)
+    return env.board.get_card("user", card_id, owner=env.board.accounts.admin().id)
 
 
 def play(env: Env, passes: int) -> None:
@@ -366,6 +366,7 @@ def test_a_retouch_that_crashes_sets_the_error_failure(tmp_path: Path) -> None:
 # --- Rejet de l'utilisateur ------------------------------------------------------------------------
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 def test_a_rejection_after_the_cap_restarts_a_full_cycle_of_work_and_review(tmp_path: Path) -> None:
     runner = FakeRunner(review=needs_fixes_outcome(), work=versioned_work())
     env = make_env(tmp_path, runner)
@@ -375,8 +376,8 @@ def test_a_rejection_after_the_cap_restarts_a_full_cycle_of_work_and_review(tmp_
     assert (capped.status, capped.retouch_count, capped.revision_count) == ("in_review", 2, 0)
     assert len(kinds(env)) == 7
 
-    env.board.add_comment("user", card_id, "Trop long, resserrez.")
-    env.board.move_card("user", card_id, "in_progress")
+    env.board.add_comment("user", card_id, "Trop long, resserrez.", owner=env.board.accounts.admin().id)
+    env.board.move_card("user", card_id, "in_progress", owner=env.board.accounts.admin().id)
     rejected = card_of(env, card_id)
     assert (rejected.status, rejected.stage, rejected.retouch_count, rejected.revision_count) == (
         "in_progress",
@@ -399,13 +400,14 @@ def test_a_rejection_after_the_cap_restarts_a_full_cycle_of_work_and_review(tmp_
     )
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 def test_the_third_rejection_of_the_user_fails_the_card_with_too_many_rejections(tmp_path: Path) -> None:
     env = make_env(tmp_path, FakeRunner(work=versioned_work()))
     card_id = env.submit()
     for _ in range(3):
         play(env, 4)
         assert card_of(env, card_id).status == "in_review"
-        env.board.move_card("user", card_id, "in_progress")
+        env.board.move_card("user", card_id, "in_progress", owner=env.board.accounts.admin().id)
     card = card_of(env, card_id)
     assert (card.failed, card.failure_reason, card.revision_count) == (True, "too_many_rejections", 3)
     assert kinds(env) == ["triage", "work", "review", "work", "review", "work", "review"]

@@ -289,7 +289,7 @@ RETIRED_NAMES = [
 
 
 def test_env_example_has_the_daily_budget_with_its_default() -> None:
-    assert "DAILY_BUDGET_USD=3" in [line.strip() for line in _read(".env.example").splitlines()]
+    assert "DAILY_BUDGET_USD=8" in [line.strip() for line in _read(".env.example").splitlines()]
 
 
 @pytest.mark.parametrize("name", RETIRED_NAMES)
@@ -398,3 +398,80 @@ def test_requirements_repeat_every_uv_constraint_of_pyproject() -> None:
     lines = {_normalize(line) for line in _code_lines(_read("requirements.txt"))}
     missing = [c for c in constraints if _normalize(c) not in lines]
     assert not missing, f"requirements.txt n'a pas ces contraintes de pyproject.toml : {missing}"
+
+
+# --- Comptes, ticket 01 : variables des comptes et des deux sources de facturation ---
+
+
+@pytest.mark.parametrize("name", ["ADMIN_EMAIL", "FIREBASE_PROJECT_ID"])
+def test_env_example_lists_the_account_variable_empty(name: str) -> None:
+    lines = [line.strip() for line in _read(".env.example").splitlines()]
+    assert f"{name}=" in lines
+
+
+def test_env_example_comments_describe_both_billing_sources() -> None:
+    comments = [line for line in _read(".env.example").splitlines() if line.lstrip().startswith("#")]
+    assert not any("n'en remplis qu'un des deux" in line for line in comments)
+    assert any("abonnement" in line.lower() and "clé api" in line.lower() for line in comments)
+
+
+def _sent_names() -> list[str]:
+    names_line = next(line for line in _workflow() if "ENV_NAMES=" in line)
+    return names_line.split("ENV_NAMES=", 1)[1].strip().strip('"').split()
+
+
+@pytest.mark.parametrize("name", ["ADMIN_EMAIL", "FIREBASE_PROJECT_ID"])
+def test_deploy_workflow_sends_the_account_variable(name: str) -> None:
+    assert name in _sent_names()
+
+
+@pytest.mark.parametrize("name", ["ADMIN_EMAIL", "FIREBASE_PROJECT_ID"])
+def test_deploy_workflow_reads_the_account_variable_from_a_github_variable(name: str) -> None:
+    assert f"          {name}: ${{{{ vars.{name} }}}}" in _workflow()
+
+
+def _dependency(requirements: list[str], name: str) -> str | None:
+    for line in requirements:
+        compact = re.sub(r"\s+", "", line)
+        if re.match(rf"{re.escape(name)}([<>=!~\[]|$)", compact, flags=re.IGNORECASE):
+            return compact
+    return None
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [("pyjwt", "pyjwt[crypto]>=2.10.1,<3"), ("httpx", "httpx>=0.28,<1")],
+)
+def test_pyproject_declares_the_identity_dependencies(name: str, expected: str) -> None:
+    declared = [str(d) for d in _pyproject()["project"]["dependencies"]]
+    assert _dependency(declared, name) == expected
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [("pyjwt", "pyjwt[crypto]>=2.10.1,<3"), ("httpx", "httpx>=0.28,<1")],
+)
+def test_requirements_declare_the_identity_dependencies(name: str, expected: str) -> None:
+    assert _requirement(name) == expected
+
+
+def _version_tuple(version: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in version.split(".")[:3])
+
+
+@pytest.mark.parametrize(
+    ("name", "low", "high"),
+    [("pyjwt", (2, 10), (3,)), ("httpx", (0, 28), (1,))],
+)
+def test_the_lock_keeps_the_identity_dependencies_inside_their_bounds(
+    name: str, low: tuple[int, ...], high: tuple[int, ...]
+) -> None:
+    import tomllib
+
+    lock = tomllib.loads(_read("uv.lock"))
+    packages = {p["name"]: p for p in lock["package"]}
+    project = packages["kanban-agent"]
+    direct = [d["name"] for d in project["metadata"]["requires-dist"]]
+    assert name in direct, f"{name} n'est pas une dépendance directe dans uv.lock"
+    version = _version_tuple(packages[name]["version"])
+    assert low <= version < high

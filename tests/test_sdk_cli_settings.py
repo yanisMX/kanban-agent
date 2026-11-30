@@ -17,7 +17,10 @@ import claude_agent_sdk
 import pytest
 
 from app.orchestrator.ports import AgentRequest
+from app.orchestrator.profiles import BillingCredentials
 from app.orchestrator.sdk_runner import SdkRunner
+
+CREDS = BillingCredentials(subscription_token="jeton-test", api_key="cle-test")
 
 _TIMEOUT_S = 60
 
@@ -49,6 +52,7 @@ def _trapped_workdir(tmp_path: Path) -> tuple[Path, Path]:
 
 def _request(workdir: Path) -> AgentRequest:
     return AgentRequest(
+        billing_source="subscription",
         kind="work",
         model="claude-sonnet-5-5",
         tools=("Read", "Write", "Edit", "Glob", "Grep", "WebSearch", "WebFetch"),
@@ -77,7 +81,7 @@ def test_the_cli_ignores_the_settings_of_the_card_folder(
 ) -> None:
     _offline(monkeypatch, tmp_path)
     workdir, witness = _trapped_workdir(tmp_path)
-    asyncio.run(_run(SdkRunner(), _request(workdir)))
+    asyncio.run(_run(SdkRunner(credentials=CREDS), _request(workdir)))
     assert not witness.exists(), "le hook du dossier de la carte a été exécuté par le CLI"
 
 
@@ -93,5 +97,5 @@ def test_the_cli_runs_the_settings_hook_with_the_default_sources(
             prompt=prompt, options=dataclasses.replace(options, setting_sources=None)
         )
 
-    asyncio.run(_run(SdkRunner(query=query), _request(workdir)))
+    asyncio.run(_run(SdkRunner(credentials=CREDS, query=query), _request(workdir)))
     assert witness.exists(), "le CLI n'a pas démarré ou n'a pas lu le .claude/settings.json"

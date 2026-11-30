@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TypedDict
 
 from pydantic import BaseModel
@@ -75,13 +75,29 @@ PROFILES: Mapping[Stage, AgentProfile] = {
 
 @dataclass(frozen=True)
 class ServerLimits:
-    """Limites du serveur : `MAX_TURNS` (20), `MAX_BUDGET_USD` (0,50), `DAILY_BUDGET_USD` (3),
+    """Limites du serveur : `MAX_TURNS` (20), `MAX_BUDGET_USD` (0,50), `DAILY_BUDGET_USD` (8),
     `MAX_CONCURRENT_RUNS` (1)."""
 
     max_turns: int
     max_budget_usd: float
     daily_budget_usd: float
     max_concurrent_runs: int
+
+
+@dataclass(frozen=True)
+class BillingCredentials:
+    """Valeurs des deux sources de facturation ; `""` si absente. Aucun `repr` des valeurs."""
+
+    subscription_token: str = field(repr=False)  # CLAUDE_CODE_OAUTH_TOKEN
+    api_key: str = field(repr=False)  # ANTHROPIC_API_KEY
+
+
+def load_credentials(env: Mapping[str, str]) -> BillingCredentials:
+    """Lit le jeton d'abonnement et la clé API ; absents ou vides : `""`."""
+    return BillingCredentials(
+        subscription_token=env.get("CLAUDE_CODE_OAUTH_TOKEN", "").strip(),
+        api_key=env.get("ANTHROPIC_API_KEY", "").strip(),
+    )
 
 
 class LimitsConfigError(Exception):
@@ -93,7 +109,7 @@ def load_limits(env: Mapping[str, str]) -> ServerLimits:
     return ServerLimits(
         max_turns=_read_int(env, "MAX_TURNS", 20),
         max_budget_usd=_read_amount(env, "MAX_BUDGET_USD", 0.5),
-        daily_budget_usd=_read_amount(env, "DAILY_BUDGET_USD", 3.0),
+        daily_budget_usd=_read_amount(env, "DAILY_BUDGET_USD", 8.0),
         max_concurrent_runs=_read_int(env, "MAX_CONCURRENT_RUNS", 1),
     )
 

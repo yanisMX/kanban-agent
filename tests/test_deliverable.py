@@ -44,6 +44,8 @@ def server_env(tmp_path: Path) -> dict[str, str]:
         "KANBAN_DB": str(tmp_path / "kanban.db"),
         "DOMAIN": PUBLIC_HOST,
         "WORK_ROOT": str(tmp_path / "work"),
+        "ADMIN_EMAIL": "admin@example.org",
+        "FIREBASE_PROJECT_ID": "kanban-test",
     }
 
 
@@ -66,6 +68,7 @@ def seed_card(tmp_path: Path, output_format: str = "pdf") -> int:
             "description": "D",
             "params": {**PARAMS, "output_format": output_format},
         },
+        owner=board.accounts.admin().id,
     )
     board.close()
     return card.id

@@ -30,14 +30,15 @@ def valid_data(**extra: Any) -> dict[str, Any]:
 
 def board_with_card() -> tuple[Any, int]:
     board = open_board(":memory:")
-    return board, board.create_card("user", valid_data()).id
+    return board, board.create_card("user", valid_data(), owner=board.accounts.admin().id).id
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 def test_update_card_truncates_a_long_unknown_field_name() -> None:
     board, card_id = board_with_card()
 
     with pytest.raises(InvalidInput) as raised:
-        board.update_card("user", card_id, {"n" * 300: 1})
+        board.update_card("user", card_id, {"n" * 300: 1}, owner=board.accounts.admin().id)
 
     message = str(raised.value)
     assert "n" * 50 + "…" in message
@@ -52,7 +53,7 @@ def test_update_card_keeps_a_short_unknown_field_name_intact() -> None:
     name = "n" * 50
 
     with pytest.raises(InvalidInput) as raised:
-        board.update_card("user", card_id, {name: 1})
+        board.update_card("user", card_id, {name: 1}, owner=board.accounts.admin().id)
 
     message = str(raised.value)
     assert name in message
@@ -66,19 +67,20 @@ def test_update_card_message_still_names_the_editable_fields() -> None:
     board, card_id = board_with_card()
 
     with pytest.raises(InvalidInput) as raised:
-        board.update_card("user", card_id, {"n" * 300: 1})
+        board.update_card("user", card_id, {"n" * 300: 1}, owner=board.accounts.admin().id)
 
     message = str(raised.value)
     for field in ("title", "description", "params", "workflow_override", "max_budget_usd"):
         assert field in message
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 @pytest.mark.parametrize("name", ["status", "role"])
 def test_list_cards_truncates_a_long_filter_value(name: str) -> None:
     board = open_board(":memory:")
 
     with pytest.raises(InvalidInput) as raised:
-        board.list_cards("user", **{name: "v" * 300})
+        board.list_cards("user", **{name: "v" * 300}, owner=board.accounts.admin().id)
 
     message = str(raised.value)
     assert "v" * 50 + "…" in message
@@ -92,7 +94,7 @@ def test_list_cards_filter_message_still_names_the_filter_and_allowed_values() -
     board = open_board(":memory:")
 
     with pytest.raises(InvalidInput) as raised:
-        board.list_cards("user", status="v" * 300)
+        board.list_cards("user", status="v" * 300, owner=board.accounts.admin().id)
 
     message = str(raised.value)
     assert "status" in message
@@ -108,18 +110,19 @@ def test_list_cards_keeps_a_short_filter_value_intact() -> None:
     value = "v" * 50
 
     with pytest.raises(InvalidInput) as raised:
-        board.list_cards("user", status=value)
+        board.list_cards("user", status=value, owner=board.accounts.admin().id)
 
     message = str(raised.value)
     assert value in message
     assert "…" not in message
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 def test_move_card_truncates_a_long_requested_status() -> None:
     board, card_id = board_with_card()
 
     with pytest.raises(InvalidInput) as raised:
-        board.move_card("user", card_id, "s" * 300)
+        board.move_card("user", card_id, "s" * 300, owner=board.accounts.admin().id)
 
     message = str(raised.value)
     assert "s" * 50 + "…" in message
@@ -133,35 +136,37 @@ def test_move_card_keeps_a_short_requested_status_intact() -> None:
     board, card_id = board_with_card()
 
     with pytest.raises(InvalidInput) as raised:
-        board.move_card("user", card_id, "archived")
+        board.move_card("user", card_id, "archived", owner=board.accounts.admin().id)
 
     message = str(raised.value)
     assert "archived" in message
     assert "…" not in message
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 def test_create_card_truncates_a_long_unknown_field_path() -> None:
     board = open_board(":memory:")
 
     with pytest.raises(InvalidInput) as raised:
-        board.create_card("user", valid_data(**{"f" * 300: 1}))
+        board.create_card("user", valid_data(**{"f" * 300: 1}), owner=board.accounts.admin().id)
 
     message = str(raised.value)
     assert "f" * 50 + "…" in message
     assert "f" * 51 not in message
 
 
+@pytest.mark.factory_green_ok(reason="ajout mécanique de owner=, attente inchangée")
 def test_create_card_lists_at_most_ten_errors_then_counts_the_omitted() -> None:
     board = open_board(":memory:")
     extras = {f"extra_{i:02d}": 1 for i in range(15)}
 
     with pytest.raises(InvalidInput) as raised:
-        board.create_card("user", valid_data(**extras))
+        board.create_card("user", valid_data(**extras), owner=board.accounts.admin().id)
 
     message = str(raised.value)
     assert len(re.findall(r"extra_\d\d", message)) == 10
     assert re.search(r"\b5\b", message)
-    assert board.list_cards("user") == []
+    assert board.list_cards("user", owner=board.accounts.admin().id) == []
 
 
 @pytest.mark.factory_green_ok(
@@ -172,6 +177,6 @@ def test_create_card_with_ten_errors_omits_nothing() -> None:
     extras = {f"extra_{i:02d}": 1 for i in range(10)}
 
     with pytest.raises(InvalidInput) as raised:
-        board.create_card("user", valid_data(**extras))
+        board.create_card("user", valid_data(**extras), owner=board.accounts.admin().id)
 
     assert len(re.findall(r"extra_\d\d", str(raised.value))) == 10
