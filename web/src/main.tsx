@@ -2,14 +2,19 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
 import { App } from "./App";
-import { IdentityFailure } from "./identity/types";
 import type { Identity } from "./identity/types";
 
-// Adaptateur Firebase : ticket 03. En attendant, l'identité est indisponible.
-const unavailable = async (): Promise<never> => {
-  throw new IdentityFailure("unavailable");
+// Firebase se charge à la première connexion seulement (budget du paquet principal).
+let firebase: Promise<Identity> | undefined;
+function loaded(): Promise<Identity> {
+  firebase ??= import("./identity/firebase").then((m) => m.createFirebaseIdentity(window.fetch.bind(window)));
+  return firebase;
+}
+const identity: Identity = {
+  sendEmailLink: async (email, url) => (await loaded()).sendEmailLink(email, url),
+  completeEmailLink: async (email, link) => (await loaded()).completeEmailLink(email, link),
+  signInWithGoogle: async () => (await loaded()).signInWithGoogle(),
 };
-const identity: Identity = { sendEmailLink: unavailable, completeEmailLink: unavailable, signInWithGoogle: unavailable };
 
 function saveFile(file: Blob, name: string): void {
   const url = URL.createObjectURL(file);

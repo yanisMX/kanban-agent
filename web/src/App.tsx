@@ -58,7 +58,12 @@ export function App(props: AppProps): JSX.Element {
   }
 
   if (session.state === "loading") return <div role="status">Chargement…</div>;
-  if (session.state === "out") return <SignInPage message={session.message} />;
+  if (session.state === "out") return <SignInPage
+        message={session.message}
+        api={api}
+        identity={props.identity}
+        onSignedIn={(me) => setSession({ state: "in", me })}
+      />;
   return (
     <>
       <TopBar me={session.me} onSignOut={() => void signOut()} />
