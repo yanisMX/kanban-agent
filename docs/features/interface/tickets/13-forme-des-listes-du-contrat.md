@@ -12,10 +12,15 @@ Le serveur enveloppe ses listes dans un objet : `GET /api/cards` renvoie `{"card
 - Les faux serveurs de `web/tests/` répondent avec la forme du serveur pour chaque liste.
 - Une fixture de forme par réponse de liste (`web/tests/fakes/contract/`), comparée par `tests/test_web_contract.py` à la vraie réponse de `create_app` (seam 7, F-018), comme `meta.json`.
 
+Repris des reviews 09-1 et 09-2 (mineurs) :
+- `Invitation` porte `consumed_at` (fixture de forme comprise) ; une invitation utilisée s'affiche avec son état « utilisée », sans bouton « Retirer » (story 48).
+- `architecture.md`, « Changements d'architecture » : section « Ticket 09 » (déballage des listes d'administration, relecture de `AdminPage` toutes les 30 s par `usePolling`, rendu conditionné au rôle dans `App`, lien `TopBar`) et section « Ticket 13 ».
+
 ## Acceptance criteria
 - [ ] Le tableau s'affiche quand `GET /api/cards` répond `{"cards": [...]}` (seam 2, faux serveur à la forme réelle).
 - [ ] Chaque fixture de liste a la même forme (clés de l'enveloppe et clés d'un élément) que la réponse de `create_app` ; une fixture qui renvoie un tableau nu fait échouer le test (seam 7).
 - [ ] Mutation : `listCards` qui rend le JSON brut met au moins un test au rouge.
+- [ ] Une invitation dont `consumed_at` est rempli s'affiche « utilisée », sans bouton « Retirer » (seam 2).
 - [ ] Tous les tests existants passent
 
 ## Seams under test
