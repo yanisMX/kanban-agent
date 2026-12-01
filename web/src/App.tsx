@@ -1,3 +1,4 @@
+import { LazyMotion, MotionConfig, domMax } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 import type { JSX } from "react";
 import { createApiClient } from "./api/client";
@@ -66,9 +67,11 @@ export function App(props: AppProps): JSX.Element {
         onSignedIn={(me) => setSession({ state: "in", me })}
       />;
   return (
-    <>
+    <LazyMotion features={domMax}>
+    <MotionConfig reducedMotion="user">
       <TopBar me={session.me} schedule={schedule} onSignOut={() => void signOut()} />
       {route.name === "board" || route.name === "card" || route.name === "signin" ? <BoardPage api={api} onSchedule={setSchedule} /> : <NotFoundPage />}
-    </>
+    </MotionConfig>
+    </LazyMotion>
   );
 }

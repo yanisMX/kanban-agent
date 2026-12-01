@@ -33,3 +33,20 @@ export function badgeOf(card: Card): Badge | null {
   if (card.status === "in_review") return { kind: "in_review", label: "Prêt à valider" };
   return null;
 }
+
+export interface StatusChange {
+  card: Card;
+  from: Status;
+  to: Status;
+}
+
+/** Cartes présentes aux deux lectures dont le statut a changé (une carte nouvelle n'en fait pas partie). */
+export function statusChanges(before: Card[], after: Card[]): StatusChange[] {
+  const previous = new Map(before.map((c) => [c.id, c.status]));
+  const changes: StatusChange[] = [];
+  for (const card of after) {
+    const from = previous.get(card.id);
+    if (from !== undefined && from !== card.status) changes.push({ card, from, to: card.status });
+  }
+  return changes;
+}

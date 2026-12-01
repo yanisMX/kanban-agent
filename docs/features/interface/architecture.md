@@ -412,3 +412,10 @@ Chemin critique : 00 → 02 → 04 → 06 → 07 → 08 → 10 → 11 → 12. Le
 - `BoardPage` reçoit `api` et `onSchedule` ; `App` garde le dernier `Schedule` et le passe à `TopBar` (le budget vit dans la barre du haut, le tick unique dans `BoardPage`).
 - `domain/labels.ts` ajoute `money` et `localTime` (montant français, heure locale) ; `domain/board.ts` ne contient pas encore `statusChanges` (ticket 05).
 - Balisage fixé par les tests : colonne = `region` nommée par son `h2` (qui contient le compteur), carte = `article`, sous-section = `h3`.
+
+### Ticket 05 (mouvement, agent au travail, annonces)
+
+- `domain/board.ts` ajoute `statusChanges(before, after)` (une carte nouvelle n'est pas un changement). `BoardPage` garde la lecture précédente dans une `ref`, et passe le message d'annonce à `LiveRegion` (`role="status"` et `aria-live="polite"`) ; le message est vidé à la lecture suivante sans changement.
+- `App` enveloppe l'interface dans `LazyMotion features={domMax}` et `MotionConfig reducedMotion="user"`. `CardTile` est un `m.article` avec `layout`.
+- `AgentWorking` lit `prefers-reduced-motion` par `hooks/useMediaQuery.ts` (`useSyncExternalStore`, faux sans `matchMedia`) et non par `useReducedMotion` de Motion, qui garde la valeur en cache au niveau du module. Barre `role="progressbar"` sans `aria-valuenow`, absente sous `reduce`.
+- Paquet principal : 118 249 octets gzip (limite 200 000).
