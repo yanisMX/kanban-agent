@@ -95,9 +95,11 @@ async function pageReady() {
 
 /** Ligne (élément de liste) qui contient le texte donné. */
 async function rowOf(text: string): Promise<HTMLElement> {
-  const row = (await screen.findByText(text)).closest("li");
+  // L'adresse de l'administrateur connecté figure aussi dans la barre du haut :
+  // on garde le seul élément qui appartient à une ligne de liste.
+  const row = (await screen.findAllByText(text)).map((el) => el.closest("li")).find((li) => li !== null);
   if (!row) throw new AssertionError(`aucune ligne ne contient « ${text} »`);
-  return row as HTMLElement;
+  return row;
 }
 
 class AssertionError extends Error {}
@@ -159,7 +161,7 @@ describe("comptes et invitations affichés (critère 29)", () => {
     await pageReady();
 
     const proche = within(await rowOf("proche@example.com"));
-    expect(proche.getByText(/proche/i, { selector: ":not(a)" })).toBeInTheDocument();
+    expect(proche.getByText("Membre")).toBeInTheDocument();
     expect(proche.getByText(/actif/i)).toBeInTheDocument();
     expect(proche.getByText(/0,25\s\$/)).toBeInTheDocument();
     expect(proche.getByLabelText(/plafond/i)).toHaveDisplayValue(/^1([.,]0+)?$/);
