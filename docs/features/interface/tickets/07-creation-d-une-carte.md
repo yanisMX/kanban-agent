@@ -1,6 +1,6 @@
 # 07: Création d'une carte
 
-Status: ready
+Status: in-progress
 Blocked by: 06
 Spec stories: 39, 40, 41, 42, 43, 44, 45
 Security boundary: no
