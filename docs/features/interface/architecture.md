@@ -432,3 +432,9 @@ Chemin critique : 00 → 02 → 04 → 06 → 07 → 08 → 10 → 11 → 12. Le
 - `CardForm` reçoit `api`, `onClose` et `onCreated` ; il est monté par `BoardPage` (état `creating`), pas par `CardDrawer`. Il lit `GET /api/meta` à son ouverture. `BoardPage` garde un bouton « Nouvelle carte » quand le tableau a des cartes (en plus de celui de l'état vide).
 - `domain/cardForm.ts` : `toCreatePayload(values, meta)` prend `meta` (le `role` vient de `meta.roles[0]`) ; `fieldErrorsFrom422(detail)` rend `{ fields, other }` ; `validateCardForm` et `EMPTY_VALUES` s'ajoutent. `toPatchPayload` reste pour le ticket 08.
 - Après création, `BoardPage` ajoute la carte rendue par le serveur à la liste et l'annonce (« … a été créée dans « À faire » »). La mise en évidence dure 4 s : `BoardPage` garde `highlightedId` (minuterie `HIGHLIGHT_MS`) et le passe à `Board`, `Column`, `CardTile`. La tuile porte `data-highlighted`, le texte « Nouvelle » et, hors `prefers-reduced-motion`, `data-highlight-animated` (classe `animate-pulse`).
+
+### Ticket 08 (actions sur une carte)
+
+- `CardActions` (avec le formulaire de modification `EditForm`, dans le même fichier) reçoit `api`, `card`, `meta`, `saveFile`, `onChanged`, `onDeleted`. `CardDrawer` lit `GET /api/meta` et lui passe `meta` ; `saveFile` descend de `App` par `BoardPage` et `CardDrawer`, et `onChanged` relance le tick du tableau et celui du détail.
+- `domain/actions.ts` : `actionsFor` rend `{label, to, comment}` ; une carte en Échec prend `meta.acknowledge`. « Annuler » vient d'une exécution `running` dans le détail. `domain/cardForm.ts` ajoute `valuesFromCard` et `toPatchPayload` (un champ de `params` vidé part à `null`). Le formulaire de modification ne valide ni type ni format (le serveur tranche).
+- `components/ui/alert-dialog.tsx` enveloppe Radix (`@radix-ui/react-alert-dialog`, déjà épinglé). Paquet principal : 135 933 octets gzip.

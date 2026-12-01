@@ -76,7 +76,7 @@ export function App(props: AppProps): JSX.Element {
     <LazyMotion features={domMax}>
     <MotionConfig reducedMotion="user" nonce={nonce}>
       <TopBar me={session.me} schedule={schedule} onSignOut={() => void signOut()} />
-      {route.name === "board" || route.name === "card" || route.name === "signin" ? <BoardPage api={api} onSchedule={setSchedule} /> : <NotFoundPage />}
+      {route.name === "board" || route.name === "card" || route.name === "signin" ? <BoardPage api={api} onSchedule={setSchedule} saveFile={props.saveFile} /> : <NotFoundPage />}
     </MotionConfig>
     </LazyMotion>
   );

@@ -1,11 +1,12 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { JSX } from "react";
 import { ApiError } from "../api/client";
 import type { ApiClient } from "../api/client";
-import type { CardDetail } from "../api/types";
+import type { CardDetail, Meta } from "../api/types";
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetTitle } from "../components/ui/sheet";
 import { depthLabel, formatLabel, money, taskTypeLabel } from "../domain/labels";
 import { usePolling } from "../hooks/usePolling";
+import { CardActions } from "./CardActions";
 import { RunsPanel } from "./RunsPanel";
 import { Thread } from "./Thread";
 
@@ -18,10 +19,24 @@ export function CardDrawer(props: {
   api: ApiClient;
   id: number;
   fallbackTitle?: string;
+  saveFile: (file: Blob, name: string) => void;
+  onChanged: () => Promise<void>;
   onClose: () => void;
 }): JSX.Element {
   const { api, id, onClose } = props;
   const [detail, setDetail] = useState<Detail>({ state: "loading" });
+  const [meta, setMeta] = useState<Meta | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    api.meta().then(
+      (found) => active && setMeta(found),
+      () => undefined,
+    );
+    return () => {
+      active = false;
+    };
+  }, [api]);
 
   async function tick(): Promise<void> {
     try {
@@ -73,6 +88,19 @@ export function CardDrawer(props: {
             </dl>
             <Thread comments={card.comments} />
             <RunsPanel runs={card.runs} total={card.total_cost_usd} />
+            <CardActions
+              api={api}
+              card={card}
+              meta={meta}
+              saveFile={props.saveFile}
+              onChanged={async () => {
+                await Promise.all([tick(), props.onChanged()]);
+              }}
+              onDeleted={() => {
+                onClose();
+                void props.onChanged();
+              }}
+            />
           </>
         )}
       </SheetContent>

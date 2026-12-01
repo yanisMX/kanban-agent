@@ -1,4 +1,4 @@
-import type { Meta, NewCardPayload } from "../api/types";
+import type { Card, CardPatch, Meta, NewCardPayload } from "../api/types";
 
 export interface CardFormValues {
   title: string;
@@ -96,4 +96,44 @@ export function fieldErrorsFrom422(detail: string): { fields: FieldErrors; other
     else fields[field] ??= part.slice(cut + 3);
   }
   return { fields, other };
+}
+
+/** Valeurs du formulaire pour une carte existante. */
+export function valuesFromCard(card: Card): CardFormValues {
+  return {
+    title: card.title,
+    description: card.description,
+    taskType: card.params.task_type ?? "",
+    outputFormat: card.params.output_format ?? "",
+    subject: card.params.subject ?? "",
+    goal: card.params.goal ?? "",
+    audience: card.params.audience ?? "",
+    depth: card.params.depth ?? "",
+    budget: card.max_budget_usd === null ? "" : String(card.max_budget_usd),
+  };
+}
+
+/** Corps de `PATCH /api/cards/{id}` : seuls les champs changés ; un champ vidé part à `null`. */
+export function toPatchPayload(card: Card, values: CardFormValues): CardPatch {
+  const before = valuesFromCard(card);
+  const patch: Record<string, unknown> = {};
+  if (values.title.trim() !== before.title) patch["title"] = values.title.trim();
+  if (values.description.trim() !== before.description) patch["description"] = values.description.trim();
+  const params: Record<string, unknown> = {};
+  const keys: [string, "taskType" | "outputFormat" | "subject" | "goal" | "audience" | "depth"][] = [
+    ["task_type", "taskType"],
+    ["output_format", "outputFormat"],
+    ["subject", "subject"],
+    ["goal", "goal"],
+    ["audience", "audience"],
+    ["depth", "depth"],
+  ];
+  for (const [key, field] of keys) {
+    if (values[field].trim() !== before[field]) params[key] = values[field].trim() === "" ? null : values[field].trim();
+  }
+  if (Object.keys(params).length > 0) patch["params"] = params;
+  if (values.budget.trim() !== before.budget) {
+    patch["max_budget_usd"] = values.budget.trim() === "" ? null : parseBudget(values.budget);
+  }
+  return patch;
 }

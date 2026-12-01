@@ -14,7 +14,11 @@ import { usePolling } from "../hooks/usePolling";
 const REFRESH_MS = 5_000;
 const HIGHLIGHT_MS = 4_000;
 
-export function BoardPage(props: { api: ApiClient; onSchedule: (schedule: Schedule) => void }): JSX.Element {
+export function BoardPage(props: {
+  api: ApiClient;
+  onSchedule: (schedule: Schedule) => void;
+  saveFile: (file: Blob, name: string) => void;
+}): JSX.Element {
   const { api, onSchedule } = props;
   const [cards, setCards] = useState<Card[] | null>(null);
   const [announcement, setAnnouncement] = useState("");
@@ -78,6 +82,8 @@ export function BoardPage(props: { api: ApiClient; onSchedule: (schedule: Schedu
           api={api}
           id={route.id}
           fallbackTitle={cards?.find((c) => c.id === route.id)?.title}
+          saveFile={props.saveFile}
+          onChanged={tick}
           onClose={() => navigate("/")}
         />
       )}
