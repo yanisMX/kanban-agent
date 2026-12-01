@@ -3,14 +3,25 @@ import type { JSX } from "react";
 import type { Card } from "../api/types";
 import { badgeOf } from "../domain/board";
 import { navigate } from "../routing";
+import { useMediaQuery } from "../hooks/useMediaQuery";
 import { AgentWorking } from "./AgentWorking";
 import { formatLabel, taskTypeLabel } from "../domain/labels";
 
-export function CardTile(props: { card: Card }): JSX.Element {
+export function CardTile(props: { card: Card; highlighted?: boolean }): JSX.Element {
   const { card } = props;
   const badge = badgeOf(card);
+  const reduce = useMediaQuery("(prefers-reduced-motion: reduce)");
+  const highlighted = props.highlighted === true;
   return (
-    <m.article layout layoutId={`card-${card.id}`} aria-labelledby={`card-title-${card.id}`} className="rounded-lg border p-3">
+    <m.article
+      layout
+      layoutId={`card-${card.id}`}
+      aria-labelledby={`card-title-${card.id}`}
+      className={`rounded-lg border p-3${highlighted ? " ring-2 ring-primary" : ""}${highlighted && !reduce ? " animate-pulse" : ""}`}
+      data-highlighted={highlighted ? "true" : undefined}
+      data-highlight-animated={highlighted && !reduce ? "true" : undefined}
+    >
+      {highlighted && <span>Nouvelle</span>}
       <button
         type="button"
         id={`card-open-${card.id}`}

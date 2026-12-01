@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { JSX } from "react";
 import type { ApiClient } from "../api/client";
 import type { Card, Schedule } from "../api/types";
@@ -12,12 +12,14 @@ import { LiveRegion } from "../layout/LiveRegion";
 import { usePolling } from "../hooks/usePolling";
 
 const REFRESH_MS = 5_000;
+const HIGHLIGHT_MS = 4_000;
 
 export function BoardPage(props: { api: ApiClient; onSchedule: (schedule: Schedule) => void }): JSX.Element {
   const { api, onSchedule } = props;
   const [cards, setCards] = useState<Card[] | null>(null);
   const [announcement, setAnnouncement] = useState("");
   const [creating, setCreating] = useState(false);
+  const [highlightedId, setHighlightedId] = useState<number | null>(null);
   const route = useRoute();
   const previous = useRef<Card[] | null>(null);
 
@@ -31,6 +33,12 @@ export function BoardPage(props: { api: ApiClient; onSchedule: (schedule: Schedu
     }
     if (schedule.status === "fulfilled") onSchedule(schedule.value);
   }
+
+  useEffect(() => {
+    if (highlightedId === null) return undefined;
+    const timer = setTimeout(() => setHighlightedId(null), HIGHLIGHT_MS);
+    return () => clearTimeout(timer);
+  }, [highlightedId]);
 
   usePolling(tick, REFRESH_MS, true);
 
@@ -50,7 +58,7 @@ export function BoardPage(props: { api: ApiClient; onSchedule: (schedule: Schedu
           Nouvelle carte
         </button>
       )}
-      {cards !== null && <Board cards={cards} />}
+      {cards !== null && <Board cards={cards} highlightedId={highlightedId} />}
       {creating && (
         <CardForm
           api={api}
@@ -59,6 +67,7 @@ export function BoardPage(props: { api: ApiClient; onSchedule: (schedule: Schedu
             previous.current = [...(previous.current ?? []), created];
             setCards((current) => [...(current ?? []), created]);
             setAnnouncement(`« ${created.title} » a été créée dans « ${statusLabel(created.status)} ».`);
+            setHighlightedId(created.id);
             setCreating(false);
           }}
         />
