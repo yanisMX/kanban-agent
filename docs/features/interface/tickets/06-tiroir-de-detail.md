@@ -1,6 +1,6 @@
 # 06: Tiroir de détail
 
-Status: in-progress
+Status: done
 Blocked by: 04
 Spec stories: 21, 22, 23, 24, 25, 26, 27, 58
 Security boundary: yes
