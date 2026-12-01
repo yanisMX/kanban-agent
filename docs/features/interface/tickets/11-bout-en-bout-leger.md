@@ -1,7 +1,7 @@
 # 11: Bout en bout léger
 
 Status: ready
-Blocked by: 01, 10
+Blocked by: 01, 10, 13
 Spec stories: 17, 52, 53, 57
 Security boundary: yes
 Kind: tooling
