@@ -182,6 +182,14 @@ describe("agent au travail", () => {
     expect(within(tile).queryByRole("progressbar")).toBeNull();
   });
 
+  it.each(["work", "triage"])("n'affiche ni indicateur ni barre pour une carte en échec au stage %s", async (stage) => {
+    mount(liveBoard({ cards: [card(1, "Carte échouée", { status: "in_progress", failed: true, stage })] }));
+
+    const tile = cardIn(await screen.findByRole("region", { name: /^En cours/ }), "Carte échouée");
+    expect(tile.textContent).not.toMatch(/Agent au travail/);
+    expect(within(tile).queryByRole("progressbar")).toBeNull();
+  });
+
   it("affiche l'indicateur apparu à la lecture suivante, quand le stage arrive", async () => {
     const state = { cards: [card(1, "Carte lancée", { status: "in_progress", stage: null })] };
     mount(liveBoard(state));
@@ -258,6 +266,20 @@ describe("annonce des changements de statut", () => {
 
     await advance(10_000);
 
+    expect(liveRegion().textContent?.trim()).toBe("");
+  });
+
+  it("vide l'annonce à la lecture suivante quand aucun statut ne change", async ({ task }) => {
+    task.meta.factory_green_ok = "comportement existant : le message est remplacé à chaque lecture";
+    const state = { cards: [card(1, "Carte mobile", { status: "todo" })] };
+    mount(liveBoard(state));
+    await screen.findByRole("region", { name: /^À faire/ });
+
+    state.cards = [card(1, "Carte mobile", { status: "in_progress" })];
+    await advance(5_000);
+    expect(liveRegion().textContent ?? "").toContain("Carte mobile");
+
+    await advance(5_000);
     expect(liveRegion().textContent?.trim()).toBe("");
   });
 
