@@ -51,11 +51,11 @@
       "attempts": 0
     },
     "07": {
-      "phase": "tests-fix",
+      "phase": "code",
       "security_boundary": false,
       "review_cycles": 1,
       "security_cycles": 0,
-      "attempts": 2
+      "attempts": 0
     },
     "08": {
       "phase": "ready",

@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -498,5 +498,92 @@ describe("création réussie", () => {
     await vi.advanceTimersByTimeAsync(5_000);
 
     expect(posts(http)).toHaveLength(1);
+  });
+});
+
+describe("mise en évidence de la nouvelle carte (spec 27, story 44)", () => {
+  function setReducedMotion(reduce: boolean) {
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      writable: true,
+      value: (query: string) => ({
+        matches: reduce && query.includes("prefers-reduced-motion"),
+        media: query,
+        onchange: null,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+        addListener: () => undefined,
+        removeListener: () => undefined,
+        dispatchEvent: () => false,
+      }),
+    });
+  }
+
+  afterEach(() => {
+    Reflect.deleteProperty(window, "matchMedia");
+  });
+
+  function createdBoard() {
+    const cards: unknown[] = [card(1, "Existante")];
+    return creationHttp(cards, {
+      "POST /api/cards": (request) => {
+        const sent = JSON.parse(request.body ?? "{}") as { title: string };
+        const created = card(2, sent.title);
+        cards.push(created);
+        return { status: 201, body: created };
+      },
+    });
+  }
+
+  async function createAndFindTile(reduce: boolean) {
+    setReducedMotion(reduce);
+    const http = createdBoard();
+    mount(http);
+    const { user, dialog } = await openCreation();
+    await fillRequired(user, dialog);
+    await user.click(submitButton(dialog));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const todo = await screen.findByRole("region", { name: /À faire/ });
+    const created = (await within(todo).findByText("Rapport éolien")).closest("article");
+    const existing = within(todo).getByText("Existante").closest("article");
+    if (created === null || existing === null) throw new Error("tuile sans élément article");
+    return { created, existing };
+  }
+
+  it("met la tuile créée en évidence, de façon visible et accessible, et pas les autres", async () => {
+    const { created, existing } = await createAndFindTile(false);
+
+    expect(created).toHaveAttribute("data-highlighted", "true");
+    expect(within(created).getByText("Nouvelle")).toBeInTheDocument();
+    expect(existing).not.toHaveAttribute("data-highlighted", "true");
+    expect(within(existing).queryByText("Nouvelle")).toBeNull();
+  });
+
+  it("retire la mise en évidence après un délai", async () => {
+    const { created } = await createAndFindTile(false);
+    expect(created).toHaveAttribute("data-highlighted", "true");
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+
+    const todo = screen.getByRole("region", { name: /À faire/ });
+    const tile = within(todo).getByText("Rapport éolien").closest("article");
+    expect(tile).not.toHaveAttribute("data-highlighted", "true");
+    expect(within(todo).queryByText("Nouvelle")).toBeNull();
+  });
+
+  it("anime la mise en évidence par défaut", async () => {
+    const { created } = await createAndFindTile(false);
+
+    expect(created).toHaveAttribute("data-highlight-animated", "true");
+  });
+
+  it("garde la mise en évidence mais sans animation sous prefers-reduced-motion", async () => {
+    const { created } = await createAndFindTile(true);
+
+    expect(created).toHaveAttribute("data-highlighted", "true");
+    expect(within(created).getByText("Nouvelle")).toBeInTheDocument();
+    expect(created).not.toHaveAttribute("data-highlight-animated", "true");
   });
 });
