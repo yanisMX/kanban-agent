@@ -1,4 +1,5 @@
 import { LazyMotion, MotionConfig, domMax } from "motion/react";
+import { setNonce } from "get-nonce";
 import { useEffect, useMemo, useState } from "react";
 import type { JSX } from "react";
 import { createApiClient } from "./api/client";
@@ -22,6 +23,11 @@ export function App(props: AppProps): JSX.Element {
   const [session, setSession] = useState<Session>({ state: "loading" });
   const [schedule, setSchedule] = useState<Schedule | null>(null);
   const route = useRoute();
+  const [nonce] = useState(() => {
+    const value = document.querySelector<HTMLMetaElement>('meta[name="csp-nonce"]')?.content;
+    if (value) setNonce(value);
+    return value;
+  });
   const { fetch: fetchFn } = props;
 
   const api = useMemo(
@@ -68,7 +74,7 @@ export function App(props: AppProps): JSX.Element {
       />;
   return (
     <LazyMotion features={domMax}>
-    <MotionConfig reducedMotion="user">
+    <MotionConfig reducedMotion="user" nonce={nonce}>
       <TopBar me={session.me} schedule={schedule} onSignOut={() => void signOut()} />
       {route.name === "board" || route.name === "card" || route.name === "signin" ? <BoardPage api={api} onSchedule={setSchedule} /> : <NotFoundPage />}
     </MotionConfig>

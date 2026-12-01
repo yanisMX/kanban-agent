@@ -419,3 +419,10 @@ Chemin critique : 00 → 02 → 04 → 06 → 07 → 08 → 10 → 11 → 12. Le
 - `App` enveloppe l'interface dans `LazyMotion features={domMax}` et `MotionConfig reducedMotion="user"`. `CardTile` est un `m.article` avec `layout`.
 - `AgentWorking` lit `prefers-reduced-motion` par `hooks/useMediaQuery.ts` (`useSyncExternalStore`, faux sans `matchMedia`) et non par `useReducedMotion` de Motion, qui garde la valeur en cache au niveau du module. Barre `role="progressbar"` sans `aria-valuenow`, absente sous `reduce`.
 - Paquet principal : 118 249 octets gzip (limite 200 000).
+
+### Ticket 06 (tiroir de détail)
+
+- `CardDrawer` reçoit `api`, `id`, `fallbackTitle` et `onClose` ; il garde sa propre minuterie de 5 s (`usePolling`, monté = actif) et non le tick de `BoardPage`. `BoardPage` le monte quand la route est `/cartes/{id}` ; fermer fait `navigate("/")`.
+- `CardTile` : le titre est un `button` (`id=card-open-{id}`) qui navigue vers `/cartes/{id}` ; le tiroir y rend le focus par `onCloseAutoFocus`.
+- 404 du détail : le tiroir reste ouvert avec le titre « Carte introuvable ».
+- `sheet.tsx` et `collapsible.tsx` enveloppent Radix sans alias `@/` (imports relatifs). `Overlay` obligatoire : c'est lui qui injecte le `<style>` portant le nonce (`setNonce` dans `App`, nonce lu dans `<meta name="csp-nonce">`).

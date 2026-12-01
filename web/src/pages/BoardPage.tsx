@@ -2,6 +2,8 @@ import { useRef, useState } from "react";
 import type { JSX } from "react";
 import type { ApiClient } from "../api/client";
 import type { Card, Schedule } from "../api/types";
+import { CardDrawer } from "../board/CardDrawer";
+import { navigate, useRoute } from "../routing";
 import { Board } from "../board/Board";
 import { statusChanges } from "../domain/board";
 import { statusLabel } from "../domain/labels";
@@ -14,6 +16,7 @@ export function BoardPage(props: { api: ApiClient; onSchedule: (schedule: Schedu
   const { api, onSchedule } = props;
   const [cards, setCards] = useState<Card[] | null>(null);
   const [announcement, setAnnouncement] = useState("");
+  const route = useRoute();
   const previous = useRef<Card[] | null>(null);
 
   async function tick(): Promise<void> {
@@ -39,6 +42,15 @@ export function BoardPage(props: { api: ApiClient; onSchedule: (schedule: Schedu
         </div>
       )}
       {cards !== null && <Board cards={cards} />}
+      {route.name === "card" && (
+        <CardDrawer
+          key={route.id}
+          api={api}
+          id={route.id}
+          fallbackTitle={cards?.find((c) => c.id === route.id)?.title}
+          onClose={() => navigate("/")}
+        />
+      )}
     </main>
   );
 }
