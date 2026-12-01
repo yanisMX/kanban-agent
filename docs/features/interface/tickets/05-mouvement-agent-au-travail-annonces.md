@@ -1,6 +1,6 @@
 # 05: Mouvement, agent au travail, annonces
 
-Status: in-progress
+Status: done
 Blocked by: 04
 Spec stories: 15, 16, 17, 56
 Security boundary: no
