@@ -18,7 +18,7 @@ export function CardTile(props: { card: Card }): JSX.Element {
       <div>
         <span>{taskTypeLabel(card.params.task_type)}</span>
       </div>
-      {card.stage !== null && <AgentWorking stage={card.stage} />}
+      {card.stage !== null && !card.failed && <AgentWorking stage={card.stage} />}
     </m.article>
   );
 }
