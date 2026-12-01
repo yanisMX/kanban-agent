@@ -104,9 +104,10 @@ export function createApiClient(fetchFn: typeof fetch, onUnauthorized: () => voi
       return { file: await response.blob(), name: deliverableName(response.headers.get("Content-Disposition")) };
     },
     admin: {
-      users: () => json("GET", "/admin/users"),
+      users: async () => ((await json("GET", "/admin/users")) as { users: AccountView[] }).users,
       updateUser: (id, p) => json("PATCH", `/admin/users/${id}`, p),
-      invitations: () => json("GET", "/admin/invitations"),
+      invitations: async () =>
+        ((await json("GET", "/admin/invitations")) as { invitations: Invitation[] }).invitations,
       invite: (email) => json("POST", "/admin/invitations", { email }),
       revoke: (id) => empty("DELETE", `/admin/invitations/${id}`),
       settings: () => json("GET", "/admin/settings"),
