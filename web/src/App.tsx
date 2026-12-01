@@ -1,6 +1,6 @@
 import { LazyMotion, MotionConfig, domMax } from "motion/react";
 import { setNonce } from "get-nonce";
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import type { JSX } from "react";
 import { createApiClient } from "./api/client";
 import type { Me, Schedule } from "./api/types";
@@ -10,6 +10,8 @@ import { BoardPage } from "./pages/BoardPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { SignInPage } from "./pages/SignInPage";
 import { useRoute } from "./routing";
+
+const AdminPage = lazy(() => import("./pages/AdminPage").then((module) => ({ default: module.AdminPage })));
 
 export interface AppProps {
   fetch: typeof fetch;
@@ -76,7 +78,7 @@ export function App(props: AppProps): JSX.Element {
     <LazyMotion features={domMax}>
     <MotionConfig reducedMotion="user" nonce={nonce}>
       <TopBar me={session.me} schedule={schedule} onSignOut={() => void signOut()} />
-      {route.name === "board" || route.name === "card" || route.name === "signin" ? <BoardPage api={api} onSchedule={setSchedule} saveFile={props.saveFile} /> : <NotFoundPage />}
+      {route.name === "board" || route.name === "card" || route.name === "signin" ? <BoardPage api={api} onSchedule={setSchedule} saveFile={props.saveFile} /> : route.name === "admin" && session.me.role === "admin" ? <Suspense fallback={<div role="status">Chargement…</div>}><AdminPage api={api} /></Suspense> : <NotFoundPage />}
     </MotionConfig>
     </LazyMotion>
   );

@@ -1,5 +1,6 @@
 import type { JSX } from "react";
 import type { Me, Schedule } from "../api/types";
+import { navigate } from "../routing";
 import { localTime, money } from "../domain/labels";
 
 export function TopBar(props: { me: Me; schedule?: Schedule | null; onSignOut: () => void }): JSX.Element {
@@ -12,6 +13,17 @@ export function TopBar(props: { me: Me; schedule?: Schedule | null; onSignOut: (
         </span>
       )}
       {schedule?.paused_until && <span>En pause jusqu'à {localTime(schedule.paused_until)}</span>}
+      {props.me.role === "admin" && (
+        <a
+          href="/administration"
+          onClick={(event) => {
+            event.preventDefault();
+            navigate("/administration");
+          }}
+        >
+          Administration
+        </a>
+      )}
       <span>{props.me.email}</span>
       <button type="button" onClick={props.onSignOut}>
         Se déconnecter
