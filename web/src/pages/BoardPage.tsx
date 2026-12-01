@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import type { JSX } from "react";
 import type { ApiClient } from "../api/client";
 import type { Card, Schedule } from "../api/types";
+import { CardForm } from "../board/CardForm";
 import { CardDrawer } from "../board/CardDrawer";
 import { navigate, useRoute } from "../routing";
 import { Board } from "../board/Board";
@@ -16,6 +17,7 @@ export function BoardPage(props: { api: ApiClient; onSchedule: (schedule: Schedu
   const { api, onSchedule } = props;
   const [cards, setCards] = useState<Card[] | null>(null);
   const [announcement, setAnnouncement] = useState("");
+  const [creating, setCreating] = useState(false);
   const route = useRoute();
   const previous = useRef<Card[] | null>(null);
 
@@ -38,10 +40,29 @@ export function BoardPage(props: { api: ApiClient; onSchedule: (schedule: Schedu
       {cards !== null && cards.length === 0 && (
         <div>
           <p>Aucune carte pour l'instant. Créez votre première carte pour démarrer.</p>
-          <button type="button">Nouvelle carte</button>
+          <button type="button" onClick={() => setCreating(true)}>
+            Nouvelle carte
+          </button>
         </div>
       )}
+      {cards !== null && cards.length > 0 && (
+        <button type="button" onClick={() => setCreating(true)}>
+          Nouvelle carte
+        </button>
+      )}
       {cards !== null && <Board cards={cards} />}
+      {creating && (
+        <CardForm
+          api={api}
+          onClose={() => setCreating(false)}
+          onCreated={(created) => {
+            previous.current = [...(previous.current ?? []), created];
+            setCards((current) => [...(current ?? []), created]);
+            setAnnouncement(`« ${created.title} » a été créée dans « ${statusLabel(created.status)} ».`);
+            setCreating(false);
+          }}
+        />
+      )}
       {route.name === "card" && (
         <CardDrawer
           key={route.id}

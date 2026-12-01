@@ -426,3 +426,9 @@ Chemin critique : 00 → 02 → 04 → 06 → 07 → 08 → 10 → 11 → 12. Le
 - `CardTile` : le titre est un `button` (`id=card-open-{id}`) qui navigue vers `/cartes/{id}` ; le tiroir y rend le focus par `onCloseAutoFocus`.
 - 404 du détail : le tiroir reste ouvert avec le titre « Carte introuvable ».
 - `sheet.tsx` et `collapsible.tsx` enveloppent Radix sans alias `@/` (imports relatifs). `Overlay` obligatoire : c'est lui qui injecte le `<style>` portant le nonce (`setNonce` dans `App`, nonce lu dans `<meta name="csp-nonce">`).
+
+### Ticket 07 (création d'une carte)
+
+- `CardForm` reçoit `api`, `onClose` et `onCreated` ; il est monté par `BoardPage` (état `creating`), pas par `CardDrawer`. Il lit `GET /api/meta` à son ouverture. `BoardPage` garde un bouton « Nouvelle carte » quand le tableau a des cartes (en plus de celui de l'état vide).
+- `domain/cardForm.ts` : `toCreatePayload(values, meta)` prend `meta` (le `role` vient de `meta.roles[0]`) ; `fieldErrorsFrom422(detail)` rend `{ fields, other }` ; `validateCardForm` et `EMPTY_VALUES` s'ajoutent. `toPatchPayload` reste pour le ticket 08.
+- Après création, `BoardPage` ajoute la carte rendue par le serveur à la liste et l'annonce (« … a été créée dans « À faire » »). La mise en évidence d'un instant n'est pas faite (aucun test ne la nomme).
