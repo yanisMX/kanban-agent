@@ -1,6 +1,6 @@
 # 04: Tableau et rafraîchissement
 
-Status: ready
+Status: in-progress
 Blocked by: 02
 Spec stories: 9, 10, 11, 12, 13, 14, 18, 19, 20, 58
 Security boundary: yes
