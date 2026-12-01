@@ -55,13 +55,13 @@ function adminHttp(options: Options = {}): FakeHttp {
     "GET /api/me": { status: 200, body: options.me ?? ADMIN },
     "GET /api/cards": { status: 200, body: [] },
     "GET /api/schedule": { status: 200, body: { spent_usd: 0, daily_budget_usd: 8, source: "api_key", paused_until: null } },
-    "GET /api/admin/users": () => ({ status: 200, body: users }),
+    "GET /api/admin/users": () => ({ status: 200, body: { users } }),
     "PATCH /api/admin/users/2": (request: LoggedRequest) => {
       const target = users.find((account) => account.id === 2);
       Object.assign(target ?? {}, JSON.parse(request.body ?? "{}"));
       return { status: 200, body: target };
     },
-    "GET /api/admin/invitations": () => ({ status: 200, body: invitations }),
+    "GET /api/admin/invitations": () => ({ status: 200, body: { invitations } }),
     "POST /api/admin/invitations": (request: LoggedRequest) => {
       const created = { id: 9, email: (JSON.parse(request.body ?? "{}") as { email: string }).email };
       invitations = [...invitations, created];
@@ -342,7 +342,7 @@ describe("refus du serveur affichés avec leur detail (critère 29, I1)", () => 
   });
 
   it("affiche le refus d'un plafond de clé API invalide (422)", async () => {
-    const http = adminHttp({ routes: { "PATCH /api/admin/settings": refusal(422, "Plafond invalide.") } });
+    const http = adminHttp({ routes: { "PATCH /api/admin/settings": refusal(422, "Le serveur refuse ce plafond.") } });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     mount(http);
     await pageReady();
@@ -353,7 +353,8 @@ describe("refus du serveur affichés avec leur detail (critère 29, I1)", () => 
     await user.type(field, "-3");
     await user.click(region.getByRole("button", { name: "Enregistrer" }));
 
-    expect(await screen.findByText("Plafond invalide.")).toBeInTheDocument();
+    expect(await screen.findByText("Le serveur refuse ce plafond.")).toBeInTheDocument();
+    expect(http.log.some((entry) => entry.method === "PATCH" && entry.url === "/api/admin/settings")).toBe(true);
   });
 
   it("affiche le refus d'un accès interdit (403) quand la liste des comptes échoue", async () => {
