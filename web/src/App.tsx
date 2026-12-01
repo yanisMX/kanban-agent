@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { JSX } from "react";
 import { createApiClient } from "./api/client";
-import type { Me } from "./api/types";
+import type { Me, Schedule } from "./api/types";
 import type { Identity } from "./identity/types";
 import { TopBar } from "./layout/TopBar";
 import { BoardPage } from "./pages/BoardPage";
@@ -19,6 +19,7 @@ type Session = { state: "loading" } | { state: "out"; message?: string } | { sta
 
 export function App(props: AppProps): JSX.Element {
   const [session, setSession] = useState<Session>({ state: "loading" });
+  const [schedule, setSchedule] = useState<Schedule | null>(null);
   const route = useRoute();
   const { fetch: fetchFn } = props;
 
@@ -66,8 +67,8 @@ export function App(props: AppProps): JSX.Element {
       />;
   return (
     <>
-      <TopBar me={session.me} onSignOut={() => void signOut()} />
-      {route.name === "board" || route.name === "card" || route.name === "signin" ? <BoardPage /> : <NotFoundPage />}
+      <TopBar me={session.me} schedule={schedule} onSignOut={() => void signOut()} />
+      {route.name === "board" || route.name === "card" || route.name === "signin" ? <BoardPage api={api} onSchedule={setSchedule} /> : <NotFoundPage />}
     </>
   );
 }

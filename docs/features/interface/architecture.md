@@ -406,3 +406,9 @@ Chemin critique : 00 → 02 → 04 → 06 → 07 → 08 → 10 → 11 → 12. Le
 
 - `SignInPage` reçoit `api`, `identity` et `onSignedIn` (nouvelles props, passées par `App`). Le retour du lien est détecté par la présence de `oobCode` dans l'adresse ; le lien complet (`location.href`) va à `completeEmailLink`.
 - `main.tsx` charge `identity/firebase.ts` par `import()` à la première connexion (la règle ESLint interdit l'import statique de ce module).
+
+### Ticket 04 (tableau et rafraîchissement)
+
+- `BoardPage` reçoit `api` et `onSchedule` ; `App` garde le dernier `Schedule` et le passe à `TopBar` (le budget vit dans la barre du haut, le tick unique dans `BoardPage`).
+- `domain/labels.ts` ajoute `money` et `localTime` (montant français, heure locale) ; `domain/board.ts` ne contient pas encore `statusChanges` (ticket 05).
+- Balisage fixé par les tests : colonne = `region` nommée par son `h2` (qui contient le compteur), carte = `article`, sous-section = `h3`.

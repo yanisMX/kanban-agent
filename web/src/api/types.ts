@@ -17,11 +17,33 @@ export interface Meta {
   limits: Record<string, number>;
 }
 
+export interface CardParams {
+  task_type: string;
+  subject: string | null;
+  goal: string | null;
+  audience: string | null;
+  depth: string | null;
+  output_format: string;
+}
+
 export interface Card {
   id: number;
+  role: string;
   title: string;
   description: string;
   status: Status;
+  failed: boolean;
+  failure_reason: string | null;
+  revision_count: number;
+  workflow_override: string | null;
+  max_budget_usd: number | null;
+  params: CardParams;
+  created_at: string;
+  updated_at: string;
+  stage: string | null;
+  retouch_count: number;
+  owner_id: number;
+  deleted_at: string | null;
 }
 
 export interface Comment {
