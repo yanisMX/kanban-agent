@@ -1,6 +1,6 @@
 # 08: Actions sur une carte
 
-Status: in-progress
+Status: done
 Blocked by: 07
 Spec stories: 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38
 Security boundary: yes
