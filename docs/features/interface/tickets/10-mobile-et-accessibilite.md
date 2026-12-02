@@ -1,6 +1,6 @@
 # 10: Mobile et accessibilité
 
-Status: in-progress
+Status: done
 Blocked by: 08
 Spec stories: 52, 53, 54, 55, 56
 Security boundary: no
