@@ -52,3 +52,12 @@ export function localTime(iso: string): string {
   const two = (n: number) => String(n).padStart(2, "0");
   return `${two(date.getHours())}:${two(date.getMinutes())}`;
 }
+
+/** Âge court d'un instant ISO, comme la maquette : « à l'instant », « 5 min », « 3 h », « 2 j ». */
+export function ago(iso: string, now: number = Date.now()): string {
+  const minutes = Math.round((now - new Date(iso).getTime()) / 60_000);
+  if (!Number.isFinite(minutes) || minutes < 1) return "à l'instant";
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.round(minutes / 60);
+  return hours < 48 ? `${hours} h` : `${Math.round(hours / 24)} j`;
+}

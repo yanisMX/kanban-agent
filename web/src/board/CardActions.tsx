@@ -33,6 +33,13 @@ const EDIT_LABELS: Record<FieldName, string> = {
   budget: "Budget",
 };
 
+/** Ton d'un bouton d'action, tiré de la transition et non du libellé (maquette v5 : primaire, danger, ordinaire). */
+function toneOf(card: CardDetail, action: CardAction): string | undefined {
+  if (!card.failed && card.status === "in_progress" && action.to === "todo") return "btn-danger";
+  if (action.to === "done" || action.to === "in_progress") return action.comment === "required" ? undefined : "btn-primary";
+  return undefined;
+}
+
 /** Mode modification : `PATCH` des seuls champs changés. */
 function EditForm(props: {
   api: ApiClient;
@@ -214,17 +221,32 @@ export function CardActions(props: {
     );
   }
 
+  const reply = actions.find((action) => action.comment !== "none");
+  const others = actions.filter((action) => action !== reply);
+
   return (
-    <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-3">
-      {error !== null && <p role="alert" className="m-0 w-full text-sm text-bad">{error}</p>}
+    <div>
+      {error !== null && <p role="alert" className="mb-2 mt-0 text-sm text-bad">{error}</p>}
       {withComment && (
-        <div className="flex w-full flex-col gap-1">
-          <label htmlFor="card-comment" className="text-xs text-muted">Commentaire</label>
-          <textarea id="card-comment" value={comment} onChange={(e) => setComment(e.target.value)} />
+        <div className="reply-row">
+          <label htmlFor="card-comment" className="sr-only">Commentaire</label>
+          <textarea
+            id="card-comment"
+            rows={2}
+            value={comment}
+            placeholder={card.status === "needs_info" ? "Réponds au tri…" : "Un retour ? L'agent repartira de ce commentaire…"}
+            onChange={(e) => setComment(e.target.value)}
+          />
+          {reply !== undefined && (
+            <button type="button" disabled={busy} onClick={() => void run(reply)}>
+              {reply.label}
+            </button>
+          )}
         </div>
       )}
-      {actions.map((action) => (
-        <button key={action.label} type="button" className={action.label === "Annuler" ? "btn-danger" : undefined} disabled={busy} onClick={() => void run(action)}>
+      <div className="action-row">
+      {others.map((action) => (
+        <button key={action.label} type="button" className={toneOf(card, action)} disabled={busy} onClick={() => void run(action)}>
           {action.label}
         </button>
       ))}
@@ -233,6 +255,7 @@ export function CardActions(props: {
           Télécharger
         </button>
       )}
+      <span className="spacer" />
       {canEdit(card) && meta !== null && (
         <button type="button" className="btn-ghost" onClick={() => setEditing(true)}>
           Modifier
@@ -240,12 +263,13 @@ export function CardActions(props: {
       )}
       <AlertDialog>
         <AlertDialogTrigger asChild>
-          <button type="button" className="btn-danger">Supprimer</button>
+          <button type="button" className="btn-quiet-danger">Supprimer</button>
         </AlertDialogTrigger>
         <AlertDialogContent>
           <AlertDialogTitle>Supprimer cette carte ?</AlertDialogTitle>
           <AlertDialogDescription>La carte et son fil seront supprimés.</AlertDialogDescription>
-          <AlertDialogCancel className="btn-ghost">Annuler</AlertDialogCancel>
+          <div className="flex justify-end gap-2">
+          <AlertDialogCancel>Annuler</AlertDialogCancel>
           <AlertDialogAction
             className="btn-danger"
             onClick={() =>
@@ -257,8 +281,10 @@ export function CardActions(props: {
           >
             Supprimer
           </AlertDialogAction>
+          </div>
         </AlertDialogContent>
       </AlertDialog>
+      </div>
     </div>
   );
 }

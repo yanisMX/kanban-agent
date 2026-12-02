@@ -47,20 +47,19 @@ export function BoardPage(props: {
   usePolling(tick, REFRESH_MS, true);
 
   return (
-    <main aria-label="Tableau">
+    <main aria-label="Tableau" className="page">
       <LiveRegion message={announcement} />
-      {cards !== null && cards.length === 0 && (
-        <div>
-          <p>Aucune carte pour l'instant. Créez votre première carte pour démarrer.</p>
-          <button type="button" onClick={() => setCreating(true)}>
+      <div className="page-head">
+        <h1>Mon tableau</h1>
+        <span className="spacer" />
+        {cards !== null && (
+          <button type="button" className="btn-primary" onClick={() => setCreating(true)}>
             Nouvelle carte
           </button>
-        </div>
-      )}
-      {cards !== null && cards.length > 0 && (
-        <button type="button" onClick={() => setCreating(true)}>
-          Nouvelle carte
-        </button>
+        )}
+      </div>
+      {cards !== null && cards.length === 0 && (
+        <p className="mb-4 text-sm text-muted">Aucune carte pour l'instant. Créez votre première carte pour démarrer.</p>
       )}
       {cards !== null && <Board cards={cards} highlightedId={highlightedId} />}
       {creating && (

@@ -88,13 +88,13 @@ export function CardForm(props: {
 
   function field(name: FieldName, control: JSX.Element, required = false): JSX.Element {
     return (
-      <div key={name} className="flex flex-col gap-1">
-        <label htmlFor={`card-form-${name}`} className="text-xs text-muted">
+      <div key={name}>
+        <label htmlFor={`card-form-${name}`}>
           {FIELD_LABELS[name]}
-          {required ? " *" : ""}
+          {required ? <span className="req"> *</span> : ""}
         </label>
         {control}
-        {errors[name] !== undefined && <p id={`card-form-${name}-error`} className="m-0 text-xs text-bad">{errors[name]}</p>}
+        {errors[name] !== undefined && <p id={`card-form-${name}-error`} className="field-err">{errors[name]}</p>}
       </div>
     );
   }
@@ -127,47 +127,67 @@ export function CardForm(props: {
   return (
     <Sheet open onOpenChange={(open) => !open && onClose()}>
       <SheetContent aria-describedby={undefined}>
-        <div className="mb-3 flex items-start justify-between gap-3 border-b border-line pb-3">
-          <SheetTitle className="m-0 text-base font-semibold text-ink">Nouvelle carte</SheetTitle>
-          <SheetClose className="rounded-[var(--radius)] border border-transparent px-2 py-1 text-muted hover:text-ink">Fermer</SheetClose>
+        <div className="drawer-head">
+          <div className="flex items-start justify-between gap-3">
+            <SheetTitle className="drawer-title mt-0">Nouvelle carte</SheetTitle>
+            <SheetClose className="close-x">Fermer</SheetClose>
+          </div>
+          <p className="mb-0 mt-2 text-xs text-muted">
+            Les champs obligatoires sont marqués d'une étoile (<span className="text-accent">*</span>). La carte arrive dans « À faire ».
+          </p>
         </div>
-        {metaState.state === "failed" && <p className="text-sm text-bad">Impossible de charger le formulaire. Réessayez.</p>}
+        {metaState.state === "failed" && <p className="px-5 text-sm text-bad">Impossible de charger le formulaire. Réessayez.</p>}
         {meta !== null && (
-          <form noValidate onSubmit={(event) => void submit(event)} className="flex flex-col gap-3">
-            <p className="m-0 text-xs text-muted">Les champs obligatoires sont marqués d'une étoile (*).</p>
-            {summary.length > 0 && (
-              <div role="alert" className="rounded-[var(--radius)] border border-bad bg-bad-soft p-2 text-sm text-bad">
-                <ul>
-                  {summary.map((message, index) => (
-                    <li key={index}>{message}</li>
-                  ))}
-                </ul>
+          <form noValidate onSubmit={(event) => void submit(event)} className="flex min-h-0 flex-1 flex-col">
+            <div className="drawer-body block">
+              {summary.length > 0 && (
+                <div role="alert" className="rounded-[var(--radius)] border border-bad/60 bg-bad-soft px-3 py-2 text-sm text-bad">
+                  <p className="m-0 font-medium">
+                    {summary.length === 1 ? "Il manque une information :" : `Il manque ${summary.length} informations :`}
+                  </p>
+                  <ul className="mb-0 mt-1 pl-5">
+                    {summary.map((message, index) => (
+                      <li key={index}>{message}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {text("title", "title_max_length", true)}
+              {field(
+                "description",
+                <textarea
+                  className="tall"
+                  value={values.description}
+                  maxLength={limit("description_max_length")}
+                  placeholder="Ce que tu veux obtenir : le contexte, les questions auxquelles le livrable doit répondre, ce qu'il doit contenir…"
+                  onChange={(e) => set("description", e.target.value)}
+                  {...describe("description", true)}
+                />,
+                true,
+              )}
+              <div className="form-grid-2">
+                {select("taskType", meta.task_types, taskTypeLabel, true)}
+                {select("outputFormat", meta.output_formats, formatLabel, true)}
               </div>
-            )}
-            {text("title", "title_max_length", true)}
-            {field(
-              "description",
-              <textarea
-                value={values.description}
-                maxLength={limit("description_max_length")}
-                onChange={(e) => set("description", e.target.value)}
-                {...describe("description", true)}
-              />,
-              true,
-            )}
-            {select("taskType", meta.task_types, taskTypeLabel, true)}
-            {select("outputFormat", meta.output_formats, formatLabel, true)}
-            {text("subject", "subject_max_length")}
-            {text("goal", "goal_max_length")}
-            {text("audience", "audience_max_length")}
-            {select("depth", meta.depths, depthLabel)}
-            {field(
-              "budget",
-              <input type="text" inputMode="decimal" value={values.budget} onChange={(e) => set("budget", e.target.value)} {...describe("budget", false)} />,
-            )}
-            <button type="submit" disabled={sending}>
-              Créer la carte
-            </button>
+              <h3 className="section-title">Pour préciser · facultatif</h3>
+              <p className="field-hint">Si tu laisses vide, le tri déduit ce qu'il peut de la description, ou te pose la question.</p>
+              {text("subject", "subject_max_length")}
+              {text("goal", "goal_max_length")}
+              {text("audience", "audience_max_length")}
+              <div className="form-grid-2">
+                {select("depth", meta.depths, depthLabel)}
+                {field(
+                  "budget",
+                  <input type="text" inputMode="decimal" placeholder="Ex. : 0,50" value={values.budget} onChange={(e) => set("budget", e.target.value)} {...describe("budget", false)} />,
+                )}
+              </div>
+            </div>
+            <div className="drawer-foot flex items-center justify-end gap-2">
+              <SheetClose type="button" className="btn-ghost">Annuler</SheetClose>
+              <button type="submit" disabled={sending}>
+                Créer la carte
+              </button>
+            </div>
           </form>
         )}
       </SheetContent>

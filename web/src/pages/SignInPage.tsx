@@ -100,36 +100,40 @@ export function SignInPage(props: SignInPageProps): JSX.Element {
   const shown = error ?? props.message ?? null;
 
   return (
-    <main className="mx-auto flex max-w-sm flex-col gap-4 p-6">
-      <h1 className="m-0 text-lg font-semibold text-ink">Connexion</h1>
-      {shown ? <p role="alert" className="m-0 text-sm text-bad">{shown}</p> : null}
-      {sent ? <p role="status" className="m-0 text-sm text-ok">Lien envoyé. Ouvrez-le depuis votre messagerie.</p> : null}
-      {needsEmail ? (
-        <form onSubmit={complete} className="flex flex-col gap-3">
-          <label className="flex flex-col gap-1 text-xs text-muted">
-            Adresse e-mail
-            <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
-          </label>
-          <button type="submit" disabled={busy}>
-            Terminer la connexion
-          </button>
-        </form>
-      ) : (
-        <>
-          <form onSubmit={(e) => void send(e)} className="flex flex-col gap-3">
-            <label className="flex flex-col gap-1 text-xs text-muted">
-              Adresse e-mail
-              <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
-            </label>
-            <button type="submit" disabled={busy}>
-              Recevoir un lien
+    <main className="grid min-h-screen place-items-center p-4">
+      <div className="w-[min(360px,100%)] rounded-[var(--radius)] border border-line bg-panel p-7">
+        <div className="brand text-base">
+          <i aria-hidden="true" />
+          Kanban agentique
+        </div>
+        <h1 className="mb-0 mt-4 text-[15px] font-semibold text-ink">Connexion</h1>
+        <p className="mb-4 mt-1 text-xs text-muted">Accès sur invitation.</p>
+        {shown ? <p role="alert" className="mb-3 mt-0 text-sm text-bad">{shown}</p> : null}
+        {sent ? <p role="status" className="mb-3 mt-0 text-sm text-ok">Lien envoyé. Ouvrez-le depuis votre messagerie.</p> : null}
+        {needsEmail ? (
+          <form onSubmit={complete} className="flex flex-col gap-2.5">
+            <label htmlFor="signin-email" className="sr-only">Adresse e-mail</label>
+            <input id="signin-email" type="email" required placeholder="toi@exemple.fr" value={email} onChange={(e) => setEmail(e.target.value)} />
+            <button type="submit" className="w-full" disabled={busy}>
+              Terminer la connexion
             </button>
           </form>
-          <button type="button" disabled={busy} onClick={() => void attempt(() => identity?.signInWithGoogle() ?? Promise.reject(new IdentityFailure("unavailable")))}>
-            Continuer avec Google
-          </button>
-        </>
-      )}
+        ) : (
+          <>
+            <button type="button" className="w-full" disabled={busy} onClick={() => void attempt(() => identity?.signInWithGoogle() ?? Promise.reject(new IdentityFailure("unavailable")))}>
+              Continuer avec Google
+            </button>
+            <div className="mb-1 mt-4 text-center text-xs text-faint">ou par e-mail</div>
+            <form onSubmit={(e) => void send(e)} className="flex flex-col gap-2.5">
+              <label htmlFor="signin-email" className="sr-only">Adresse e-mail</label>
+              <input id="signin-email" type="email" required placeholder="toi@exemple.fr" value={email} onChange={(e) => setEmail(e.target.value)} />
+              <button type="submit" className="w-full" disabled={busy}>
+                Recevoir un lien
+              </button>
+            </form>
+          </>
+        )}
+      </div>
     </main>
   );
 }
