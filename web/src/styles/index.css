@@ -33,78 +33,83 @@ body {
   font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
-button {
-  cursor: pointer;
-  border: 1px solid var(--color-line-2);
-  border-radius: var(--radius);
-  background: var(--color-raised);
-  color: var(--color-ink);
-  padding: 0.35rem 0.75rem;
+@layer base {
+  button {
+    cursor: pointer;
+    border: 1px solid var(--color-line-2);
+    border-radius: var(--radius);
+    background: var(--color-raised);
+    color: var(--color-ink);
+    padding: 0.35rem 0.75rem;
+  }
+
+  button:hover {
+    border-color: var(--color-muted);
+  }
+
+  button[type="submit"] {
+    background: var(--color-ink);
+    border-color: var(--color-ink);
+    color: var(--color-bg);
+    font-weight: 600;
+  }
+
+  input,
+  textarea,
+  select {
+    border: 1px solid var(--color-line-2);
+    border-radius: var(--radius);
+    background: var(--color-raised);
+    color: var(--color-ink);
+    padding: 0.35rem 0.5rem;
+  }
+
+  header {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 0.75rem;
+    overflow: hidden;
+    white-space: nowrap;
+    border-bottom: 1px solid var(--color-line);
+    background: rgba(9, 9, 11, 0.85);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 10;
+  }
+
+  header > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  header > button,
+  header > a,
+  header > div {
+    flex-shrink: 0;
+  }
 }
 
-button:hover {
-  border-color: var(--color-muted);
-}
+@layer components {
+  /* Boutons « danger » et « discret » de la maquette. */
+  button.btn-danger {
+    background: var(--color-bad-soft);
+    border-color: var(--color-bad);
+    color: var(--color-bad);
+  }
 
-button[type="submit"] {
-  background: var(--color-accent);
-  border-color: var(--color-accent);
-  color: var(--color-bg);
-}
+  button.btn-ghost {
+    background: transparent;
+    border-color: transparent;
+    color: var(--color-muted);
+  }
 
-input,
-textarea,
-select {
-  border: 1px solid var(--color-line-2);
-  border-radius: var(--radius);
-  background: var(--color-raised);
-  color: var(--color-ink);
-  padding: 0.35rem 0.5rem;
-}
-
-header {
-  display: flex;
-  flex-wrap: nowrap;
-  align-items: center;
-  gap: 0.75rem;
-  overflow: hidden;
-  white-space: nowrap;
-  border-bottom: 1px solid var(--color-line);
-  background: rgba(9, 9, 11, 0.85);
-  backdrop-filter: blur(8px);
-  position: sticky;
-  top: 0;
-  z-index: 10;
-}
-
-header > span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-header > button,
-header > a,
-header > div {
-  flex-shrink: 0;
-}
-
-/* Boutons « danger » et « discret » de la maquette. */
-button.btn-danger {
-  background: var(--color-bad-soft);
-  border-color: var(--color-bad);
-  color: var(--color-bad);
-}
-
-button.btn-ghost {
-  background: transparent;
-  border-color: transparent;
-  color: var(--color-muted);
-}
-
-button.btn-ghost:hover {
-  color: var(--color-ink);
-  border-color: var(--color-line-2);
+  button.btn-ghost:hover {
+    color: var(--color-ink);
+    border-color: var(--color-line-2);
+  }
 }
 
 @media (max-width: 899px) {

@@ -224,7 +224,7 @@ export function CardActions(props: {
         </div>
       )}
       {actions.map((action) => (
-        <button key={action.label} type="button" className={action.label === "Annuler" ? "btn-ghost" : undefined} disabled={busy} onClick={() => void run(action)}>
+        <button key={action.label} type="button" className={action.label === "Annuler" ? "btn-danger" : undefined} disabled={busy} onClick={() => void run(action)}>
           {action.label}
         </button>
       ))}
