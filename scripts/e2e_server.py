@@ -2,7 +2,9 @@
 
 Usage : `uv run python scripts/e2e_server.py [--dist web/dist] [--work <dossier>]`, puis
 `node web/e2e/capture.mjs <dossier>`. Ce script n'entre jamais dans l'image de production : il
-accepte un jeton de test fixe, donc il écoute `127.0.0.1` seulement (I21).
+accepte un jeton de test fixe, donc il écoute `127.0.0.1` seulement (I21). `/mcp` est ouvert avec
+un jeton fixe et connu (`KANBAN_TOKEN_USER`) : acceptable parce que l'écoute reste locale et que le
+Dockerfile ne copie pas `scripts/`.
 """
 
 import argparse
@@ -60,7 +62,11 @@ class FakeVerifier:
 
 
 class InertRunner:
-    """Runner qui ne rend jamais : aucun agent ne tourne, les cartes restent où elles sont."""
+    """Runner qui ne rend jamais : aucun agent ne tourne.
+
+    L'orchestrateur prend tout de même les cartes « En cours » ; chaque exécution est coupée à son
+    délai (60 s pour le tri) et la carte passe en Échec : l'état semé change après environ une minute.
+    """
 
     async def run(self, request: AgentRequest) -> AgentOutcome:
         await asyncio.Event().wait()
@@ -107,6 +113,8 @@ def build_app(work: Path, dist: Path) -> Starlette:
     """Vrai serveur : base dans `work`, 30 cartes semées par le cœur, faux vérificateur."""
     work.mkdir(parents=True, exist_ok=True)
     database = work / "kanban.db"
+    if database.exists():
+        raise FileExistsError(f"{database} existe déjà : le semis de 30 cartes exige une base neuve.")
     _seed(database)
     env = {
         "KANBAN_TOKEN_USER": "e2e-mcp-token-" + "0" * 20,

@@ -4,7 +4,7 @@
 // Une seule fois : npm i --prefix ~/.cache/kanban-capture playwright-core (hors du dépôt : gitleaks).
 // Puis : node web/e2e/capture.mjs <dossier de sortie>
 // Sort avec le code 1 sur : erreur JavaScript, violation de CSP (I6), débordement à 390 px,
-// CLS >= 0.1 avec 30 cartes, animation sous reducedMotion "reduce" après un déplacement.
+// CLS au moins 0,1 avec 30 cartes, animation sous reducedMotion "reduce" après un déplacement.
 import { createRequire } from "node:module";
 import { mkdirSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
@@ -14,9 +14,13 @@ const BASE = "https://127.0.0.1:8443";
 const TOKEN = "e2e-token";
 const home = process.env.KANBAN_CAPTURE_HOME ?? join(homedir(), ".cache/kanban-capture");
 const { chromium, devices } = createRequire(join(home, "package.json"))("playwright-core");
-const cache = join(homedir(), "Library/Caches/ms-playwright");
-const shell = readdirSync(cache).filter((d) => d.startsWith("chromium_headless_shell-")).sort().pop();
-const executablePath = join(cache, shell, "chrome-headless-shell-mac-arm64/chrome-headless-shell");
+// KANBAN_CAPTURE_CHROME remplace le navigateur ; par défaut, le headless shell de Playwright sur macOS arm64.
+const defaultChrome = () => {
+  const cache = join(homedir(), "Library/Caches/ms-playwright");
+  const shell = readdirSync(cache).filter((d) => d.startsWith("chromium_headless_shell-")).sort().pop();
+  return join(cache, shell, "chrome-headless-shell-mac-arm64/chrome-headless-shell");
+};
+const executablePath = process.env.KANBAN_CAPTURE_CHROME ?? defaultChrome();
 
 const out = process.argv[2] ?? ".";
 mkdirSync(out, { recursive: true });
@@ -102,7 +106,7 @@ async function reduced(browser, profile) {
 const browser = await chromium.launch({ executablePath });
 try {
   for (const profile of profiles) await check(browser, profile);
-  await reduced(browser, profiles[0]);
+  for (const profile of profiles) await reduced(browser, profile);
 } catch (error) {
   fail("capture", String(error));
 } finally {

@@ -277,7 +277,7 @@ web-deps: web/node_modules/.package-lock.json   # npm ci --prefix web (--ignore-
 
 Dockerfile : étape `web` (`node:24.22.3-slim@sha256:…`, `npm ci`, `npm run build`), puis l'étape Python actuelle copie seulement `/web/dist` vers `/app/web-dist` (`COPY --from=web --chown=app:app`) et pose `ENV WEB_DIST=/app/web-dist`. L'image finale ne contient ni Node ni `node_modules`. `.dockerignore`, `.gitignore` : `web/node_modules/`, `web/dist/`. `.gitleaks.toml` : `(^|/)web/node_modules/` et `(^|/)web/dist/` seulement.
 
-Développement local : `npm run build` puis `uv run python scripts/e2e_server.py` (HTTPS auto-signé sur `localhost:8443`, `DOMAIN=localhost:8443`, `WEB_DIST=web/dist`, faux vérificateur). Il règle la question laissée par `comptes` (cookie `__Host-`, `Origin` en HTTPS).
+Développement local : `npm run build` puis `uv run python scripts/e2e_server.py` (HTTPS auto-signé sur `127.0.0.1:8443`, `DOMAIN=127.0.0.1:8443`, `WEB_DIST=web/dist`, faux vérificateur). Il règle la question laissée par `comptes` (cookie `__Host-`, `Origin` en HTTPS).
 
 ## Menaces
 
