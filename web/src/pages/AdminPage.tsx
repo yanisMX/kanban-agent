@@ -29,7 +29,7 @@ function AmountField(props: {
   const [draft, setDraft] = useState(String(props.value));
   return (
     <form
-      className="flex items-end gap-2"
+      className="admin-form"
       onSubmit={(event: FormEvent) => {
         event.preventDefault();
         const amount = parseAmount(draft);
@@ -85,10 +85,13 @@ export function AdminPage(props: { api: ApiClient }): JSX.Element {
         <h2 id="admin-accounts" className="m-0 text-xs font-semibold uppercase tracking-wide text-muted">Comptes</h2>
         <ul className="m-0 flex list-none flex-col gap-3 p-0 text-sm">
           {users.map((account) => (
-            <li key={account.id} className="flex flex-wrap items-center gap-2 border-b border-line pb-3">
-              <span>{account.email}</span> <span>{account.role === "admin" ? "Administrateur" : "Membre"}</span>{" "}
-              <span>{account.status === "active" ? "Actif" : "Désactivé"}</span>{" "}
-              <span>{money(account.spent_today_usd)}</span>
+            <li key={account.id} className="admin-row flex flex-wrap items-end gap-x-3 gap-y-2 border-b border-line pb-4 last:border-b-0 last:pb-0">
+              <span className="w-full">
+                <span className="font-medium">{account.email}</span>{" "}
+                <span className="pill">{account.role === "admin" ? "Administrateur" : "Membre"}</span>{" "}
+                <span className={`pill tone ${account.status === "active" ? "bg-ok-soft text-ok" : "bg-bad-soft text-bad"}`}>{account.status === "active" ? "Actif" : "Désactivé"}</span>{" "}
+                <span className="text-xs text-muted">{money(account.spent_today_usd)} aujourd'hui</span>
+              </span>
               <AmountField
                 key={account.daily_budget_usd}
                 label="Plafond quotidien"
@@ -126,7 +129,7 @@ export function AdminPage(props: { api: ApiClient }): JSX.Element {
           ))}
         </ul>
         <form
-          className="mt-2 flex items-end gap-2"
+          className="admin-form mt-2"
           onSubmit={(event: FormEvent) => {
             event.preventDefault();
             void run(async () => {

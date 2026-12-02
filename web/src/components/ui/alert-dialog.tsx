@@ -13,9 +13,9 @@ export function AlertDialogContent(props: ComponentProps<typeof AlertDialogPrimi
   const { className, children, ...rest } = props;
   return (
     <AlertDialogPrimitive.Portal>
-      <AlertDialogPrimitive.Overlay className="fixed inset-0 bg-black/60" />
+      <AlertDialogPrimitive.Overlay className="fixed inset-0 z-[60] bg-black/55" />
       <AlertDialogPrimitive.Content
-        className={`fixed left-1/2 top-1/2 w-full max-w-sm -translate-x-1/2 -translate-y-1/2 flex flex-col gap-3 rounded-[var(--radius)] border border-line-2 bg-panel p-4 text-ink ${className ?? ""}`}
+        className={`fixed left-1/2 top-1/2 z-[61] w-[min(420px,92vw)] -translate-x-1/2 -translate-y-1/2 flex flex-col gap-3 rounded-xl border border-line-2 bg-panel p-5 text-ink ${className ?? ""}`}
         {...rest}
       >
         {children}
