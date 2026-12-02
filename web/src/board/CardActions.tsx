@@ -35,7 +35,7 @@ const EDIT_LABELS: Record<FieldName, string> = {
 
 /** Ton d'un bouton d'action, tiré de la transition et non du libellé (maquette v5 : primaire, danger, ordinaire). */
 function toneOf(card: CardDetail, action: CardAction): string | undefined {
-  if (card.status === "in_progress" && action.to === "todo") return "btn-danger";
+  if (!card.failed && card.status === "in_progress" && action.to === "todo") return "btn-danger";
   if (action.to === "done" || action.to === "in_progress") return action.comment === "required" ? undefined : "btn-primary";
   return undefined;
 }
@@ -238,7 +238,7 @@ export function CardActions(props: {
             onChange={(e) => setComment(e.target.value)}
           />
           {reply !== undefined && (
-            <button type="button" className={toneOf(card, reply)} disabled={busy} onClick={() => void run(reply)}>
+            <button type="button" disabled={busy} onClick={() => void run(reply)}>
               {reply.label}
             </button>
           )}

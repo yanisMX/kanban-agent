@@ -4,7 +4,7 @@ import type { Card } from "../api/types";
 import { badgeOf, type Badge } from "../domain/board";
 import { navigate } from "../routing";
 import { useMediaQuery } from "../hooks/useMediaQuery";
-import { AgentWorking } from "./AgentWorking";
+import { AgentBar, AgentWorking } from "./AgentWorking";
 import { ago, formatLabel, taskTypeLabel } from "../domain/labels";
 
 const PILL: Record<Badge["kind"], string> = {
@@ -43,6 +43,7 @@ export function CardTile(props: { card: Card; highlighted?: boolean }): JSX.Elem
         {badge !== null && <span className={`pill tone ${PILL[badge.kind]}`}>{badge.label}</span>}
         <span className="pill">{formatLabel(card.params.output_format)}</span>
       </div>
+      {working && <AgentBar />}
       <div className="meta">
         <span>{taskTypeLabel(card.params.task_type)}</span>
         <span>{ago(card.updated_at)}</span>
