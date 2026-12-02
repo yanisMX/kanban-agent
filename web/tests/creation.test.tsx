@@ -45,7 +45,7 @@ const SCHEDULE = { spent_usd: 1.25, daily_budget_usd: 8, source: "api_key", paus
 
 function creationHttp(cards: unknown[], extra: Record<string, Handler> = {}): FakeHttp {
   return createFakeHttp({
-    "GET /api/cards": () => ({ status: 200, body: cards }),
+    "GET /api/cards": () => ({ status: 200, body: { cards } }),
     "GET /api/schedule": { status: 200, body: SCHEDULE },
     ...extra,
   });

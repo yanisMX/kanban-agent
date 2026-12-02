@@ -53,7 +53,7 @@ function adminHttp(options: Options = {}): FakeHttp {
   let settings = options.settings ?? { api_key_daily_budget_usd: 5 };
   return createFakeHttp({
     "GET /api/me": { status: 200, body: options.me ?? ADMIN },
-    "GET /api/cards": { status: 200, body: [] },
+    "GET /api/cards": { status: 200, body: { cards: [] } },
     "GET /api/schedule": { status: 200, body: { spent_usd: 0, daily_budget_usd: 8, source: "api_key", paused_until: null } },
     "GET /api/admin/users": () => ({ status: 200, body: { users } }),
     "PATCH /api/admin/users/2": (request: LoggedRequest) => {

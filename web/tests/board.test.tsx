@@ -44,7 +44,7 @@ const SCHEDULE = { spent_usd: 1.25, daily_budget_usd: 8, source: "api_key", paus
 
 function boardHttp(cards: unknown[], schedule: Overrides = {}, extra: Record<string, Handler> = {}): FakeHttp {
   return createFakeHttp({
-    "GET /api/cards": { status: 200, body: cards },
+    "GET /api/cards": { status: 200, body: { cards } },
     "GET /api/schedule": { status: 200, body: { ...SCHEDULE, ...schedule } },
     ...extra,
   });
@@ -300,7 +300,7 @@ describe("rafraîchissement toutes les 5 s", () => {
     const http = boardHttp([], {}, {
       "GET /api/cards": async () => {
         await gate;
-        return { status: 200, body: [card(1, "Carte lente")] };
+        return { status: 200, body: { cards: [card(1, "Carte lente")] } };
       },
     });
     mount(http);
@@ -316,7 +316,7 @@ describe("rafraîchissement toutes les 5 s", () => {
   it("remplace les cartes à la lecture suivante : la carte change de colonne, une seule fois", async () => {
     let status = "todo";
     const http = boardHttp([], {}, {
-      "GET /api/cards": () => ({ status: 200, body: [card(1, "Carte mobile", { status })] }),
+      "GET /api/cards": () => ({ status: 200, body: { cards: [card(1, "Carte mobile", { status })] } }),
     });
     mount(http);
     const todo = await screen.findByRole("region", { name: /^À faire/ });

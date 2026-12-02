@@ -49,7 +49,7 @@ const SCHEDULE = { spent_usd: 1.25, daily_budget_usd: 8, source: "api_key", paus
 /** Les cartes renvoyées changent avec `state.cards` : un test les modifie entre deux lectures. */
 function liveBoard(state: { cards: unknown[] }): FakeHttp {
   return createFakeHttp({
-    "GET /api/cards": () => ({ status: 200, body: state.cards }),
+    "GET /api/cards": () => ({ status: 200, body: { cards: state.cards } }),
     "GET /api/schedule": { status: 200, body: SCHEDULE },
   });
 }

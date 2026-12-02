@@ -48,7 +48,7 @@ const CARDS = [
 function boardHttp(me: { email: string; role: string }): FakeHttp {
   return createFakeHttp({
     "GET /api/me": { status: 200, body: me },
-    "GET /api/cards": { status: 200, body: CARDS },
+    "GET /api/cards": { status: 200, body: { cards: CARDS } },
     "GET /api/cards/1": { status: 200, body: { ...CARDS[0], comments: [], runs: [], total_cost_usd: 0 } },
     "GET /api/schedule": { status: 200, body: SCHEDULE },
     "GET /api/admin/users": { status: 200, body: { users: [] } },

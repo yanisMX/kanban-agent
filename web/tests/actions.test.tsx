@@ -52,7 +52,7 @@ const RUNNING = [{ id: 7, card_id: 1, status: "running", cost_usd: null }];
 /** Tableau d'une carte (n° 1) dont le détail vient de `over`, avec les routes d'action qui réussissent. */
 function actionHttp(over: Overrides = {}, extra: Record<string, Handler> = {}): FakeHttp {
   return createFakeHttp({
-    "GET /api/cards": { status: 200, body: [card(1, TITLE, over)] },
+    "GET /api/cards": { status: 200, body: { cards: [card(1, TITLE, over)] } },
     "GET /api/schedule": { status: 200, body: SCHEDULE },
     "GET /api/cards/1": { status: 200, body: detail(1, TITLE, over) },
     "POST /api/cards/1/move": { status: 200, body: card(1, TITLE, over) },
@@ -328,7 +328,7 @@ describe("suppression", () => {
     const http = actionHttp(
       {},
       {
-        "GET /api/cards": () => ({ status: 200, body: cards }),
+        "GET /api/cards": () => ({ status: 200, body: { cards } }),
         "DELETE /api/cards/1": () => {
           cards = [];
           return { status: 204 };
