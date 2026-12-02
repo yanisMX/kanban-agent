@@ -100,7 +100,7 @@
       "attempts": 0
     },
     "14": {
-      "phase": "review",
+      "phase": "done",
       "security_boundary": false,
       "review_cycles": 2,
       "security_cycles": 0,
