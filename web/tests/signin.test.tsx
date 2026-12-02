@@ -257,3 +257,18 @@ describe("connexion par lien e-mail : retour refusé", () => {
     expect(readPendingEmail()).toBeNull();
   });
 });
+
+describe("connexion par lien e-mail : adresse redemandée puis refus", () => {
+  it("revient au formulaire normal après un échec, sans réessayer un lien sans oobCode", async () => {
+    const identity = failWith("invalid_link");
+    mount(signedOutHttp(), identity, "/connexion?apiKey=k&oobCode=SECRET123&mode=signIn&lang=fr");
+    const u = user();
+
+    await u.type(await screen.findByLabelText(/adresse e-mail/i), "autre@example.com");
+    await u.click(screen.getByRole("button", { name: /terminer la connexion/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/invalide ou expiré/i);
+    expect(screen.queryByRole("button", { name: /terminer la connexion/i })).toBeNull();
+    expect(screen.getByRole("button", { name: /recevoir un lien/i })).toBeInTheDocument();
+  });
+});

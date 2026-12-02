@@ -39,7 +39,7 @@ export function SignInPage(props: SignInPageProps): JSX.Element {
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const isReturn = new URLSearchParams(window.location.search).has("oobCode");
-  const [needsEmail] = useState(isReturn && readPendingEmail() === null);
+  const [needsEmail, setNeedsEmail] = useState(isReturn && readPendingEmail() === null);
   const started = useRef(false);
 
   async function attempt(getToken: () => Promise<string>, afterOpen?: () => void, afterFail?: () => void): Promise<void> {
@@ -68,6 +68,7 @@ export function SignInPage(props: SignInPageProps): JSX.Element {
       // Un lien ne sert qu'une fois : après un refus, ni oobCode dans l'adresse ni adresse en attente.
       () => {
         clearPendingEmail();
+        setNeedsEmail(false);
         navigate("/connexion", { replace: true });
       },
     );

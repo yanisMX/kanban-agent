@@ -35,11 +35,13 @@ export function App(props: AppProps): JSX.Element {
 
   const api = useMemo(
     () =>
-      createApiClient(fetchFn, () =>
+      createApiClient(fetchFn, () => {
+        // L'échec de déconnexion concerne la session qui vient de finir, pas la suivante.
+        setSignOutError(null);
         setSession((current) =>
           current.state === "in" ? { state: "out", message: "Session expirée. Reconnectez-vous." } : current,
-        ),
-      ),
+        );
+      }),
     [fetchFn],
   );
 
@@ -79,7 +81,10 @@ export function App(props: AppProps): JSX.Element {
         message={session.message}
         api={api}
         identity={props.identity}
-        onSignedIn={(me) => setSession({ state: "in", me })}
+        onSignedIn={(me) => {
+          setSignOutError(null);
+          setSession({ state: "in", me });
+        }}
       />;
   return (
     <LazyMotion features={domMax}>
