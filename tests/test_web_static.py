@@ -572,3 +572,73 @@ def test_existing_routes_carry_no_new_security_header(
     assert "content-security-policy" not in new.headers
     assert "referrer-policy" not in new.headers
     assert new.headers.get("x-content-type-options") == NOSNIFF[(method, path, bool(headers))]
+
+
+# --- Ticket 15 : balise du nonce du vrai build ----------------------------------------------------
+
+SELF_CLOSED_TAG = '<meta name="csp-nonce" content="__CSP_NONCE__" />'
+ANY_NONCE_TAG = re.compile(r'<meta name="csp-nonce" content="([^"]*)"\s*/?>')
+REAL_INDEX = Path(__file__).resolve().parent.parent / "web" / "index.html"
+
+
+def served_nonce(response: Response) -> str:
+    found = ANY_NONCE_TAG.search(response.text)
+    assert found is not None, "la balise csp-nonce manque dans la réponse"
+    return found.group(1)
+
+
+def fetch_twice(tmp_path: Path, index: str) -> tuple[Response, Response]:
+    """Démarre sur cet index et rend deux pages ; un refus de démarrer est un échec d'assertion."""
+    dist = make_dist(tmp_path, index)
+    try:
+        with open_site(tmp_path, dist) as client:
+            return get_html(client, "/"), get_html(client, "/")
+    except ConfigError as exc:
+        raise AssertionError(f"le serveur refuse de démarrer : {exc}") from None
+
+
+def test_a_self_closed_nonce_tag_starts_and_the_page_carries_the_request_nonce(tmp_path: Path) -> None:
+    first, second = fetch_twice(
+        tmp_path, INDEX.replace('<meta name="csp-nonce" content="__CSP_NONCE__">', SELF_CLOSED_TAG)
+    )
+    assert NONCE_SLOT not in first.text
+    for response in (first, second):
+        nonce = served_nonce(response)
+        assert re.fullmatch(r"[A-Za-z0-9_-]{22,}", nonce)
+        assert f"'nonce-{nonce}'" in csp_directives(response).get("style-src", "")
+    assert served_nonce(first) != served_nonce(second)
+
+
+def test_the_real_build_source_index_is_accepted_by_the_server(tmp_path: Path) -> None:
+    response, _ = fetch_twice(tmp_path, REAL_INDEX.read_text(encoding="utf-8"))
+    assert NONCE_SLOT not in response.text
+    assert f"'nonce-{served_nonce(response)}'" in csp_directives(response).get("style-src", "")
+
+
+@pytest.mark.factory_green_ok(reason="caractérisation : l'emplacement absent est déjà refusé")
+def test_a_self_closed_index_without_the_slot_is_refused(tmp_path: Path) -> None:
+    dist = make_dist(tmp_path, '<html><head><meta name="csp-nonce" content="" /></head></html>')
+    refusal(server_env(tmp_path, WEB_DIST=str(dist)))
+
+
+@pytest.mark.factory_green_ok(reason="caractérisation : l'emplacement présent deux fois est déjà refusé")
+@pytest.mark.parametrize("second", [SELF_CLOSED_TAG, '<meta name="csp-nonce" content="__CSP_NONCE__">'])
+def test_a_slot_present_twice_is_refused_with_a_self_closed_tag(tmp_path: Path, second: str) -> None:
+    dist = make_dist(tmp_path, f"<html><head>{SELF_CLOSED_TAG}{second}</head></html>")
+    refusal(server_env(tmp_path, WEB_DIST=str(dist)))
+
+
+@pytest.mark.factory_green_ok(reason="caractérisation : l'emplacement hors de la balise est déjà refusé")
+@pytest.mark.parametrize(
+    "index",
+    [
+        '<html><head><meta name="other" content="__CSP_NONCE__" /></head></html>',
+        "<html><head><title>__CSP_NONCE__</title></head></html>",
+        f"<html><head>{SELF_CLOSED_TAG}<title>__CSP_NONCE__</title></head></html>",
+    ],
+)
+def test_a_slot_outside_the_nonce_tag_is_refused_with_a_self_closed_tag(
+    tmp_path: Path, index: str
+) -> None:
+    dist = make_dist(tmp_path, index)
+    refusal(server_env(tmp_path, WEB_DIST=str(dist)))

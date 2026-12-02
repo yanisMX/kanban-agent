@@ -1,6 +1,6 @@
 # 15: Balise du nonce du vrai build
 
-Status: ready
+Status: in-progress
 Blocked by: 11
 Spec stories: 57, 60
 Security boundary: yes
