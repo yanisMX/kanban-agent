@@ -72,7 +72,7 @@
       "attempts": 0
     },
     "10": {
-      "phase": "code",
+      "phase": "review",
       "security_boundary": false,
       "review_cycles": 1,
       "security_cycles": 0,

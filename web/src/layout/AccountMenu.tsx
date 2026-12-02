@@ -13,7 +13,9 @@ import { navigate } from "../routing";
 export function AccountMenu(props: { me: Me; onSignOut: () => void }): JSX.Element {
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger>Compte</DropdownMenuTrigger>
+      <DropdownMenuTrigger>
+        Compte <span aria-hidden="true">☰</span>
+      </DropdownMenuTrigger>
       <DropdownMenuContent>
         <DropdownMenuLabel>{props.me.email}</DropdownMenuLabel>
         <DropdownMenuItem onSelect={() => navigate("/")}>Tableau</DropdownMenuItem>

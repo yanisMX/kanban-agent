@@ -442,5 +442,5 @@ Chemin critique : 00 → 02 → 04 → 06 → 07 → 08 → 10 → 11 → 12. Le
 ### Ticket 10 (mobile et accessibilité)
 
 - `TopBar` lit `useMediaQuery("(max-width: 899px)")` : sous 900 px, il montre `AccountMenu` à la place du lien « Administration », de l'adresse et de « Se déconnecter ». `AccountMenu` (`components/ui/dropdown-menu.tsx`, Radix) contient l'adresse, Tableau, Administration (admin) et Se déconnecter.
-- `web/src/styles/index.css` n'existe pas encore : colonnes à 86 % et plein écran restent au ticket 11.
+- `web/src/styles/index.css` (importé par `main.tsx`) : import Tailwind, focus visible, sous 900 px colonnes à 86 % avec aimantation, tiroirs plein écran, barre sur une ligne. Le ticket 11 ne fait que le vérifier. Le bouton « Compte » porte l'icône ☰ en `aria-hidden`.
 - Paquet principal : 152 750 octets gzip.

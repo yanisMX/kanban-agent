@@ -20,21 +20,21 @@ export function TopBar(props: { me: Me; schedule?: Schedule | null; onSignOut: (
         <AccountMenu me={props.me} onSignOut={props.onSignOut} />
       ) : (
         <>
-      {props.me.role === "admin" && (
-        <a
-          href="/administration"
-          onClick={(event) => {
-            event.preventDefault();
-            navigate("/administration");
-          }}
-        >
-          Administration
-        </a>
-      )}
-      <span>{props.me.email}</span>
-      <button type="button" onClick={props.onSignOut}>
-        Se déconnecter
-      </button>
+          {props.me.role === "admin" && (
+            <a
+              href="/administration"
+              onClick={(event) => {
+                event.preventDefault();
+                navigate("/administration");
+              }}
+            >
+              Administration
+            </a>
+          )}
+          <span>{props.me.email}</span>
+          <button type="button" onClick={props.onSignOut}>
+            Se déconnecter
+          </button>
         </>
       )}
     </header>
