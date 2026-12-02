@@ -71,18 +71,20 @@ export function CardDrawer(props: {
           document.getElementById(`card-open-${id}`)?.focus();
         }}
       >
-        <SheetTitle>{title}</SheetTitle>
-        <SheetClose>Fermer</SheetClose>
+        <div className="mb-3 flex items-start justify-between gap-3 border-b border-line pb-3">
+          <SheetTitle className="m-0 text-base font-semibold text-ink">{title}</SheetTitle>
+          <SheetClose className="rounded-[var(--radius)] border border-transparent px-2 py-1 text-muted hover:text-ink">Fermer</SheetClose>
+        </div>
         {card && (
           <>
-            <SheetDescription>{card.description}</SheetDescription>
-            <dl>
+            <SheetDescription className="mb-3 text-sm text-muted">{card.description}</SheetDescription>
+            <dl className="mb-3 grid gap-1 text-sm">
               {fields
                 .filter((field): field is [string, string] => field[1] !== null && field[1] !== "")
                 .map(([label, value]) => (
-                  <div key={label}>
-                    <dt>{label}</dt>
-                    <dd>{value}</dd>
+                  <div key={label} className="flex gap-2">
+                    <dt className="text-muted">{label}</dt>
+                    <dd className="m-0 text-ink">{value}</dd>
                   </div>
                 ))}
             </dl>

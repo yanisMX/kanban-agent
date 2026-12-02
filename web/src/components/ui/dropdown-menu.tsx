@@ -13,7 +13,7 @@ export function DropdownMenuContent(props: ComponentProps<typeof DropdownMenuPri
     <DropdownMenuPrimitive.Portal>
       <DropdownMenuPrimitive.Content
         align="end"
-        className={`min-w-48 border bg-neutral-900 p-1 ${className ?? ""}`}
+        className={`min-w-48 rounded-[var(--radius)] border border-line-2 bg-raised p-1 text-sm text-ink ${className ?? ""}`}
         {...rest}
       />
     </DropdownMenuPrimitive.Portal>

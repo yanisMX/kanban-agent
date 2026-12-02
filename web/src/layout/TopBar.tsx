@@ -9,7 +9,7 @@ export function TopBar(props: { me: Me; schedule?: Schedule | null; onSignOut: (
   const { schedule } = props;
   const narrow = useMediaQuery("(max-width: 899px)");
   return (
-    <header className="px-4 py-2">
+    <header className="px-5 py-2 max-[899px]:px-3.5">
       {schedule && (
         <span>
           {money(schedule.spent_usd)} / {money(schedule.daily_budget_usd)} aujourd'hui
@@ -32,7 +32,7 @@ export function TopBar(props: { me: Me; schedule?: Schedule | null; onSignOut: (
             </a>
           )}
           <span>{props.me.email}</span>
-          <button type="button" onClick={props.onSignOut}>
+          <button type="button" className="btn-ghost" onClick={props.onSignOut}>
             Se déconnecter
           </button>
         </>

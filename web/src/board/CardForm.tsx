@@ -88,13 +88,13 @@ export function CardForm(props: {
 
   function field(name: FieldName, control: JSX.Element, required = false): JSX.Element {
     return (
-      <div key={name}>
-        <label htmlFor={`card-form-${name}`}>
+      <div key={name} className="flex flex-col gap-1">
+        <label htmlFor={`card-form-${name}`} className="text-xs text-muted">
           {FIELD_LABELS[name]}
           {required ? " *" : ""}
         </label>
         {control}
-        {errors[name] !== undefined && <p id={`card-form-${name}-error`}>{errors[name]}</p>}
+        {errors[name] !== undefined && <p id={`card-form-${name}-error`} className="m-0 text-xs text-bad">{errors[name]}</p>}
       </div>
     );
   }
@@ -127,14 +127,16 @@ export function CardForm(props: {
   return (
     <Sheet open onOpenChange={(open) => !open && onClose()}>
       <SheetContent aria-describedby={undefined}>
-        <SheetTitle>Nouvelle carte</SheetTitle>
-        <SheetClose>Fermer</SheetClose>
-        {metaState.state === "failed" && <p>Impossible de charger le formulaire. Réessayez.</p>}
+        <div className="mb-3 flex items-start justify-between gap-3 border-b border-line pb-3">
+          <SheetTitle className="m-0 text-base font-semibold text-ink">Nouvelle carte</SheetTitle>
+          <SheetClose className="rounded-[var(--radius)] border border-transparent px-2 py-1 text-muted hover:text-ink">Fermer</SheetClose>
+        </div>
+        {metaState.state === "failed" && <p className="text-sm text-bad">Impossible de charger le formulaire. Réessayez.</p>}
         {meta !== null && (
-          <form noValidate onSubmit={(event) => void submit(event)}>
-            <p>Les champs obligatoires sont marqués d'une étoile (*).</p>
+          <form noValidate onSubmit={(event) => void submit(event)} className="flex flex-col gap-3">
+            <p className="m-0 text-xs text-muted">Les champs obligatoires sont marqués d'une étoile (*).</p>
             {summary.length > 0 && (
-              <div role="alert">
+              <div role="alert" className="rounded-[var(--radius)] border border-bad bg-bad-soft p-2 text-sm text-bad">
                 <ul>
                   {summary.map((message, index) => (
                     <li key={index}>{message}</li>

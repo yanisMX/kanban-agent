@@ -8,11 +8,11 @@ export function RunsPanel(props: { runs: Run[]; total: number }): JSX.Element | 
   if (props.runs.length === 0) return null;
   return (
     <Collapsible>
-      <CollapsibleTrigger>
+      <CollapsibleTrigger className="my-2 text-sm text-muted">
         Exécutions ({props.runs.length}) — {money(props.total)}
       </CollapsibleTrigger>
       <CollapsibleContent>
-        <ul>
+        <ul className="m-0 list-none p-0 text-xs text-muted">
           {props.runs.map((run) => (
             <li key={run.id}>
               {run.status}

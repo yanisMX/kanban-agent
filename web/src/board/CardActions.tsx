@@ -81,8 +81,8 @@ function EditForm(props: {
 
   function text(name: FieldName): JSX.Element {
     return (
-      <div key={name}>
-        <label htmlFor={`card-edit-${name}`}>{EDIT_LABELS[name]}</label>
+      <div key={name} className="flex flex-col gap-1">
+        <label htmlFor={`card-edit-${name}`} className="text-xs text-muted">{EDIT_LABELS[name]}</label>
         <input id={`card-edit-${name}`} type="text" value={values[name]} onChange={(e) => set(name, e.target.value)} />
       </div>
     );
@@ -90,8 +90,8 @@ function EditForm(props: {
 
   function select(name: FieldName, options: string[], label: (value: string) => string, optional: boolean): JSX.Element {
     return (
-      <div key={name}>
-        <label htmlFor={`card-edit-${name}`}>{EDIT_LABELS[name]}</label>
+      <div key={name} className="flex flex-col gap-1">
+        <label htmlFor={`card-edit-${name}`} className="text-xs text-muted">{EDIT_LABELS[name]}</label>
         <select id={`card-edit-${name}`} value={values[name]} onChange={(e) => set(name, e.target.value)}>
           {optional && <option value="">Choisir…</option>}
           {options.map((option) => (
@@ -105,7 +105,7 @@ function EditForm(props: {
   }
 
   return (
-    <form noValidate onSubmit={(event) => void submit(event)}>
+    <form noValidate onSubmit={(event) => void submit(event)} className="mt-3 flex flex-col gap-3">
       {errors.length > 0 && (
         <div role="alert">
           <ul>
@@ -117,7 +117,7 @@ function EditForm(props: {
       )}
       {text("title")}
       <div>
-        <label htmlFor="card-edit-description">Description</label>
+        <label htmlFor="card-edit-description" className="text-xs text-muted">Description</label>
         <textarea
           id="card-edit-description"
           value={values.description}
@@ -134,7 +134,7 @@ function EditForm(props: {
       <button type="submit" disabled={sending}>
         Enregistrer
       </button>
-      <button type="button" onClick={props.onCancel}>
+      <button type="button" className="btn-ghost" onClick={props.onCancel}>
         Annuler la modification
       </button>
     </form>
@@ -215,16 +215,16 @@ export function CardActions(props: {
   }
 
   return (
-    <div>
-      {error !== null && <p role="alert">{error}</p>}
+    <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-3">
+      {error !== null && <p role="alert" className="m-0 w-full text-sm text-bad">{error}</p>}
       {withComment && (
-        <div>
-          <label htmlFor="card-comment">Commentaire</label>
+        <div className="flex w-full flex-col gap-1">
+          <label htmlFor="card-comment" className="text-xs text-muted">Commentaire</label>
           <textarea id="card-comment" value={comment} onChange={(e) => setComment(e.target.value)} />
         </div>
       )}
       {actions.map((action) => (
-        <button key={action.label} type="button" disabled={busy} onClick={() => void run(action)}>
+        <button key={action.label} type="button" className={action.label === "Annuler" ? "btn-ghost" : undefined} disabled={busy} onClick={() => void run(action)}>
           {action.label}
         </button>
       ))}
@@ -234,19 +234,20 @@ export function CardActions(props: {
         </button>
       )}
       {canEdit(card) && meta !== null && (
-        <button type="button" onClick={() => setEditing(true)}>
+        <button type="button" className="btn-ghost" onClick={() => setEditing(true)}>
           Modifier
         </button>
       )}
       <AlertDialog>
         <AlertDialogTrigger asChild>
-          <button type="button">Supprimer</button>
+          <button type="button" className="btn-danger">Supprimer</button>
         </AlertDialogTrigger>
         <AlertDialogContent>
           <AlertDialogTitle>Supprimer cette carte ?</AlertDialogTitle>
           <AlertDialogDescription>La carte et son fil seront supprimés.</AlertDialogDescription>
-          <AlertDialogCancel>Annuler</AlertDialogCancel>
+          <AlertDialogCancel className="btn-ghost">Annuler</AlertDialogCancel>
           <AlertDialogAction
+            className="btn-danger"
             onClick={() =>
               void guarded(async () => {
                 await api.deleteCard(card.id);

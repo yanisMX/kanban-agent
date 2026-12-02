@@ -100,13 +100,13 @@ export function SignInPage(props: SignInPageProps): JSX.Element {
   const shown = error ?? props.message ?? null;
 
   return (
-    <main>
-      <h1>Connexion</h1>
-      {shown ? <p role="alert">{shown}</p> : null}
-      {sent ? <p role="status">Lien envoyé. Ouvrez-le depuis votre messagerie.</p> : null}
+    <main className="mx-auto flex max-w-sm flex-col gap-4 p-6">
+      <h1 className="m-0 text-lg font-semibold text-ink">Connexion</h1>
+      {shown ? <p role="alert" className="m-0 text-sm text-bad">{shown}</p> : null}
+      {sent ? <p role="status" className="m-0 text-sm text-ok">Lien envoyé. Ouvrez-le depuis votre messagerie.</p> : null}
       {needsEmail ? (
-        <form onSubmit={complete}>
-          <label>
+        <form onSubmit={complete} className="flex flex-col gap-3">
+          <label className="flex flex-col gap-1 text-xs text-muted">
             Adresse e-mail
             <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
           </label>
@@ -116,8 +116,8 @@ export function SignInPage(props: SignInPageProps): JSX.Element {
         </form>
       ) : (
         <>
-          <form onSubmit={(e) => void send(e)}>
-            <label>
+          <form onSubmit={(e) => void send(e)} className="flex flex-col gap-3">
+            <label className="flex flex-col gap-1 text-xs text-muted">
               Adresse e-mail
               <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
             </label>

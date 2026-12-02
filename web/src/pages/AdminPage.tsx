@@ -29,6 +29,7 @@ function AmountField(props: {
   const [draft, setDraft] = useState(String(props.value));
   return (
     <form
+      className="flex items-end gap-2"
       onSubmit={(event: FormEvent) => {
         event.preventDefault();
         const amount = parseAmount(draft);
@@ -77,14 +78,14 @@ export function AdminPage(props: { api: ApiClient }): JSX.Element {
   }
 
   return (
-    <main>
-      <h1>Administration</h1>
-      {error !== "" && <p role="alert">{error}</p>}
-      <section aria-labelledby="admin-accounts">
-        <h2 id="admin-accounts">Comptes</h2>
-        <ul>
+    <main className="mx-auto flex max-w-3xl flex-col gap-6 p-5">
+      <h1 className="m-0 text-lg font-semibold text-ink">Administration</h1>
+      {error !== "" && <p role="alert" className="m-0 rounded-[var(--radius)] border border-bad bg-bad-soft p-2 text-sm text-bad">{error}</p>}
+      <section aria-labelledby="admin-accounts" className="flex flex-col gap-2 rounded-[var(--radius)] border border-line bg-panel p-4">
+        <h2 id="admin-accounts" className="m-0 text-xs font-semibold uppercase tracking-wide text-muted">Comptes</h2>
+        <ul className="m-0 flex list-none flex-col gap-3 p-0 text-sm">
           {users.map((account) => (
-            <li key={account.id}>
+            <li key={account.id} className="flex flex-wrap items-center gap-2 border-b border-line pb-3">
               <span>{account.email}</span> <span>{account.role === "admin" ? "Administrateur" : "Membre"}</span>{" "}
               <span>{account.status === "active" ? "Actif" : "Désactivé"}</span>{" "}
               <span>{money(account.spent_today_usd)}</span>
@@ -96,7 +97,7 @@ export function AdminPage(props: { api: ApiClient }): JSX.Element {
                 onInvalid={() => setError("Plafond invalide.")}
               />
               {account.status === "active" ? (
-                <button type="button" onClick={() => void run(() => api.admin.updateUser(account.id, { status: "disabled" }))}>
+                <button type="button" className="btn-danger" onClick={() => void run(() => api.admin.updateUser(account.id, { status: "disabled" }))}>
                   Désactiver
                 </button>
               ) : (
@@ -108,16 +109,16 @@ export function AdminPage(props: { api: ApiClient }): JSX.Element {
           ))}
         </ul>
       </section>
-      <section aria-labelledby="admin-invitations">
-        <h2 id="admin-invitations">Invitations</h2>
-        <ul>
+      <section aria-labelledby="admin-invitations" className="flex flex-col gap-2 rounded-[var(--radius)] border border-line bg-panel p-4">
+        <h2 id="admin-invitations" className="m-0 text-xs font-semibold uppercase tracking-wide text-muted">Invitations</h2>
+        <ul className="m-0 flex list-none flex-col gap-3 p-0 text-sm">
           {invitations.map((invitation) => (
-            <li key={invitation.id}>
+            <li key={invitation.id} className="flex flex-wrap items-center gap-2">
               <span>{invitation.email}</span>
               {invitation.consumed_at ? (
-                <span>utilisée</span>
+                <span className="text-muted">utilisée</span>
               ) : (
-                <button type="button" onClick={() => void run(() => api.admin.revoke(invitation.id))}>
+                <button type="button" className="btn-danger" onClick={() => void run(() => api.admin.revoke(invitation.id))}>
                   Retirer
                 </button>
               )}
@@ -125,6 +126,7 @@ export function AdminPage(props: { api: ApiClient }): JSX.Element {
           ))}
         </ul>
         <form
+          className="mt-2 flex items-end gap-2"
           onSubmit={(event: FormEvent) => {
             event.preventDefault();
             void run(async () => {
@@ -140,8 +142,8 @@ export function AdminPage(props: { api: ApiClient }): JSX.Element {
           <button type="submit">Inviter</button>
         </form>
       </section>
-      <section aria-labelledby="admin-key">
-        <h2 id="admin-key">Clé API</h2>
+      <section aria-labelledby="admin-key" className="flex flex-col gap-2 rounded-[var(--radius)] border border-line bg-panel p-4">
+        <h2 id="admin-key" className="m-0 text-xs font-semibold uppercase tracking-wide text-muted">Clé API</h2>
         {settings && (
           <AmountField
             key={settings.api_key_daily_budget_usd}

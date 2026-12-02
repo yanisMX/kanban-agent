@@ -8,9 +8,9 @@ export function Thread(props: { comments: Comment[] }): JSX.Element | null {
   return (
     <ul aria-label="Commentaires" className="flex flex-col gap-2">
       {props.comments.map((comment) => (
-        <li key={comment.id} className={comment.author === "user" ? "self-end text-right" : "self-start"}>
-          <span className="text-xs">{actorLabel(comment.author)}</span>
-          <p>{comment.body}</p>
+        <li key={comment.id} className={`max-w-[85%] rounded-[var(--radius)] border border-line bg-raised px-3 py-2 text-sm ${comment.author === "user" ? "self-end text-right" : "self-start"}`}>
+          <span className="text-xs text-muted">{actorLabel(comment.author)}</span>
+          <p className="m-0 text-ink">{comment.body}</p>
         </li>
       ))}
     </ul>

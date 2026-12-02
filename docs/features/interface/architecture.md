@@ -460,4 +460,5 @@ Chemin critique : 00 → 02 → 04 → 06 → 07 → 08 → 10 → 11 → 12. Le
 
 - `index.css` : les jetons de la maquette sont déclarés dans `@theme` sous `--color-<nom>` (classes `bg-panel`, `text-bad`, `ring-accent`…) et `--radius`. Boutons, champs et barre du haut ont un style de base dans ce fichier. Le focus utilise `--color-accent`.
 - Le plein écran sous 900 px passe par la classe `.drawer-panel`, posée par `SheetContent` (tiroir de détail et de création) ; `[role="dialog"]` n'est plus visé. `faint` reste réservé au décor (contraste 3:1).
-- Styles posés : `TopBar` (`px-4`), `CardTile` (anneau `ring-accent`, pastille `text-bad` en Échec), `AgentWorking` (`text-agent`). Les autres composants gardent leur balisage ; leur habillage fin reste à faire.
+- Styles posés sur tous les composants du ticket : `TopBar` (`px-5`, barre collante translucide), `Board`/`Column` (`.col-body` sur `--panel`, en-têtes `--muted`), `CardTile` (anneau `ring-accent`, pastilles `-soft` choisies par `badge.kind` : `bad`, `warn`, `ok`), `AgentWorking` (`text-agent`), tiroir (tête, corps, pied), formulaires, `AdminPage`, `SignInPage`, `NotFoundPage`, `components/ui/*`.
+- `index.css` définit les boutons `button.btn-danger` (Supprimer, Désactiver, Retirer) et `button.btn-ghost` (Annuler, Modifier, Se déconnecter, Compte), en plus du primaire (`type=submit`).
