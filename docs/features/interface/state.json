@@ -79,9 +79,9 @@
       "attempts": 0
     },
     "11": {
-      "phase": "review",
+      "phase": "tests-fix",
       "security_boundary": true,
-      "review_cycles": 0,
+      "review_cycles": 1,
       "security_cycles": 0,
       "attempts": 0
     },
@@ -103,6 +103,13 @@
       "phase": "done",
       "security_boundary": false,
       "review_cycles": 2,
+      "security_cycles": 0,
+      "attempts": 0
+    },
+    "15": {
+      "phase": "ready",
+      "security_boundary": true,
+      "review_cycles": 0,
       "security_cycles": 0,
       "attempts": 0
     }
