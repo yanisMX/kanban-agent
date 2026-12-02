@@ -234,3 +234,26 @@ describe("refus de POST /api/session", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(/service d'identité indisponible, réessayez/i);
   });
 });
+
+describe("connexion par lien e-mail : retour refusé", () => {
+  const LINK_PATH = "/connexion?apiKey=k&oobCode=SECRET123&mode=signIn&lang=fr";
+
+  it("retire oobCode de l'adresse et oublie l'adresse en attente après un refus du serveur", async () => {
+    savePendingEmail(PENDING_KEY_PROBE);
+    mount(signedOutHttp({ status: 403, body: { error: "access_denied", detail: "Refusé." } }), createFakeIdentity(), LINK_PATH);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/accès sur invitation/i);
+    expect(window.location.href).not.toContain("oobCode");
+    expect(window.location.pathname).toBe("/connexion");
+    expect(readPendingEmail()).toBeNull();
+  });
+
+  it("retire oobCode de l'adresse quand le lien est invalide", async () => {
+    savePendingEmail(PENDING_KEY_PROBE);
+    mount(signedOutHttp(), failWith("invalid_link"), LINK_PATH);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/invalide ou expiré/i);
+    expect(window.location.href).not.toContain("oobCode");
+    expect(readPendingEmail()).toBeNull();
+  });
+});

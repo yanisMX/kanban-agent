@@ -37,9 +37,12 @@ export function createFirebaseIdentity(fetchFn: typeof fetch): Identity {
     loaded: Awaited<ReturnType<typeof load>>,
     user: { getIdToken(): Promise<string> },
   ): Promise<string> {
-    const token = await user.getIdToken();
-    await loaded.sdk.signOut(loaded.auth);
-    return token;
+    // La session Firebase ne survit jamais à l'échange, même si getIdToken lève (appareil partagé).
+    try {
+      return await user.getIdToken();
+    } finally {
+      await loaded.sdk.signOut(loaded.auth);
+    }
   }
 
   return {

@@ -42,7 +42,7 @@ export function SignInPage(props: SignInPageProps): JSX.Element {
   const [needsEmail] = useState(isReturn && readPendingEmail() === null);
   const started = useRef(false);
 
-  async function attempt(getToken: () => Promise<string>, afterOpen?: () => void): Promise<void> {
+  async function attempt(getToken: () => Promise<string>, afterOpen?: () => void, afterFail?: () => void): Promise<void> {
     if (!api || !identity) return;
     setBusy(true);
     setError(null);
@@ -51,6 +51,7 @@ export function SignInPage(props: SignInPageProps): JSX.Element {
       afterOpen?.();
       onSignedIn?.(me);
     } catch (failure) {
+      afterFail?.();
       setError(messageFor(failure));
       setBusy(false);
     }
@@ -63,6 +64,11 @@ export function SignInPage(props: SignInPageProps): JSX.Element {
       () => {
         clearPendingEmail();
         navigate("/", { replace: true });
+      },
+      // Un lien ne sert qu'une fois : après un refus, ni oobCode dans l'adresse ni adresse en attente.
+      () => {
+        clearPendingEmail();
+        navigate("/connexion", { replace: true });
       },
     );
   }

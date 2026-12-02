@@ -67,7 +67,7 @@ Points mineurs des reviews de `interface` (tickets 00 à 13), regroupés et déd
 - [ ] `architecture.md` ligne 94 (« Interfaces ») : balise « avec ou sans ` /` final » (15-security-1).
 
 ## Sécurité finale (priorité : avant le critère 36 en production)
-- [ ] **[auth]** `App.tsx` : `DELETE /api/session` en échec hors 401 → afficher l'erreur et rester connecté (déjà listé en 02 ; recommandé avant le critère 36).
-- [ ] **[auth]** `firebase.ts` : `signOut` dans un `finally` autour de `getIdToken` (déjà listé en 03).
-- [ ] **[auth]** `SignInPage.tsx` : adresse remplacée par `/connexion` après chaque tentative par lien (déjà listé en 03).
+- [x] **[auth]** `App.tsx` : `DELETE /api/session` en échec hors 401 → afficher l'erreur et rester connecté (déjà listé en 02 ; recommandé avant le critère 36).
+- [x] **[auth]** `firebase.ts` : `signOut` dans un `finally` autour de `getIdToken` (déjà listé en 03).
+- [x] **[auth]** `SignInPage.tsx` : adresse remplacée par `/connexion` après chaque tentative par lien (déjà listé en 03).
 - [ ] `.dockerignore` : `**/.env*` (final-security).

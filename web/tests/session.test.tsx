@@ -176,3 +176,37 @@ describe("routage", () => {
     expect(screen.queryByText("Page introuvable")).toBeNull();
   });
 });
+
+describe("déconnexion en échec sur un appareil partagé", () => {
+  it("garde la session et l'annonce quand DELETE /api/session répond 500", async () => {
+    const http = createFakeHttp({
+      "DELETE /api/session": { status: 500, body: { error: "internal", detail: "Erreur interne." } },
+    });
+    mount(http);
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await screen.findByText(ME.email);
+
+    await user.click(screen.getByRole("button", { name: "Se déconnecter" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/déconnexion impossible/i);
+    expect(signOutButton()).toBeInTheDocument();
+    expect(screen.getByText(ME.email)).toBeInTheDocument();
+    expect(signInHeading()).toBeNull();
+  });
+
+  it("garde la session et l'annonce quand le réseau coupe pendant DELETE /api/session", async () => {
+    const http = createFakeHttp({
+      "DELETE /api/session": () => {
+        throw new TypeError("Failed to fetch");
+      },
+    });
+    mount(http);
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await screen.findByText(ME.email);
+
+    await user.click(screen.getByRole("button", { name: "Se déconnecter" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/déconnexion impossible/i);
+    expect(signOutButton()).toBeInTheDocument();
+  });
+});
