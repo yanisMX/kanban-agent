@@ -85,7 +85,7 @@ Une application web d'une page (React, TypeScript, Vite), servie par le même se
 
 ### Mobile et accessibilité
 
-52. En tant qu'utilisateur sur téléphone, je veux faire défiler les colonnes une à une, avec aimantation, afin de lire chaque colonne en entier.
+52. En tant qu'utilisateur sur téléphone, je veux voir les colonnes empilées de haut en bas, afin de lire tout le tableau d'un seul défilement vertical. (Modifié le 2026-12-02 à la demande de l'élève : remplace le défilement horizontal avec aimantation.)
 53. En tant qu'utilisateur sur téléphone, je veux des tiroirs en plein écran, afin de lire et d'écrire confortablement.
 54. En tant qu'utilisateur sur téléphone, je veux une barre du haut sur une ligne et un menu « Compte » (☰) avec mon adresse, Tableau, Administration et Déconnexion, afin d'accéder à tout.
 55. En tant qu'utilisateur au clavier, je veux atteindre chaque action, avec un focus visible et piégé dans le tiroir ouvert, afin d'utiliser l'outil sans souris.
@@ -159,7 +159,7 @@ Une application web d'une page (React, TypeScript, Vite), servie par le même se
 33. `make check` lance aussi la vérification des types, le lint, les tests et le build du front. Chacune de ces étapes fait échouer `make check` si elle échoue. La CI fait de même. (61)
 34. Le build du front affiche la taille du paquet principal, sous 200 Ko compressé (gzip) ; `make check` échoue au-delà. Sur le tableau avec 30 cartes, le décalage de mise en page cumulé (CLS) reste sous 0,1, mesuré par la capture du bout en bout. (61)
 35. L'image Docker construit le front dans une étape séparée (Node épinglé), puis ne copie que les fichiers construits. L'image finale ne contient ni Node ni `node_modules`. (60)
-36. **Production** : après déploiement par le pipeline, `/` affiche la page de connexion en HTTPS, la CSP est présente, l'élève se connecte par lien e-mail et par Google, voit ses cartes 1 à 3, crée une carte, la suit jusqu'à « En revue », télécharge le livrable et la passe « Terminé ». Sur un téléphone, le tableau défile colonne par colonne.
+36. **Production** : après déploiement par le pipeline, `/` affiche la page de connexion en HTTPS, la CSP est présente, l'élève se connecte par lien e-mail et par Google, voit ses cartes 1 à 3, crée une carte, la suit jusqu'à « En revue », télécharge le livrable et la passe « Terminé ». Sur un téléphone, les colonnes s'empilent de haut en bas.
 
 ## Implementation Decisions
 

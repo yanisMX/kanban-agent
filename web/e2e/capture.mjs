@@ -4,7 +4,8 @@
 // Une seule fois : npm i --prefix ~/.cache/kanban-capture playwright-core (hors du dépôt : gitleaks).
 // Puis : node web/e2e/capture.mjs <dossier de sortie>
 // Sort avec le code 1 sur : erreur JavaScript, violation de CSP (I6), débordement à 390 px,
-// CLS au moins 0,1 avec 30 cartes, animation sous reducedMotion "reduce" après un déplacement.
+// CLS au moins 0,1 avec 30 cartes, animation sous reducedMotion "reduce" après un déplacement,
+// colonnes non empilées sur toute la largeur à 390 px.
 import { createRequire } from "node:module";
 import { mkdirSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
@@ -77,6 +78,18 @@ async function check(browser, profile) {
   if (cls >= 0.1) fail(profile.name, `CLS ${cls.toFixed(3)} >= 0.1`);
   if (profile.narrow && innerWidth !== 390) fail(profile.name, `largeur ${innerWidth} au lieu de 390`);
   if (scrollWidth > innerWidth) fail(profile.name, `débordement horizontal ${scrollWidth} > ${innerWidth}`);
+  // Téléphone : les 4 colonnes s'empilent de haut en bas, chacune sur toute la largeur de la page.
+  if (profile.narrow) {
+    const boxes = await page.evaluate(() =>
+      [...document.querySelectorAll("section.col")]
+        .map((c) => c.getBoundingClientRect())
+        .map((r) => ({ x: r.x, y: r.y, width: r.width })),
+    );
+    const content = innerWidth - 32;
+    const stacked = boxes.every((b, i) => i === 0 || b.y > boxes[i - 1].y);
+    const full = boxes.every((b) => Math.abs(b.width - content) <= 2 && Math.abs(b.x - boxes[0].x) <= 1);
+    if (boxes.length !== 4 || !stacked || !full) fail(profile.name, `colonnes non empilées : ${JSON.stringify(boxes)}`);
+  }
   await page.screenshot({ path: join(out, `${profile.name}.png`) });
   console.log(`${profile.name} : ${cards} cartes, CLS ${cls.toFixed(3)}, largeur ${scrollWidth}/${innerWidth}`);
   await context.close();
