@@ -6,6 +6,8 @@ doit jamais atteindre la production (I21) : il écoute `127.0.0.1` seulement et 
 (chaque détecteur nommé par le ticket) et vérifient sa syntaxe par `node --check`.
 """
 
+import json
+import os
 import re
 import shutil
 import subprocess
@@ -192,3 +194,163 @@ def test_capture_script_fails_on_an_animation_under_reduced_motion_after_a_move(
 
 def test_capture_script_exits_with_a_failure_code() -> None:
     assert re.search(r"process\.(exit\(\s*1\s*\)|exitCode\s*=\s*1)", _capture())
+
+
+# --- main : l'adresse par défaut ---------------------------------------------------------------------
+
+
+@pytest.mark.factory_green_ok(
+    reason="main écoute déjà 127.0.0.1 par défaut ; test de garde du cas permis"
+)
+def test_main_starts_on_loopback_by_default(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: dict[str, Any] = {}
+
+    def run(*_args: Any, **kwargs: Any) -> None:
+        seen.update(kwargs)
+
+    monkeypatch.setattr(uvicorn, "run", run)
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text(INDEX)
+    code = main(["--dist", str(dist), "--work", str(tmp_path / "work")])
+    assert code == 0
+    assert seen.get("host") == "127.0.0.1"
+
+
+# --- base existante : jamais 60 cartes ----------------------------------------------------------------
+
+
+def test_an_existing_database_is_refused_or_left_at_thirty_cards(tmp_path: Path) -> None:
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text(INDEX)
+    build_app(tmp_path / "work", dist)
+    try:
+        app = build_app(tmp_path / "work", dist)
+    except Exception:
+        return
+    client = TestClient(app, base_url=ORIGIN)
+    assert len(_cards(client, _login(client))) == 30
+
+
+# --- capture.mjs contre un faux playwright-core -------------------------------------------------------
+
+FAKE_PLAYWRIGHT = """
+const WAITING = { id: "c1", status: "needs_info", failed: false };
+const S = JSON.parse(process.env.FAKE_SCENARIO || "{}");
+const page = (width) => ({
+  on(event, cb) { if (event === "pageerror" && S.pageerror) cb(new Error(S.pageerror)); },
+  async addInitScript() {},
+  async goto() {},
+  async waitForSelector() {},
+  async waitForTimeout() {},
+  locator() { return { count: async () => 30 }; },
+  async screenshot() {},
+  async evaluate(fn) {
+    const text = String(fn);
+    if (text.includes("getAnimations")) {
+      return (S.animations || {})[String(width)] || 0;
+    }
+    return {
+      csp: S.csp || [],
+      cls: S.cls ?? 0.05,
+      scrollWidth: width === 390 && S.scrollWidth ? S.scrollWidth : width,
+      innerWidth: width,
+    };
+  },
+});
+const context = (options) => {
+  const width = options.viewport.width;
+  return {
+    request: {
+      post: async () => ({ ok: () => true, status: () => 200 }),
+      get: async () => ({ json: async () => ({ cards: [WAITING] }) }),
+    },
+    newPage: async () => page(width),
+    close: async () => {},
+  };
+};
+exports.devices = { "iPhone 13": { viewport: { width: 390, height: 844 } } };
+exports.chromium = {
+  launch: async () => ({ newContext: async (options) => context(options), close: async () => {} }),
+};
+"""
+
+
+def _run_capture(tmp_path: Path, scenario: dict[str, Any]) -> tuple[int, str]:
+    node = shutil.which("node")
+    assert node, "node est absent"
+    assert CAPTURE.is_file(), "web/e2e/capture.mjs est absent"
+    home = tmp_path / "playwright-home"
+    module = home / "node_modules" / "playwright-core"
+    module.mkdir(parents=True)
+    (module / "index.js").write_text(FAKE_PLAYWRIGHT)
+    (tmp_path / "chrome").write_text("")
+    env = {
+        **os.environ,
+        "HOME": str(tmp_path / "home"),
+        "KANBAN_CAPTURE_HOME": str(home),
+        "KANBAN_CAPTURE_CHROME": str(tmp_path / "chrome"),
+        "FAKE_SCENARIO": json.dumps(scenario),
+    }
+    result = subprocess.run(
+        [node, str(CAPTURE), str(tmp_path / "out")], capture_output=True, text=True, env=env, timeout=60
+    )
+    return result.returncode, result.stdout + result.stderr
+
+
+def _failure_lines(output: str) -> list[str]:
+    return [line for line in output.splitlines() if line.startswith("ÉCHEC")]
+
+
+def test_capture_exits_zero_when_no_detector_triggers(tmp_path: Path) -> None:
+    code, output = _run_capture(tmp_path, {})
+    assert code == 0, output
+    assert not _failure_lines(output), output
+    assert "iphone reduce" in output, "le contrôle reduce doit aussi tourner sur l'iPhone 13"
+    assert "bureau reduce" in output
+
+
+def test_capture_fails_on_a_javascript_error(tmp_path: Path) -> None:
+    code, output = _run_capture(tmp_path, {"pageerror": "boom-js"})
+    assert code == 1, output
+    assert any("erreur JavaScript" in line and "boom-js" in line for line in _failure_lines(output)), (
+        output
+    )
+
+
+def test_capture_fails_on_a_csp_violation(tmp_path: Path) -> None:
+    code, output = _run_capture(tmp_path, {"csp": ["script-src-elem https://evil.example/x.js"]})
+    assert code == 1, output
+    assert any(
+        "violation de CSP" in line and "evil.example" in line for line in _failure_lines(output)
+    ), output
+
+
+def test_capture_fails_on_overflow_at_390_px(tmp_path: Path) -> None:
+    code, output = _run_capture(tmp_path, {"scrollWidth": 400})
+    assert code == 1, output
+    assert any("débordement" in line and "iphone" in line for line in _failure_lines(output)), output
+
+
+def test_capture_fails_on_a_layout_shift_of_exactly_0_1(tmp_path: Path) -> None:
+    code, output = _run_capture(tmp_path, {"cls": 0.1})
+    assert code == 1, output
+    assert any("CLS" in line for line in _failure_lines(output)), output
+
+
+def test_capture_accepts_a_layout_shift_below_0_1(tmp_path: Path) -> None:
+    code, output = _run_capture(tmp_path, {"cls": 0.09})
+    assert code == 0, output
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_capture_fails_on_an_animation_under_reduced_motion_on_each_profile(
+    tmp_path: Path, width: int
+) -> None:
+    code, output = _run_capture(tmp_path, {"animations": {str(width): 1}})
+    name = "bureau" if width == 1440 else "iphone"
+    assert code == 1, output
+    assert any(f"{name} reduce" in line and "animation" in line for line in _failure_lines(output)), (
+        output
+    )
