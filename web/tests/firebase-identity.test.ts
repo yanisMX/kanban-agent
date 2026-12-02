@@ -136,3 +136,32 @@ describe("createFirebaseIdentity : codes d'erreur traduits en IdentityFailure", 
     expect((error as Error).message).toBe("unavailable");
   });
 });
+
+describe("createFirebaseIdentity : déconnexion même en échec", () => {
+  it("appelle signOut quand getIdToken lève, puis rejette en IdentityFailure", async () => {
+    user.getIdToken.mockImplementationOnce(async () => {
+      calls.push("getIdToken");
+      throw new Error("réseau coupé");
+    });
+
+    const failure = await failureOf(() => createFirebaseIdentity(configFetch()).signInWithGoogle());
+
+    expect(failure).toBeInstanceOf(IdentityFailure);
+    expect(calls).toEqual(["getIdToken", "signOut"]);
+  });
+});
+
+describe("createFirebaseIdentity : signOut qui échoue", () => {
+  it("ne rend aucun jeton quand signOut rejette après un getIdToken réussi", async () => {
+    vi.mocked(authSdk.signOut).mockImplementationOnce(async () => {
+      calls.push("signOut");
+      throw new Error("réseau coupé");
+    });
+
+    const failure = await failureOf(() => createFirebaseIdentity(configFetch()).signInWithGoogle());
+
+    expect(failure).toBeInstanceOf(IdentityFailure);
+    expect((failure as IdentityFailure).message).toBe("unavailable");
+    expect(calls).toEqual(["getIdToken", "signOut"]);
+  });
+});

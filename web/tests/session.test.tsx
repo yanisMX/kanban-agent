@@ -176,3 +176,69 @@ describe("routage", () => {
     expect(screen.queryByText("Page introuvable")).toBeNull();
   });
 });
+
+describe("déconnexion en échec sur un appareil partagé", () => {
+  it("garde la session et l'annonce quand DELETE /api/session répond 500", async () => {
+    const http = createFakeHttp({
+      "DELETE /api/session": { status: 500, body: { error: "internal", detail: "Erreur interne." } },
+    });
+    mount(http);
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await screen.findByText(ME.email);
+
+    await user.click(screen.getByRole("button", { name: "Se déconnecter" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/déconnexion impossible/i);
+    expect(signOutButton()).toBeInTheDocument();
+    expect(screen.getByText(ME.email)).toBeInTheDocument();
+    expect(signInHeading()).toBeNull();
+  });
+
+  it("garde la session et l'annonce quand le réseau coupe pendant DELETE /api/session", async () => {
+    const http = createFakeHttp({
+      "DELETE /api/session": () => {
+        throw new TypeError("Failed to fetch");
+      },
+    });
+    mount(http);
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await screen.findByText(ME.email);
+
+    await user.click(screen.getByRole("button", { name: "Se déconnecter" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/déconnexion impossible/i);
+    expect(signOutButton()).toBeInTheDocument();
+  });
+});
+
+describe("message d'échec de déconnexion et session suivante", () => {
+  it("n'affiche plus « Déconnexion impossible » à la personne qui se reconnecte après une expiration", async () => {
+    let expired = false;
+    const http = createFakeHttp({
+      "DELETE /api/session": { status: 500, body: { error: "internal", detail: "Erreur interne." } },
+      "GET /api/cards": () =>
+        expired
+          ? { status: 401, body: { error: "unauthorized", detail: "Connexion requise." } }
+          : { status: 200, body: { cards: [] } },
+      "POST /api/session": () => {
+        expired = false;
+        return { status: 200, body: ME };
+      },
+    });
+    mount(http);
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await screen.findByText(ME.email);
+    await user.click(screen.getByRole("button", { name: "Se déconnecter" }));
+    await screen.findByText(/déconnexion impossible/i);
+
+    expired = true;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6_000);
+    });
+    await screen.findByText(/session expirée/i);
+    await user.click(screen.getByRole("button", { name: /google/i }));
+
+    expect(await screen.findByText(ME.email)).toBeInTheDocument();
+    expect(screen.queryByText(/déconnexion impossible/i)).toBeNull();
+  });
+});
