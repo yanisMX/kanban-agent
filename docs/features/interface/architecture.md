@@ -444,3 +444,14 @@ Chemin critique : 00 → 02 → 04 → 06 → 07 → 08 → 10 → 11 → 12. Le
 - `TopBar` lit `useMediaQuery("(max-width: 899px)")` : sous 900 px, il montre `AccountMenu` à la place du lien « Administration », de l'adresse et de « Se déconnecter ». `AccountMenu` (`components/ui/dropdown-menu.tsx`, Radix) contient l'adresse, Tableau, Administration (admin) et Se déconnecter.
 - `web/src/styles/index.css` (importé par `main.tsx`) : import Tailwind, focus visible, sous 900 px colonnes à 86 % avec aimantation, tiroirs plein écran, barre sur une ligne. Le ticket 11 ne fait que le vérifier. Le bouton « Compte » porte l'icône ☰ en `aria-hidden`.
 - Paquet principal : 152 779 octets gzip (mesuré par scripts/web_budget.py ; vite build affiche 154,85 kB, arrondi différent).
+
+### Ticket 09 (administration)
+
+- `api.admin.users()` et `api.admin.invitations()` déballent `{users}` et `{invitations}` (forme du serveur).
+- `AdminPage` relit les trois listes toutes les 30 s par `usePolling`. `App` ne rend la page et le lien `TopBar` qu'au rôle `admin` ; un proche voit « Page introuvable » sans requête `/api/admin`.
+
+### Ticket 13 (forme des listes du contrat)
+
+- `listCards` déballe `{cards}` et rend un tableau ; un tableau nu n'est plus accepté. Tous les faux serveurs de `GET /api/cards` répondent `{cards: [...]}`.
+- Fixtures de forme `web/tests/fakes/contract/{cards,users,invitations}.json`, comparées à la réponse de `create_app` par `tests/test_web_contract.py`.
+- `Invitation` porte `invited_by`, `created_at`, `consumed_at`. `AdminPage` affiche « utilisée » à la place de « Retirer » quand `consumed_at` est rempli (story 48).

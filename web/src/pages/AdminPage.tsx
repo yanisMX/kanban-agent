@@ -114,9 +114,13 @@ export function AdminPage(props: { api: ApiClient }): JSX.Element {
           {invitations.map((invitation) => (
             <li key={invitation.id}>
               <span>{invitation.email}</span>
-              <button type="button" onClick={() => void run(() => api.admin.revoke(invitation.id))}>
-                Retirer
-              </button>
+              {invitation.consumed_at ? (
+                <span>utilisée</span>
+              ) : (
+                <button type="button" onClick={() => void run(() => api.admin.revoke(invitation.id))}>
+                  Retirer
+                </button>
+              )}
             </li>
           ))}
         </ul>

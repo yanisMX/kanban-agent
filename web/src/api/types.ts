@@ -82,6 +82,9 @@ export interface AccountView {
 export interface Invitation {
   id: number;
   email: string;
+  invited_by: number;
+  created_at: string;
+  consumed_at: string | null;
 }
 
 export interface BudgetSettings {
