@@ -22,6 +22,8 @@ dev = [
     "httpx",
     "pypdf",
     "pytest-xdist>=3.6,<4",
+    "pyyaml",
+    "types-pyyaml",
 ]
 
 [tool.uv]
