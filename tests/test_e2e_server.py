@@ -314,9 +314,11 @@ def test_capture_exits_zero_when_no_detector_triggers(tmp_path: Path) -> None:
 def test_capture_fails_on_a_javascript_error(tmp_path: Path) -> None:
     code, output = _run_capture(tmp_path, {"pageerror": "boom-js"})
     assert code == 1, output
-    assert any("erreur JavaScript" in line and "boom-js" in line for line in _failure_lines(output)), (
-        output
-    )
+    # Le profil principal (bureau ou iphone, pas « reduce ») doit signaler l'erreur à lui seul.
+    main_profile = [
+        line for line in _failure_lines(output) if line.startswith(("ÉCHEC bureau :", "ÉCHEC iphone :"))
+    ]
+    assert any("erreur JavaScript" in line and "boom-js" in line for line in main_profile), output
 
 
 def test_capture_fails_on_a_csp_violation(tmp_path: Path) -> None:
