@@ -1,3 +1,11 @@
+# Étape de construction du front : Node n'existe que ici, jamais dans l'image finale.
+FROM node:24.22.3-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530 AS web
+WORKDIR /web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci --ignore-scripts
+COPY web/ ./
+RUN npm run build
+
 FROM python:3.12-slim
 
 ENV PYTHONUNBUFFERED=1 \
@@ -41,6 +49,8 @@ COPY requirements.txt .
 RUN pip install -r requirements.txt
 
 COPY --chown=app:app app/ ./app/
+COPY --from=web --chown=app:app /web/dist /app/web-dist
+ENV WEB_DIST=/app/web-dist
 
 USER app
 EXPOSE 8000

@@ -90,3 +90,11 @@
 - Paramètres de rapport facultatifs (`subject`, `goal`, `audience`), `depth` à `summary` par défaut.
 - Schéma SQLite v4, migration automatique depuis v1, v2 et v3. `ADMIN_EMAIL` et `FIREBASE_PROJECT_ID` obligatoires.
 - 1 977 tests. Reste ouvert : critère 36 (production) ; sauvegarder `/data/kanban.db` avant le déploiement (l'ancien code refuse une base v4) ; pare-feu de sortie du conteneur avant d'inviter un proche ; mineurs dans `docs/features/comptes/durcissement-reporte.md`.
+
+## 2026-12-02 : Kanban étape 5b (l'interface web)
+
+- Front React d'une page dans `web/` (Vite, TypeScript, Tailwind, shadcn sur Radix, Motion) : connexion Firebase (lien e-mail et Google), tableau à quatre colonnes rafraîchi toutes les 5 s, tiroir de détail, création, actions, administration, mobile et accessibilité. Un seul client de l'API, aucun texte du serveur rendu en HTML.
+- Serveur : `app/web/static.py` sert le build sur la même origine (CSP avec nonce de style par réponse, `/app-config.json`, retour sur `index.html`, chemins hostiles refusés). Aucune route métier nouvelle. `FIREBASE_API_KEY` devient obligatoire (`FIREBASE_AUTH_DOMAIN` facultative).
+- Outillage : `make check` couvre aussi le front (tsc, ESLint, Vitest, build, budget de 200 Ko gzip : 153 412 octets) ; Dockerfile en deux étapes (Node épinglé, absent de l'image finale) ; `scripts/e2e_server.py` et `web/e2e/capture.mjs` pour le bout en bout léger.
+- Correction en cours de route : la balise du nonce, que Vite écrit avec `/>`, empêchait le démarrage sur le vrai build (ticket 15).
+- 2246 tests Python, 200 tests Vitest. Reste ouvert : critère 36 (production) ; variable GitHub `FIREBASE_API_KEY` et domaine autorisé dans Firebase ; mineurs listés dans `docs/architecture.md`, « Limites » (dont `DELETE /api/session`).

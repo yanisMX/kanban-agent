@@ -74,7 +74,15 @@ def _copy_with_chart_modules(destination: Path) -> Path:
         ROOT,
         copy,
         ignore=shutil.ignore_patterns(
-            ".git", ".venv", "__pycache__", ".mypy_cache", ".ruff_cache", ".pytest_cache", ".env"
+            ".git",
+            ".venv",
+            "__pycache__",
+            ".mypy_cache",
+            ".ruff_cache",
+            ".pytest_cache",
+            ".env",
+            "node_modules",
+            "dist",
         ),
     )
     for relative in (CHARTS, CHART_DRAW):

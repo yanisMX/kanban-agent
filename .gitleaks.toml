@@ -12,5 +12,7 @@ paths = [
     '''\.mypy_cache/''',
     '''\.ruff_cache/''',
     '''(^|/)\.env$''',
+    '''(^|/)web/node_modules/''',
+    '''(^|/)web/dist/''',
 ]
 regexes = ['''^TON_AGENT_TOKEN$''']

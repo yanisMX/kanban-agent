@@ -25,6 +25,7 @@ from app.orchestrator.reconciler import Orchestrator
 from app.orchestrator.sdk_runner import SdkRunner
 from app.web.api import create_api
 from app.web.session import SessionGuard
+from app.web.static import WebConfigError, create_web_app, load_public_config
 
 
 class ConfigError(Exception):
@@ -37,11 +38,6 @@ _ALL_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]
 
 async def _health(_request: Request) -> JSONResponse:
     return JSONResponse({"ok": True})
-
-
-async def _not_found(_request: Request) -> JSONResponse:
-    # Dernière route : pas de redirection de barre oblique, aucune autre route n'existe.
-    return JSONResponse({"detail": "Introuvable."}, status_code=404)
 
 
 def create_app(
@@ -60,6 +56,13 @@ def create_app(
         project_id = load_firebase_project_id(values)
     except ValueError:
         raise ConfigError("FIREBASE_PROJECT_ID est invalide.") from None
+    web_dist = values.get("WEB_DIST") or ""
+    try:
+        web = create_web_app(
+            Path(web_dist) if web_dist else None, load_public_config(values, project_id)
+        )
+    except WebConfigError as exc:
+        raise ConfigError(str(exc)) from None
     tokens = load_tokens(values)
     limits = load_limits(values)
     prompts = load_prompts()
@@ -108,7 +111,7 @@ def create_app(
                     deliverable_app(board, files, owner=board.accounts.admin().id), tokens
                 ),
             ),
-            Route("/{path:path}", endpoint=_not_found, methods=_ALL_METHODS),
+            Route("/{path:path}", endpoint=web, methods=_ALL_METHODS),
         ],
         lifespan=lifespan,
     )

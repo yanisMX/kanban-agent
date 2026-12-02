@@ -39,6 +39,7 @@ def server_env(tmp_path: Path) -> dict[str, str]:
         "DOMAIN": PUBLIC_HOST,
         "ADMIN_EMAIL": "admin@example.org",
         "FIREBASE_PROJECT_ID": "kanban-test",
+        "FIREBASE_API_KEY": "cle-firebase-de-test",
     }
 
 

@@ -45,6 +45,8 @@ def _copy_of_the_code(destination: Path) -> Path:
             ".ruff_cache",
             ".pytest_cache",
             ".env",
+            "node_modules",
+            "dist",
         ),
     )
     return copy

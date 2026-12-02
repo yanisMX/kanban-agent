@@ -1,0 +1,30 @@
+{
+  "cards": [
+    {
+      "role": "report",
+      "title": "Carte exemple",
+      "description": "Description",
+      "status": "todo",
+      "failed": false,
+      "failure_reason": null,
+      "revision_count": 0,
+      "workflow_override": null,
+      "max_budget_usd": null,
+      "params": {
+        "task_type": "benchmark",
+        "subject": "Hébergeurs VPS européens",
+        "goal": "Choisir un hébergeur",
+        "audience": "Équipe technique",
+        "depth": "summary",
+        "output_format": "md"
+      },
+      "created_at": "2026-12-02T08:18:07.052330Z",
+      "updated_at": "2026-12-02T08:18:07.052330Z",
+      "stage": null,
+      "retouch_count": 0,
+      "owner_id": 1,
+      "deleted_at": null,
+      "id": 1
+    }
+  ]
+}
