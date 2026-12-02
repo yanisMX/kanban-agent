@@ -251,6 +251,10 @@ const page = (width) => ({
     if (text.includes("getAnimations")) {
       return (S.animations || {})[String(width)] || 0;
     }
+    if (text.includes("section.col")) {
+      const stacked = [0, 1, 2, 3].map((i) => ({ x: 16, y: 120 + i * 600, width: width - 32 }));
+      return S.columns || stacked;
+    }
     return {
       csp: S.csp || [],
       cls: S.cls ?? 0.05,
@@ -356,3 +360,14 @@ def test_capture_fails_on_an_animation_under_reduced_motion_on_each_profile(
     assert any(f"{name} reduce" in line and "animation" in line for line in _failure_lines(output)), (
         output
     )
+
+
+def test_capture_fails_when_phone_columns_are_side_by_side(tmp_path: Path) -> None:
+    side_by_side = [{"x": 16 + i * 336, "y": 120, "width": 336} for i in range(4)]
+    code, output = _run_capture(tmp_path, {"columns": side_by_side})
+
+    assert code == 1, output
+    assert any(
+        line.startswith("ÉCHEC iphone :") and "colonnes non empilées" in line
+        for line in _failure_lines(output)
+    ), output
