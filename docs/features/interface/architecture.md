@@ -438,3 +438,9 @@ Chemin critique : 00 → 02 → 04 → 06 → 07 → 08 → 10 → 11 → 12. Le
 - `CardActions` (avec le formulaire de modification `EditForm`, dans le même fichier) reçoit `api`, `card`, `meta`, `saveFile`, `onChanged`, `onDeleted`. `CardDrawer` lit `GET /api/meta` et lui passe `meta` ; `saveFile` descend de `App` par `BoardPage` et `CardDrawer`, et `onChanged` relance le tick du tableau et celui du détail.
 - `domain/actions.ts` : `actionsFor` rend `{label, to, comment}` ; une carte en Échec prend `meta.acknowledge`. « Annuler » vient d'une exécution `running` dans le détail. `domain/cardForm.ts` ajoute `valuesFromCard` et `toPatchPayload` (un champ de `params` vidé part à `null`). Le formulaire de modification ne valide ni type ni format (le serveur tranche).
 - `components/ui/alert-dialog.tsx` enveloppe Radix (`@radix-ui/react-alert-dialog`, déjà épinglé). Paquet principal : 135 933 octets gzip.
+
+### Ticket 10 (mobile et accessibilité)
+
+- `TopBar` lit `useMediaQuery("(max-width: 899px)")` : sous 900 px, il montre `AccountMenu` à la place du lien « Administration », de l'adresse et de « Se déconnecter ». `AccountMenu` (`components/ui/dropdown-menu.tsx`, Radix) contient l'adresse, Tableau, Administration (admin) et Se déconnecter.
+- `web/src/styles/index.css` n'existe pas encore : colonnes à 86 % et plein écran restent au ticket 11.
+- Paquet principal : 152 750 octets gzip.

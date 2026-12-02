@@ -2,9 +2,12 @@ import type { JSX } from "react";
 import type { Me, Schedule } from "../api/types";
 import { navigate } from "../routing";
 import { localTime, money } from "../domain/labels";
+import { useMediaQuery } from "../hooks/useMediaQuery";
+import { AccountMenu } from "./AccountMenu";
 
 export function TopBar(props: { me: Me; schedule?: Schedule | null; onSignOut: () => void }): JSX.Element {
   const { schedule } = props;
+  const narrow = useMediaQuery("(max-width: 899px)");
   return (
     <header>
       {schedule && (
@@ -13,6 +16,10 @@ export function TopBar(props: { me: Me; schedule?: Schedule | null; onSignOut: (
         </span>
       )}
       {schedule?.paused_until && <span>En pause jusqu'à {localTime(schedule.paused_until)}</span>}
+      {narrow ? (
+        <AccountMenu me={props.me} onSignOut={props.onSignOut} />
+      ) : (
+        <>
       {props.me.role === "admin" && (
         <a
           href="/administration"
@@ -28,6 +35,8 @@ export function TopBar(props: { me: Me; schedule?: Schedule | null; onSignOut: (
       <button type="button" onClick={props.onSignOut}>
         Se déconnecter
       </button>
+        </>
+      )}
     </header>
   );
 }
