@@ -13,8 +13,8 @@ import { navigate } from "../routing";
 export function AccountMenu(props: { me: Me; onSignOut: () => void }): JSX.Element {
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger className="btn-ghost text-ink">
-        Compte <span aria-hidden="true">☰</span>
+      <DropdownMenuTrigger className="acct" aria-label="Compte">
+        <span aria-hidden="true">☰</span>
       </DropdownMenuTrigger>
       <DropdownMenuContent>
         <DropdownMenuLabel>{props.me.email}</DropdownMenuLabel>

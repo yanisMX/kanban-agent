@@ -30,7 +30,8 @@ body {
   overflow-x: hidden;
   background: var(--color-bg);
   color: var(--color-ink);
-  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  font: 14px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
 }
 
 @layer base {
@@ -112,6 +113,62 @@ body {
   }
 }
 
+/* Mise en page de la maquette v5 (prototype/interface/maquette-v5.html), reprise classe par classe. */
+@layer components {
+  .topbar { height: 52px; gap: 18px; }
+  .brand { display: flex; flex-shrink: 0; align-items: center; gap: 8px; overflow: visible; white-space: nowrap; font-weight: 650; color: var(--color-ink); }
+  button.acct { border-color: var(--color-line-2); border-radius: 8px; padding: 4px 10px; color: var(--color-ink); }
+  .brand i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; background: var(--color-accent); }
+  .topnav { display: flex; gap: 14px; }
+  .topnav a { color: var(--color-muted); text-decoration: none; }
+  .topnav a[aria-current="page"] { color: var(--color-ink); }
+  .topbar .spacer { flex: 1; }
+  .budget { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--color-muted); }
+  .meter { width: 80px; height: 4px; overflow: hidden; border-radius: 2px; background: var(--color-line); }
+  .meter i { display: block; height: 100%; background: var(--color-accent); }
+  .who { font-size: 12px; color: var(--color-faint); }
+
+  .page { max-width: 1440px; margin: 0 auto; padding: 20px; }
+  .page-head { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
+  .page-head h1 { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
+  .page-head .spacer { flex: 1; }
+  button.btn-primary { background: var(--color-ink); border-color: var(--color-ink); color: var(--color-bg); font-weight: 600; border-radius: 8px; padding: 6px 12px; }
+
+  .cols { display: grid; grid-template-columns: repeat(4, minmax(240px, 1fr)); gap: 12px; align-items: start; padding-bottom: 80px; }
+  .col-head { display: flex; justify-content: space-between; margin: 0; padding: 0 4px 10px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--color-muted); }
+  .col-body { display: flex; flex-direction: column; gap: 8px; min-height: 200px; padding: 8px; border: 1px solid var(--color-line); border-radius: var(--radius); background: var(--color-panel); }
+  .empty { padding: 18px 0; text-align: center; font-size: 12px; color: var(--color-faint); }
+  .subhead { display: flex; justify-content: space-between; margin: 4px 0 0; padding: 10px 4px 2px; border-top: 1px dashed var(--color-line-2); font-size: 12px; font-weight: 400; color: var(--color-warn); }
+
+  .kcard { position: relative; padding: 11px 12px; border: 1px solid var(--color-line); border-radius: 9px; background: var(--color-raised); transition: border-color 0.2s; }
+  .kcard:hover { border-color: var(--color-line-2); }
+  .kcard.failed { border-color: rgba(255, 123, 123, 0.45); }
+  .kcard .t { margin-bottom: 8px; line-height: 1.35; font-weight: 550; }
+  .kcard .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .kcard .meta { display: flex; justify-content: space-between; margin-top: 8px; font-size: 11px; color: var(--color-faint); }
+  .pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border: 1px solid var(--color-line); border-radius: 999px; background: var(--color-raised); font-size: 11px; color: var(--color-muted); white-space: nowrap; }
+  .pill.tone { border-color: transparent; }
+  .agent-bar { height: 2px; margin-top: 10px; overflow: hidden; border-radius: 1px; background: var(--color-line); }
+  .agent-bar i { display: block; width: 35%; height: 100%; background: var(--color-agent); animation: kanban-slide 1.4s ease-in-out infinite; }
+  .live { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--color-agent); animation: kanban-pulse 1.4s ease-in-out infinite; }
+}
+
+@keyframes kanban-slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(300%); } }
+@keyframes kanban-pulse { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-bar i, .live { animation: none; }
+}
+
+@media (max-width: 899px) {
+  .page { padding: 16px; }
+  .topbar { gap: 10px; }
+  .topnav, .who, .hide-sm { display: none; }
+  .meter { width: 48px; }
+  .cols { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; margin: 0 -16px; padding: 0 16px 80px; scroll-padding: 0 16px; }
+  .cols > * { flex: 0 0 86%; min-width: 0; scroll-snap-align: start; }
+}
+
 @media (max-width: 899px) {
   header > :last-child {
     margin-left: auto;
@@ -125,17 +182,6 @@ body {
 }
 
 @media (max-width: 899px) {
-  /* Colonnes à 86 % avec aimantation. */
-  .grid-cols-4 {
-    display: flex;
-    overflow-x: auto;
-    scroll-snap-type: x mandatory;
-  }
-  .grid-cols-4 > * {
-    flex: 0 0 86%;
-    min-width: 0;
-    scroll-snap-align: start;
-  }
   /* Tiroirs plein écran. */
   .drawer-panel {
     width: 100vw;
