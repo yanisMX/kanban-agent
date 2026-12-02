@@ -86,7 +86,7 @@
       "attempts": 0
     },
     "12": {
-      "phase": "ready",
+      "phase": "done",
       "security_boundary": false,
       "review_cycles": 0,
       "security_cycles": 0,

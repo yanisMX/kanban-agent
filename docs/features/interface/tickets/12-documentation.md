@@ -1,6 +1,6 @@
 # 12: Documentation
 
-Status: ready
+Status: done
 Blocked by: 03, 05, 09, 11, 15
 Spec stories: 60
 Security boundary: no

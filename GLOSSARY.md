@@ -210,6 +210,14 @@ _Avoid_ : inscription, demande d'accès
 La preuve qu'un navigateur est connecté à un compte, ouverte par le serveur après la vérification de l'identité ; elle expire après 7 jours sans usage, et 30 jours après la connexion dans tous les cas. Désactiver un compte ferme toutes ses sessions.
 _Avoid_ : connexion (le geste qui ouvre la session), jeton (réservé au jeton d'acteur et au jeton d'identité), cookie (le support, pas la notion)
 
+**Connexion** :
+Le geste par lequel une personne prouve son identité, par un lien e-mail ou par Google, et obtient une session ; sans invitation ou pour un compte désactivé, elle est refusée.
+_Avoid_ : session (ce que la connexion ouvre), inscription, login
+
+**Jeton d'identité** :
+La preuve d'identité courte, émise par Firebase, que la connexion présente une seule fois au serveur pour ouvrir la session ; il n'est jamais gardé.
+_Avoid_ : jeton d'acteur (réservé au MCP), session, cookie
+
 **Source de facturation** :
 Ce qui paie une exécution : l'abonnement, pour les cartes de l'administrateur, ou la clé API, pour les cartes des proches. Il n'y a jamais de repli de l'une sur l'autre.
 _Avoid_ : compte Anthropic, mode de paiement, identifiants

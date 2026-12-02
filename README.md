@@ -4,24 +4,167 @@
 
 > Le badge s'affiche quand le dépôt est public ; tant qu'il est privé, l'image reste vide pour un visiteur non connecté. La CI (`make check` : formatage, lint, types stricts, contrats d'imports, recherche de secrets, puis `pytest`) tourne à chaque push et à chaque pull request.
 
-Un **Kanban agentique** : un tableau dont les cartes décrivent des demandes de travail, réalisées par des agents spécialisés. On passe une carte « En cours », et un agent la réalise ; un juge relit la présentation du livrable et demande au besoin des retouches ; la carte arrive ensuite « En revue » avec son livrable en Markdown, PDF ou Word. Seul son propriétaire la passe « Terminé ». Depuis l'étape 5a, le tableau a des **comptes** : l'administrateur et quelques proches invités, chacun avec ses cartes et son plafond de dépense. Le dépôt contient quatre choses :
+Un **Kanban agentique** : un tableau dont les cartes décrivent des demandes de travail, réalisées par des agents spécialisés. On passe une carte « En cours », et un agent la réalise ; un juge relit la présentation du livrable et demande au besoin des retouches ; la carte arrive ensuite « En revue » avec son livrable en Markdown, PDF ou Word. Seul son propriétaire la passe « Terminé ». Depuis l'étape 5a, le tableau a des **comptes** : l'administrateur et quelques proches invités, chacun avec ses cartes et son plafond de dépense. Depuis l'étape 5b, une **interface web** le rend utilisable dans un navigateur. Le dépôt contient cinq choses :
 
 1. **Le tableau Kanban** (`app/kanban/`) : le tableau, ses règles et deux portes d'entrée MCP, avec les mêmes six outils.
    - En **stdio**, sur le poste (étape 1) : Claude Code lance le serveur, l'identité est fixée par `KANBAN_ACTOR`. Ce mode ne lance jamais d'agent.
    - En **HTTP**, en ligne sous `/mcp` (étape 2) : chaque requête est authentifiée par le jeton de l'utilisateur, et l'identité se déduit du jeton.
 2. **L'orchestrateur et ses agents** (`app/orchestrator/`, étape 3) : du code déterministe qui fait avancer chaque carte « En cours », un agent de **tri** (Haiku), un **agent Rapport** (Sonnet) et un **juge** (Sonnet, étape 4), une conversion isolée vers PDF ou Word avec des graphiques dessinés par le serveur, et une route qui sert le livrable.
-3. **Les comptes et l'API web** (`app/kanban/accounts.py`, `app/identity/`, `app/web/`, étape 5a) : invitations, connexion par Firebase, sessions serveur, isolation des cartes, deux sources de facturation, plafonds par personne et une API JSON sous `/api` pour le futur front.
-4. **Le déploiement sur Hetzner** : Docker, Caddy et GitHub Actions.
+3. **Les comptes et l'API web** (`app/kanban/accounts.py`, `app/identity/`, `app/web/`, étape 5a) : invitations, connexion par Firebase, sessions serveur, isolation des cartes, deux sources de facturation, plafonds par personne et une API JSON sous `/api`.
+4. **L'interface web** (`web/`, `app/web/static.py`, étape 5b) : une application React servie sur la même origine que `/api`, avec connexion par lien e-mail ou Google, tableau, détail, création, actions et administration.
+5. **Le déploiement sur Hetzner** : Docker, Caddy et GitHub Actions.
 
-En production, un seul processus sert le tout : `app/server.py` monte le tableau sous `/mcp`, l'API web sous `/api`, la route du livrable et `/health`, et démarre l'orchestrateur avec l'application. Le tableau n'importe jamais l'orchestrateur : seule cette racine les assemble.
+En production, un seul processus sert le tout : `app/server.py` monte le tableau sous `/mcp`, l'API web sous `/api`, la route du livrable, `/health` et l'interface web sur toute autre route, et démarre l'orchestrateur avec l'application. Le tableau n'importe jamais l'orchestrateur : seule cette racine les assemble.
 
 La langue du domaine (carte, statut, phase, déplacement, rejet, Échec, acquittement, verrou, acteur, tri, réalisation, relecture, retouche, livrable, compte, propriétaire, invitation, session, source de facturation, plafond personnel…) est fixée par [`GLOSSARY.md`](GLOSSARY.md).
 
 ---
 
+## L'interface web (étape 5b)
+
+Depuis l'étape 5b, le tableau a une **interface web**. C'est une application React d'une seule page, dans `web/`. Vite la construit en fichiers statiques, et le serveur la sert sur la même origine que `/api`. On s'y connecte par un lien e-mail ou par Google. On y voit ses cartes en 4 colonnes, on les crée, on les suit, on répond au tri, on valide ou on rejette, on télécharge le livrable. L'administrateur y gère aussi les comptes, les invitations et les plafonds. Claude Code sur le Mac continue de marcher sans changement.
+
+```
+navigateur ──HTTPS──▶ Caddy ──▶ app/server.py (create_app)
+                                 ├─ /health, /api/*, /mcp, /cards/{id}/deliverable   (inchangés)
+                                 └─ toute autre route ─▶ app/web/static.py
+                                       ├─ GET /app-config.json  → {apiKey, authDomain, projectId}, sans session
+                                       ├─ GET /assets/<fichier> → fichier construit (cache long), sinon 404
+                                       ├─ GET autre chemin      → index.html (no-cache, nonce neuf, CSP)
+                                       └─ autre verbe           → 404, comme avant
+```
+
+- **Aucune route métier nouvelle.** L'interface n'utilise que l'API `/api` de l'étape 5a. Le serveur reste l'autorité : l'interface cache les boutons interdits, le serveur refuse.
+- **Le jeton Firebase ne sert qu'une fois.** Le navigateur l'obtient de Firebase, l'envoie à `POST /api/session`, puis se déconnecte de Firebase. Firebase garde son état en mémoire seulement. Seul le cookie `HttpOnly` porte l'accès. Rien n'est écrit dans `localStorage`, IndexedDB ou un cookie lisible. Une seule exception : l'adresse saisie pour le lien e-mail reste dans `sessionStorage` le temps du retour, puis est effacée.
+- **Aucun texte n'est interprété comme du HTML.** Titres, descriptions, commentaires des agents et messages d'erreur passent par le rendu échappé de React. Une règle ESLint refuse `dangerouslySetInnerHTML`, `innerHTML`, `eval` et le stockage du navigateur.
+- **Le tableau se relit toutes les 5 s**, seulement quand l'onglet est visible. Un 401 pendant l'usage ramène à la page de connexion avec « Session expirée ».
+
+### Configurer Firebase pour l'interface
+
+Le projet Firebase existe déjà (voir [Mettre en place les comptes](#mettre-en-place-les-comptes), étape 1). L'interface a besoin de trois choses en plus.
+
+**1. Déclarer une application Web.** Dans la [console Firebase](https://console.firebase.google.com), ouvre **Paramètres du projet**, onglet **Général**, section **Vos applications**. Ajoute une application **Web** (icône `</>`), sans Firebase Hosting. La console affiche un objet `firebaseConfig` : relève la valeur de `apiKey`. Les autres valeurs sont inutiles : le serveur déduit `authDomain` (`<FIREBASE_PROJECT_ID>.firebaseapp.com`) et `projectId` de `FIREBASE_PROJECT_ID`.
+
+**2. Poser la variable du dépôt.** La clé d'API Web de Firebase n'est pas un secret : elle identifie le projet, et le navigateur la reçoit par `GET /app-config.json`. C'est donc une **variable** GitHub, pas un secret. Le serveur la lit à l'exécution : l'image ne dépend d'aucun projet Firebase.
+
+```bash
+# Mac
+gh variable set FIREBASE_API_KEY --body "<apiKey de firebaseConfig>"
+```
+
+Pose-la **avant** de fusionner : sans `FIREBASE_API_KEY`, le serveur refuse de démarrer, avec un message qui nomme la variable, et `/health` ne répond plus. Le serveur refuse aussi une valeur hors de `[A-Za-z0-9_-]` (10 à 100 caractères) : elle entre dans un en-tête HTTP. `FIREBASE_AUTH_DOMAIN` est facultative et absente de `.env.example` : le défaut suffit.
+
+**3. Vérifier le domaine autorisé et la liaison des comptes.** Dans **Authentication**, onglet **Settings** :
+
+- **Domaines autorisés** : ton `DOMAIN` doit y être (fait le 2026-11-30). Le lien e-mail revient sur `https://<DOMAIN>/connexion`. `localhost` y figure par défaut.
+- **Association de comptes utilisateur** : garde **Associer les comptes qui utilisent la même adresse e-mail** (le réglage par défaut). Le serveur reconnaît un compte par son `uid` Firebase. Avec des comptes séparés, le lien e-mail et Google donneraient deux `uid` pour la même adresse, et la seconde connexion recevrait « Accès sur invitation ».
+
+En option, dans la console Google Cloud (**API et services**, **Identifiants**), tu peux restreindre la clé aux référents `https://<DOMAIN>/*` et `https://<FIREBASE_PROJECT_ID>.firebaseapp.com/*`. Ce n'est qu'une défense en profondeur : l'invitation reste la vraie défense.
+
+### La CSP et les domaines de Firebase
+
+Chaque réponse de l'application (`index.html`, fichiers construits, `/app-config.json`) porte ces en-têtes. Les routes existantes (`/api`, `/mcp`, `/health`, livrable) n'en reçoivent aucun nouveau.
+
+```
+Content-Security-Policy: default-src 'self'; script-src 'self' https://apis.google.com; style-src 'self' 'nonce-<nonce>';
+  img-src 'self' data:; font-src 'self'; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com;
+  frame-src https://<authDomain>; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+X-Content-Type-Options: nosniff
+Referrer-Policy: same-origin
+```
+
+(Une seule ligne dans la vraie réponse.)
+
+| Domaine | Pourquoi |
+|---|---|
+| `apis.google.com` (`script-src`) | Le SDK de Firebase y charge le script de la fenêtre de connexion Google. |
+| `identitytoolkit.googleapis.com` (`connect-src`) | Envoi et vérification du lien e-mail, connexion. |
+| `securetoken.googleapis.com` (`connect-src`) | Obtention du jeton d'identité. |
+| `<authDomain>` (`frame-src`) | Le cadre caché `/__/auth/iframe` du SDK. La fenêtre de connexion Google est une fenêtre, pas un cadre : la CSP ne la touche pas. |
+
+- **Aucun script en ligne**, ni `unsafe-inline` ni `unsafe-eval` pour les scripts.
+- **Le nonce sert aux styles seulement.** Radix (tiroirs) et Motion (animations) injectent des balises `<style>`. Le serveur tire un nonce neuf de 128 bits à chaque réponse HTML, le pose dans la CSP et dans `<meta name="csp-nonce">` d'`index.html`, et l'application le transmet à ces bibliothèques.
+- **Firebase est chargé à la demande**, sur la page de connexion seulement. Il ne pèse pas sur le paquet principal.
+- **Une violation en production** (console du navigateur : « Refused to … because it violates the following Content Security Policy directive ») veut dire qu'il manque un domaine à Firebase. N'élargis pas la CSP à la main : ajoute le seul domaine signalé par un ticket, qui met à jour `app/web/static.py`, ses tests et cette section.
+
+### Développement local
+
+Prérequis : Node 24.22.3 (`web/.nvmrc`), en plus de `uv`, pandoc et Typst.
+
+```bash
+# Mac, à la racine du dépôt
+make check                   # Python, puis typecheck, lint, Vitest, build et budget du front
+npm run build --prefix web   # reconstruit seulement web/dist/
+uv run python scripts/e2e_server.py
+```
+
+`make check` installe les dépendances du front (`npm ci --ignore-scripts`), puis lance chaque porte. La moindre erreur l'arrête : types (`tsc`), ESLint (`--max-warnings=0`), Vitest, build Vite, et budget du paquet principal (200 000 octets gzip au plus, mesuré par `scripts/web_budget.py`). La CI fait de même.
+
+`scripts/e2e_server.py` lance le vrai serveur sur `https://127.0.0.1:8443`, avec un certificat auto-signé et une base de 30 cartes réparties dans toutes les colonnes. Il remplace Firebase par un faux vérificateur, qui accepte le seul jeton `e2e-token`, et ne lance aucun agent. Il n'écoute que `127.0.0.1` et refuse tout autre `--host` : il n'entre jamais dans l'image. Options : `--dist` (défaut `web/dist`), `--work` (dossier de travail, temporaire par défaut).
+
+Pour ouvrir l'interface dans un navigateur, accepte le certificat sur `https://127.0.0.1:8443`. La page de connexion s'affiche : le vrai Firebase ne marche pas ici, car la clé est fausse. Ouvre la console du navigateur et ouvre la session avec le jeton de test, puis recharge la page :
+
+```js
+await fetch("/api/session", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id_token: "e2e-token"})})
+```
+
+Pour essayer la vraie connexion Firebase en local, passe par Docker (`docker compose up --build`, voir [Étape 1 — Tester en local](#étape-1--tester-en-local)) avec `DOMAIN=localhost` et la vraie `FIREBASE_API_KEY` dans `.env`. Attention : ce serveur lance de vrais agents.
+
+### La capture de bout en bout
+
+`web/e2e/capture.mjs` ouvre l'interface du serveur de bout en bout dans un vrai navigateur sans fenêtre, au format bureau (1440 × 900) puis iPhone 13. Il ne fait pas partie de `make check` : on le lance à l'intégration, ou après un changement visible. Playwright reste hors du dépôt.
+
+```bash
+# Mac, une seule fois : Playwright hors du dépôt
+npm i --prefix ~/.cache/kanban-capture playwright-core
+node ~/.cache/kanban-capture/node_modules/playwright-core/cli.js install chromium
+
+# À chaque capture, serveur lancé dans un autre terminal
+npm run build --prefix web
+uv run python scripts/e2e_server.py
+node web/e2e/capture.mjs /tmp/capture-kanban
+```
+
+Le script écrit ses captures d'écran dans le dossier donné. Il sort avec le code 1 sur une erreur JavaScript, une violation de CSP, un débordement horizontal à 390 px, un décalage de mise en page cumulé (CLS) d'au moins 0,1 avec 30 cartes, ou une animation sous `prefers-reduced-motion: reduce` après un déplacement. `KANBAN_CAPTURE_HOME` change le dossier de Playwright ; `KANBAN_CAPTURE_CHROME` remplace le navigateur (par défaut, le headless shell de Playwright pour macOS arm64).
+
+### Mettre l'interface en production (critère 36)
+
+Fais ces étapes dans l'ordre. L'interface ne change pas le schéma de la base : aucune migration. Si l'étape 5a n'est pas encore déployée, fais d'abord [Mettre en place les comptes](#mettre-en-place-les-comptes), étapes 1 à 5.
+
+**1. Avant la fusion.** Déclare l'application Web et pose `FIREBASE_API_KEY` (voir [Configurer Firebase pour l'interface](#configurer-firebase-pour-linterface)). Vérifie que la variable existe :
+
+```bash
+# Mac
+gh variable list | grep FIREBASE
+```
+
+**2. Fusionner, puis vérifier le service.** Fusionne dans `main`. La CI construit le front, puis le déploiement construit l'image : une étape Node construit `web/dist/`, et l'image finale n'en copie que les fichiers construits, sans Node ni `node_modules`. Après le déploiement :
+
+```bash
+# Mac
+curl -fsS https://<DOMAIN>/health                                   # {"ok": true}
+curl -sI https://<DOMAIN>/ | grep -i -E '^(HTTP|content-type|content-security-policy|referrer-policy)'
+curl -fsS https://<DOMAIN>/app-config.json                          # trois clés : apiKey, authDomain, projectId
+curl -i https://<DOMAIN>/api/me                                     # 401 : aucune session
+```
+
+`/` répond 200 en `text/html`, avec la CSP ci-dessus et `Referrer-Policy: same-origin`. Dans Claude Code, relis une carte par le MCP `kanban` : `/mcp` répond comme avant.
+
+**3. Se connecter par lien e-mail.** Ouvre `https://<DOMAIN>/` dans un navigateur de bureau, console des outils de développement ouverte. La page de connexion s'affiche, jamais le tableau. Saisis `ADMIN_EMAIL`, puis ouvre le lien reçu. La connexion se termine et le tableau s'affiche. Si c'est ta première connexion, elle lie le compte administrateur à ton `uid` (étape 6 de [Mettre en place les comptes](#mettre-en-place-les-comptes)). La console ne doit montrer aucune violation de CSP. Dans l'onglet **Application** des outils, `localStorage`, IndexedDB et les cookies lisibles ne contiennent aucun jeton.
+
+**4. Se connecter par Google.** Clique sur « Se déconnecter », puis connecte-toi avec Google, avec le compte de la même adresse. Le tableau s'affiche à nouveau. Si le serveur répond « Accès sur invitation », vérifie la liaison des comptes dans Firebase (voir plus haut).
+
+**5. Le parcours d'une carte.** Tes cartes 1 à 3 sont là. Crée une carte Rapport, au format PDF par exemple. Passe-la « En cours » : l'indicateur « Agent au travail » s'affiche, puis la carte glisse jusqu'à « En revue ». Ouvre-la, télécharge le livrable, puis clique sur « Valider » : la carte passe « Terminé ».
+
+**6. Sur un téléphone.** Ouvre `https://<DOMAIN>/` et connecte-toi. Le tableau défile colonne par colonne, sans débordement horizontal ; le menu « Compte » (☰) donne l'adresse, le tableau, l'administration et la déconnexion.
+
+**En cas de violation de CSP**, ne touche pas au serveur à la main : note la directive et le domaine signalés, et ouvre un ticket (voir [La CSP et les domaines de Firebase](#la-csp-et-les-domaines-de-firebase)). L'invitation d'un proche reste soumise au pare-feu de sortie (étape 7 de [Mettre en place les comptes](#mettre-en-place-les-comptes)) ; elle se fait maintenant dans la page **Administration**.
+
+---
+
 ## Les comptes : invitations, sessions et facturation (étape 5a)
 
-L'étape 5 ouvre le tableau au navigateur et à quelques proches. Elle se fait en deux fonctionnalités : **`comptes`** (le serveur, décrit ici), puis **`interface`** (le front React). Après `comptes`, le serveur a tout ce dont le front aura besoin, mais aucune page web : la connexion par navigateur arrive avec `interface`. Claude Code sur le Mac continue de marcher sans changement.
+L'étape 5 ouvre le tableau au navigateur et à quelques proches. Elle se fait en deux fonctionnalités : **`comptes`** (le serveur, décrit ici), puis **`interface`** (le front React). Après `comptes`, le serveur a tout ce dont le front aura besoin, mais aucune page web : la connexion par navigateur arrive avec `interface` (voir [L'interface web](#linterface-web-étape-5b)). Claude Code sur le Mac continue de marcher sans changement.
 
 ```
 navigateur ──HTTPS──▶ Caddy ──▶ app/server.py
@@ -116,7 +259,7 @@ gh variable set FIREBASE_PROJECT_ID --body "kanban-agent-1234"
 gh variable set DAILY_BUDGET_USD --body "8"
 ```
 
-Si `DAILY_BUDGET_USD` valait 3 dans GitHub, cette valeur l'emporte sur le défaut : remets-la à 8 (3 $ pour toi, plus 5 $ de clé API). Sans `ADMIN_EMAIL` ou `FIREBASE_PROJECT_ID`, le serveur refuse de démarrer, avec un message qui nomme la variable. Ne pose pas encore `ANTHROPIC_API_KEY` (voir l'étape 5).
+Si `DAILY_BUDGET_USD` valait 3 dans GitHub, cette valeur l'emporte sur le défaut : remets-la à 8 (3 $ pour toi, plus 5 $ de clé API). Sans `ADMIN_EMAIL` ou `FIREBASE_PROJECT_ID`, le serveur refuse de démarrer, avec un message qui nomme la variable. Depuis l'étape 5b, `FIREBASE_API_KEY` est obligatoire aussi (voir [Configurer Firebase pour l'interface](#configurer-firebase-pour-linterface)). Ne pose pas encore `ANTHROPIC_API_KEY` (voir l'étape 5).
 
 **3. Sauvegarder la base avant la migration.** Le premier démarrage migre la base en version 4, en une seule transaction. L'ancien code refuse ensuite une base v4 : pour revenir en arrière, il faut restaurer la sauvegarde.
 
@@ -153,7 +296,7 @@ gh secret set ANTHROPIC_API_KEY
 gh run rerun "$(gh run list --workflow deploy.yml --branch main --limit 1 --json databaseId -q '.[0].databaseId')"
 ```
 
-**6. Se connecter juste après le déploiement.** Ta première connexion lie le compte administrateur à ton `uid` Firebase ; ensuite, `ADMIN_EMAIL` n'est plus lue. Fais-la donc juste après le déploiement qui apporte la connexion par navigateur (le front de `interface`). Elle passe par `POST /api/session` avec le jeton d'identité que le front obtient de Firebase.
+**6. Se connecter juste après le déploiement.** Ta première connexion lie le compte administrateur à ton `uid` Firebase ; ensuite, `ADMIN_EMAIL` n'est plus lue. Fais-la donc juste après le déploiement qui apporte la connexion par navigateur (voir [Mettre l'interface en production](#mettre-linterface-en-production-critère-36), étape 3). Elle passe par `POST /api/session` avec le jeton d'identité que le front obtient de Firebase.
 
 **7. Inviter un proche.**
 
@@ -167,7 +310,7 @@ curl -fsS -b ~/.kanban-cookie -H "Origin: https://<DOMAIN>" -H "Content-Type: ap
   -d '{"email": "proche@example.org"}' https://<DOMAIN>/api/admin/invitations
 ```
 
-Le front de `interface` fera la même chose par un formulaire. Le serveur n'envoie aucun e-mail : préviens le proche toi-même. Il se connecte ensuite avec l'adresse invitée, par un lien e-mail ou par Google. Son compte démarre à 1 $ par jour. Tu peux changer son plafond, ou le désactiver, par `PATCH /api/admin/users/{id}`.
+La page **Administration** de l'interface fait la même chose par un formulaire. Le serveur n'envoie aucun e-mail : préviens le proche toi-même. Il se connecte ensuite avec l'adresse invitée, par un lien e-mail ou par Google. Son compte démarre à 1 $ par jour. Tu peux changer son plafond, ou le désactiver, par `PATCH /api/admin/users/{id}`.
 
 ---
 
@@ -662,11 +805,11 @@ docker compose up -d
 ```bash
 export KANBAN_DB=/tmp/kanban-essai.db WORK_ROOT=/tmp/kanban-work DAILY_BUDGET_USD=1
 export KANBAN_TOKEN_USER=$(openssl rand -hex 32)
-export ADMIN_EMAIL=moi@example.org FIREBASE_PROJECT_ID=kanban-essai
+export ADMIN_EMAIL=moi@example.org FIREBASE_PROJECT_ID=kanban-essai FIREBASE_API_KEY=cle-firebase-essai
 uv run uvicorn app.server:create_app --factory --host 127.0.0.1 --port 8000
 ```
 
-Sans `ADMIN_EMAIL` ou `FIREBASE_PROJECT_ID`, le serveur refuse de démarrer. Vise `http://127.0.0.1:8000/mcp`, et non `localhost:8000` : ce `Host` n'est pas autorisé. Attention : l'orchestrateur démarre avec le serveur, et passer une carte « En cours » lance de vrais agents, sur le compte Claude de ta session. D'où une base d'essai et un plafond quotidien bas ; pandoc et Typst doivent être installés pour les formats PDF et Word.
+Sans `ADMIN_EMAIL`, `FIREBASE_PROJECT_ID` ou `FIREBASE_API_KEY`, le serveur refuse de démarrer. Sans `WEB_DIST`, l'interface n'est pas servie (`/` répond 404) ; pour l'essayer en local, voir [Développement local](#développement-local). Vise `http://127.0.0.1:8000/mcp`, et non `localhost:8000` : ce `Host` n'est pas autorisé. Attention : l'orchestrateur démarre avec le serveur, et passer une carte « En cours » lance de vrais agents, sur le compte Claude de ta session. D'où une base d'essai et un plafond quotidien bas ; pandoc et Typst doivent être installés pour les formats PDF et Word.
 
 Les tests (`make check`, et la CI) n'appellent jamais Claude : ils passent un faux runner à `create_app`. Ils couvrent le gardien seul, l'application composée (refus de démarrer, `Host`, route du livrable, nettoyage, routes retirées en 404) et un test de bout en bout, qui démarre un vrai uvicorn et s'y connecte avec le client MCP officiel et le jeton `user`.
 
@@ -699,9 +842,11 @@ Internet ──HTTPS──▶ Caddy :443 ──réseau Docker interne──▶ a
 | `app/server.py` | La racine : `/health`, le tableau (`/mcp`), l'API web (`/api`), la route du livrable et l'orchestrateur, dans un seul processus lancé par `uvicorn app.server:create_app --factory` |
 | `app/kanban/` | Le tableau : cœur (cartes et comptes), stockage SQLite, adaptateurs MCP, gardien |
 | `app/identity/` | Le vérificateur du jeton d'identité Firebase, derrière un port |
-| `app/web/` | L'API `/api` et son gardien de session |
+| `app/web/` | L'API `/api`, son gardien de session, et le service de l'interface (`static.py` : fichiers construits, CSP, `/app-config.json`) |
+| `web/` | L'interface web : React et TypeScript, construite par Vite dans `web/dist/`, tests Vitest, capture de bout en bout (`web/e2e/`) |
+| `scripts/e2e_server.py` | Le serveur de bout en bout local (faux vérificateur, jamais dans l'image) |
 | `app/orchestrator/` | L'orchestrateur, les profils et prompts des agents, l'adaptateur SDK, la conversion, la route du livrable |
-| `Dockerfile` | Image Python, pandoc et Typst épinglés, utilisateur non-root, healthcheck |
+| `Dockerfile` | Étape Node (build du front), puis image Python, pandoc et Typst épinglés, utilisateur non-root, healthcheck ; l'image finale ne contient que les fichiers construits du front |
 | `docker-compose.yml` | L'agent (non exposé) + Caddy (seul à écouter sur 80/443) ; volumes `kanban-data` (base) et `agent-work` (dossiers de cartes) |
 | `Caddyfile` | Reverse proxy + certificat HTTPS automatique |
 | `.env.example` | Les variables à remplir (identifiants Claude, administrateur, projet Firebase, domaine, plafonds, jeton du tableau) |
@@ -717,7 +862,7 @@ Prérequis : Docker Desktop (ou Docker Engine) installé.
 ```bash
 cp .env.example .env
 # Édite .env : CLAUDE_CODE_OAUTH_TOKEN (tes cartes), ANTHROPIC_API_KEY (facultative, cartes des proches),
-# ADMIN_EMAIL et FIREBASE_PROJECT_ID (obligatoires), DOMAIN=localhost,
+# ADMIN_EMAIL, FIREBASE_PROJECT_ID et FIREBASE_API_KEY (obligatoires), DOMAIN=localhost,
 # et KANBAN_TOKEN_USER (openssl rand -hex 32, sinon le serveur refuse de démarrer)
 docker compose up --build
 ```
@@ -778,6 +923,7 @@ Le fichier ne contient que du public (la clé **publique** de GitHub Actions). L
 | `ANTHROPIC_API_KEY` | secret | La clé API : cartes des proches. Facultative ; lue au démarrage seulement (voir [Deux sources de facturation](#deux-sources-de-facturation)) |
 | `ADMIN_EMAIL` | variable | L'adresse vérifiée de l'administrateur (obligatoire) |
 | `FIREBASE_PROJECT_ID` | variable | L'identifiant du projet Firebase (obligatoire, non secret) |
+| `FIREBASE_API_KEY` | variable | La clé d'API Web de l'application Firebase (obligatoire, non secrète ; voir [Configurer Firebase pour l'interface](#configurer-firebase-pour-linterface)) |
 | `KANBAN_TOKEN_USER` | secret | Voir [Générer le jeton](#générer-le-jeton-sur-le-mac-rangé-dans-github) |
 | `DOMAIN` | variable | Ton domaine, ou l'IP avec des tirets + `.sslip.io` (ex. `203-0-113-42.sslip.io`) |
 | `MAX_TURNS`, `MAX_BUDGET_USD` | variables | Les plafonds des profils d'agent (20 tours et 0,50 $ par défaut) |
@@ -832,17 +978,16 @@ Les volumes (`/work`, sessions, base du tableau, certificats) survivent aux dép
 ### Sécurité et coûts : à lire
 
 - **Limite de dépense** : avant de poser la clé API, fixe une limite mensuelle (20 $) dans la console Anthropic. Le plafond quotidien (`DAILY_BUDGET_USD`) borne la dépense par jour, toutes sources confondues ; les plafonds personnels et celui de la clé API bornent chaque compte et l'ensemble des proches ; `MAX_BUDGET_USD` borne chaque agent.
-- **Le jeton `user` est ta seule protection** sur `/mcp` et sur les livrables : long, aléatoire, jamais dans le code ni affiché. Sur `/api`, c'est la session, ouverte sur invitation.
+- **Le jeton `user` est ta seule protection** sur `/mcp` et sur les livrables : long, aléatoire, jamais dans le code ni affiché. Sur `/api`, c'est la session, ouverte sur invitation. `FIREBASE_API_KEY` n'est pas un secret : le navigateur la reçoit.
 - **Aucun proche avant le pare-feu de sortie** du conteneur (voir [Mettre en place les comptes](#mettre-en-place-les-comptes)).
 - **Les agents n'ont pas `Bash`** et leurs outils de fichiers sont confinés au dossier de leur carte. Ils tournent toutefois dans le conteneur, sous le même utilisateur que le serveur, avec les identifiants Claude dans leur environnement : voir [Limites assumées](#limites-assumées).
 - Les dossiers de cartes (`/work/cards/`) sont conservés entre deux tentatives et grossissent avec le temps. Purge de temps en temps ceux des cartes terminées (`docker compose exec agent sh -c 'rm -rf /work/cards/<id>'`).
 
 ### Pour aller plus loin
 
-1. L'interface web (étape 5b, fonctionnalité `interface`) : le front React sur l'API `/api`.
-2. Le pare-feu de sortie du conteneur, avant d'inviter un proche.
-3. Une restauration testée régulièrement : une sauvegarde qu'on n'a jamais restaurée reste une hypothèse.
-4. Un conteneur **par exécution** (modèle éphémère) pour une isolation par le système, nécessaire au futur rôle Dev.
-5. Observabilité : variables OpenTelemetry (`CLAUDE_CODE_ENABLE_TELEMETRY=1`, etc.).
+1. Le pare-feu de sortie du conteneur, avant d'inviter un proche.
+2. Une restauration testée régulièrement : une sauvegarde qu'on n'a jamais restaurée reste une hypothèse.
+3. Un conteneur **par exécution** (modèle éphémère) pour une isolation par le système, nécessaire au futur rôle Dev.
+4. Observabilité : variables OpenTelemetry (`CLAUDE_CODE_ENABLE_TELEMETRY=1`, etc.).
 
 Doc de référence : <https://code.claude.com/docs/en/agent-sdk/hosting>
