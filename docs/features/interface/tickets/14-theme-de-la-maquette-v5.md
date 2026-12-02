@@ -1,6 +1,6 @@
 # 14: Thème de la maquette v5
 
-Status: ready
+Status: in-progress
 Blocked by: 10
 Spec stories: 52, 55
 Security boundary: no
