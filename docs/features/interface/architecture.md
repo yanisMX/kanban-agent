@@ -455,3 +455,9 @@ Chemin critique : 00 → 02 → 04 → 06 → 07 → 08 → 10 → 11 → 12. Le
 - `listCards` déballe `{cards}` et rend un tableau ; un tableau nu n'est plus accepté. Tous les faux serveurs de `GET /api/cards` répondent `{cards: [...]}`.
 - Fixtures de forme `web/tests/fakes/contract/{cards,users,invitations}.json`, comparées à la réponse de `create_app` par `tests/test_web_contract.py`.
 - `Invitation` porte `invited_by`, `created_at`, `consumed_at`. `AdminPage` affiche « utilisée » à la place de « Retirer » quand `consumed_at` est rempli (story 48).
+
+### Ticket 14 (thème de la maquette v5)
+
+- `index.css` : les jetons de la maquette sont déclarés dans `@theme` sous `--color-<nom>` (classes `bg-panel`, `text-bad`, `ring-accent`…) et `--radius`. Boutons, champs et barre du haut ont un style de base dans ce fichier. Le focus utilise `--color-accent`.
+- Le plein écran sous 900 px passe par la classe `.drawer-panel`, posée par `SheetContent` (tiroir de détail et de création) ; `[role="dialog"]` n'est plus visé. `faint` reste réservé au décor (contraste 3:1).
+- Styles posés : `TopBar` (`px-4`), `CardTile` (anneau `ring-accent`, pastille `text-bad` en Échec), `AgentWorking` (`text-agent`). Les autres composants gardent leur balisage ; leur habillage fin reste à faire.

@@ -9,7 +9,7 @@ export function TopBar(props: { me: Me; schedule?: Schedule | null; onSignOut: (
   const { schedule } = props;
   const narrow = useMediaQuery("(max-width: 899px)");
   return (
-    <header>
+    <header className="px-4 py-2">
       {schedule && (
         <span>
           {money(schedule.spent_usd)} / {money(schedule.daily_budget_usd)} aujourd'hui

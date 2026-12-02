@@ -100,11 +100,11 @@
       "attempts": 0
     },
     "14": {
-      "phase": "code",
+      "phase": "review",
       "security_boundary": false,
       "review_cycles": 0,
       "security_cycles": 0,
-      "attempts": 1
+      "attempts": 0
     }
   }
 }

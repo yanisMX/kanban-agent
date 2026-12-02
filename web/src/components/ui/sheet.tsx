@@ -13,7 +13,7 @@ export function SheetContent(props: ComponentProps<typeof Dialog.Content>): JSX.
     <Dialog.Portal>
       <Dialog.Overlay className="fixed inset-0 bg-black/60" />
       <Dialog.Content
-        className={`fixed inset-y-0 right-0 w-full max-w-md overflow-y-auto border-l bg-neutral-900 p-4 ${className ?? ""}`}
+        className={`drawer-panel fixed inset-y-0 right-0 w-full max-w-md overflow-y-auto border-l border-line bg-panel text-ink p-4 ${className ?? ""}`}
         {...rest}
       >
         {children}

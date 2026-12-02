@@ -6,9 +6,9 @@ import { phaseLabel } from "../domain/labels";
 export function AgentWorking(props: { stage: string }): JSX.Element {
   const reduce = useMediaQuery("(prefers-reduced-motion: reduce)");
   return (
-    <div className="agent-working">
+    <div className="agent-working text-agent">
       <span>Agent au travail — {phaseLabel(props.stage)}</span>
-      {!reduce && <div role="progressbar" aria-label="Agent au travail" className="agent-bar" />}
+      {!reduce && <div role="progressbar" aria-label="Agent au travail" className="agent-bar h-1 bg-agent" />}
     </div>
   );
 }

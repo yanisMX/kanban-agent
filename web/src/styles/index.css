@@ -1,12 +1,65 @@
 @import "tailwindcss";
 
+/* Jetons de la maquette v5 (prototype/interface/maquette-v5.html), exposés à Tailwind. */
+@theme {
+  --color-bg: #09090b;
+  --color-panel: #111114;
+  --color-raised: #18181c;
+  --color-line: #26262c;
+  --color-line-2: #34343c;
+  --color-ink: #ececf1;
+  --color-muted: #8b8b97;
+  --color-faint: #5c5c66;
+  --color-accent: #8b9cff;
+  --color-accent-soft: rgba(139,156,255,.12);
+  --color-ok: #5fd38d;
+  --color-ok-soft: rgba(95,211,141,.12);
+  --color-warn: #f5b454;
+  --color-warn-soft: rgba(245,180,84,.12);
+  --color-bad: #ff7b7b;
+  --color-bad-soft: rgba(255,123,123,.12);
+  --color-agent: #b69cff;
+  --color-agent-soft: rgba(182,156,255,.12);
+  --radius: 10px;
+}
+
 html,
 body {
   margin: 0;
   max-width: 100%;
   overflow-x: hidden;
-  background: #0a0a0a;
-  color: #fafafa;
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+button {
+  cursor: pointer;
+  border: 1px solid var(--color-line-2);
+  border-radius: var(--radius);
+  background: var(--color-raised);
+  color: var(--color-ink);
+  padding: 0.35rem 0.75rem;
+}
+
+button:hover {
+  border-color: var(--color-muted);
+}
+
+button[type="submit"] {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+  color: var(--color-bg);
+}
+
+input,
+textarea,
+select {
+  border: 1px solid var(--color-line-2);
+  border-radius: var(--radius);
+  background: var(--color-raised);
+  color: var(--color-ink);
+  padding: 0.35rem 0.5rem;
 }
 
 header {
@@ -16,6 +69,8 @@ header {
   gap: 0.75rem;
   overflow: hidden;
   white-space: nowrap;
+  border-bottom: 1px solid var(--color-line);
+  background: var(--color-panel);
 }
 
 header > span {
@@ -36,9 +91,9 @@ header > div {
   }
 }
 
-/* Focus toujours visible (critère 32). */
+/* Focus toujours visible (critère 32), 3:1 au moins sur les surfaces. */
 :where(button, a, [role="menuitem"], input, textarea, select):focus-visible {
-  outline: 2px solid #60a5fa;
+  outline: 2px solid var(--color-accent);
   outline-offset: 2px;
 }
 
@@ -55,7 +110,7 @@ header > div {
     scroll-snap-align: start;
   }
   /* Tiroirs plein écran. */
-  [role="dialog"] {
+  .drawer-panel {
     width: 100vw;
     max-width: 100vw;
     height: 100dvh;

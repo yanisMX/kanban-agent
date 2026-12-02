@@ -17,7 +17,7 @@ export function CardTile(props: { card: Card; highlighted?: boolean }): JSX.Elem
       layout
       layoutId={`card-${card.id}`}
       aria-labelledby={`card-title-${card.id}`}
-      className={`rounded-lg border p-3${highlighted ? " ring-2 ring-primary" : ""}${highlighted && !reduce ? " animate-pulse" : ""}`}
+      className={`rounded-[var(--radius)] border border-line bg-panel p-3${highlighted ? " ring-2 ring-accent" : ""}${highlighted && !reduce ? " animate-pulse" : ""}`}
       data-highlighted={highlighted ? "true" : undefined}
       data-highlight-animated={highlighted && !reduce ? "true" : undefined}
     >
@@ -31,7 +31,7 @@ export function CardTile(props: { card: Card; highlighted?: boolean }): JSX.Elem
         <span id={`card-title-${card.id}`}>{card.title}</span>
       </button>
       <div>
-        {badge !== null && <span>{badge.label}</span>}
+        {badge !== null && <span className={badge.label.includes("Échec") ? "text-bad" : "text-accent"}>{badge.label}</span>}
         <span>{formatLabel(card.params.output_format)}</span>
       </div>
       <div>
