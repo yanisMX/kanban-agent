@@ -469,3 +469,7 @@ Chemin critique : 00 → 02 → 04 → 06 → 07 → 08 → 10 → 11 → 12. Le
 - `scripts/e2e_server.py` : jeton de test `e2e-token`, domaine `127.0.0.1:8443` et administrateur `admin@example.org` en dur. `main` refuse tout `--host` autre que `127.0.0.1` (code 2). Il ajoute la racine du dépôt à `sys.path` pour se lancer par `python scripts/e2e_server.py`. Le certificat auto-signé vient de `openssl` (dossier temporaire). Options : `--dist` (défaut `web/dist`), `--work`.
 - Cartes semées par le cœur avant `create_app` (même base) : 8 `todo`, 4 `needs_info`, 5 `in_progress`, 5 `in_review`, 6 `done`, 2 en Échec (trois rejets).
 - Écart constaté, hors ticket : `app/web/static.py` exige la balise exacte `<meta name="csp-nonce" content="__CSP_NONCE__">`, mais Vite écrit `... />` dans `web/dist/index.html` : le serveur refuse de démarrer avec le vrai `dist`. À corriger par un ticket avec test rouge.
+
+### Ticket 15 (balise du nonce du vrai build)
+
+- `app/web/static.py` : `_NONCE_TAG` devient un motif `<meta name="csp-nonce" content="__CSP_NONCE__"\s*/?>` (barre finale facultative, comme l'écrit Vite). Il doit y avoir une seule occurrence du motif et une seule de `__CSP_NONCE__`. Cela corrige l'écart noté au ticket 11. `tests/test_web_static.py` lit `web/index.html` pour que tout écart futur casse `make check`.

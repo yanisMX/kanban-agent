@@ -17,7 +17,7 @@ class WebConfigError(ValueError):
 
 _API_KEY = re.compile(r"[A-Za-z0-9_-]{10,100}", re.ASCII)
 _AUTH_DOMAIN = re.compile(r"([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", re.ASCII)
-_NONCE_TAG = '<meta name="csp-nonce" content="__CSP_NONCE__">'
+_NONCE_TAG = re.compile(r'<meta name="csp-nonce" content="__CSP_NONCE__"\s*/?>')
 _NONCE_SLOT = "__CSP_NONCE__"
 _RESERVED = ("/api", "/mcp", "/health", "/cards")
 _MAX_FILE = 10 * 1024 * 1024
@@ -101,7 +101,7 @@ class _WebApp:
                 index = (dist / "index.html").read_text(encoding="utf-8")
             except (OSError, ValueError):
                 raise WebConfigError("WEB_DIST doit contenir un index.html lisible.") from None
-            if index.count(_NONCE_SLOT) != 1 or index.count(_NONCE_TAG) != 1:
+            if index.count(_NONCE_SLOT) != 1 or len(_NONCE_TAG.findall(index)) != 1:
                 raise WebConfigError("index.html doit contenir une seule fois l'emplacement du nonce.")
             self._index = index
 
