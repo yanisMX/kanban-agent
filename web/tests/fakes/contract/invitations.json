@@ -1,0 +1,11 @@
+{
+  "invitations": [
+    {
+      "id": 1,
+      "email": "ami@example.org",
+      "invited_by": 1,
+      "created_at": "2026-12-02T08:18:07.054512Z",
+      "consumed_at": null
+    }
+  ]
+}

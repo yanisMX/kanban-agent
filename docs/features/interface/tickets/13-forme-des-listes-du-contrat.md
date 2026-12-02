@@ -1,6 +1,6 @@
 # 13: Forme des listes du contrat
 
-Status: ready
+Status: in-progress
 Blocked by: 09
 Spec stories: 2, 3, 46
 Security boundary: no

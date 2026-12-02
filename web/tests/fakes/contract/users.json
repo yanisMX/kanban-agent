@@ -1,0 +1,14 @@
+{
+  "users": [
+    {
+      "id": 1,
+      "email": "admin@example.org",
+      "role": "admin",
+      "status": "active",
+      "daily_budget_usd": 3.0,
+      "created_at": "2026-12-02T08:18:07.022471Z",
+      "last_login_at": "2026-12-02T08:18:07.049905Z",
+      "spent_today_usd": 0.0
+    }
+  ]
+}
