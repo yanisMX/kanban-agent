@@ -170,7 +170,7 @@ body {
   .drawer-kicker { font-size: 12px; color: var(--color-faint); }
   .drawer-title { margin: 4px 0 0; font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
   button.close-x { flex-shrink: 0; border-color: transparent; background: transparent; color: var(--color-muted); padding: 4px 8px; font-size: 0; }
-  button.close-x::before { content: "✕" / ""; font-size: 14px; }
+  button.close-x::before { content: "✕"; content: "✕" / ""; font-size: 14px; }
   button.close-x:hover { color: var(--color-ink); border-color: transparent; }
   .desc { margin: 12px 0 0; max-height: 9.5em; overflow-y: auto; white-space: pre-wrap; color: var(--color-ink); }
   .facts { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin: 12px 0 0; font-size: 13px; }
