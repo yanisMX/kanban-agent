@@ -1,6 +1,6 @@
 # 01: Proxy de sortie
 
-Status: in-progress
+Status: done
 Blocked by: 00
 Spec stories: 1, 2, 3, 4, 14, 15, 17
 Security boundary: yes
