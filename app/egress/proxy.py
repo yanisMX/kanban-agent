@@ -18,7 +18,7 @@ _IDLE_TIMEOUT = 15 * 60.0
 _MAX_TUNNELS = 64
 _ALLOWED_PORT = 443
 
-_AUTHORITY = re.compile(r"^(?:([A-Za-z0-9.-]{1,253})|\[([0-9A-Fa-f:.]{2,45})\]):([0-9]{1,5})$")
+_AUTHORITY = re.compile(r"(?:([A-Za-z0-9.-]{1,253})|\[([0-9A-Fa-f:.]{2,45})\]):([0-9]{1,5})")
 
 _V4_EXCLUDED = ipaddress.ip_network("192.0.0.0/24")
 _V6_BASE = ipaddress.ip_network("2000::/3")
@@ -160,7 +160,7 @@ async def start_proxy(
             if method != "CONNECT":
                 await refuse(writer, 405, "Method Not Allowed", "-", "requête refusée")
                 return
-            match = _AUTHORITY.match(target)
+            match = _AUTHORITY.fullmatch(target)
             if match is None:
                 await refuse(writer, 400, "Bad Request", "-", "requête invalide")
                 return
