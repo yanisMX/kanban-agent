@@ -475,3 +475,137 @@ def test_the_lock_keeps_the_identity_dependencies_inside_their_bounds(
     assert name in direct, f"{name} n'est pas une dépendance directe dans uv.lock"
     version = _version_tuple(packages[name]["version"])
     assert low <= version < high
+
+
+# --- Topologie Compose du pare-feu de sortie (seam 4) ---
+
+
+def _compose() -> dict[str, Any]:
+    import yaml
+
+    data = yaml.safe_load(_read("docker-compose.yml"))
+    assert isinstance(data, dict)
+    return data
+
+
+def _service(name: str) -> dict[str, Any]:
+    services = _compose().get("services", {})
+    assert name in services, f"service {name} absent de docker-compose.yml"
+    return dict(services[name])
+
+
+def _networks_of(name: str) -> set[str]:
+    networks = _service(name).get("networks")
+    assert networks, f"service {name} sans réseau déclaré"
+    return set(networks)
+
+
+def test_proxy_image_is_pinned_by_digest() -> None:
+    image = _service("proxy").get("image", "")
+    assert re.fullmatch(r"python:3\.12-slim@sha256:[0-9a-f]{64}", image), image
+
+
+def test_proxy_restarts_unless_stopped() -> None:
+    assert _service("proxy").get("restart") == "unless-stopped"
+
+
+def test_proxy_publishes_no_port() -> None:
+    assert "ports" not in _service("proxy")
+    assert "proxy" in _compose()["services"]
+
+
+def test_proxy_runs_as_a_non_root_user() -> None:
+    user = str(_service("proxy").get("user", "root"))
+    uid = user.split(":")[0]
+    assert uid.isdigit() and int(uid) != 0, f"utilisateur du proxy : {user}"
+
+
+def test_proxy_filesystem_is_read_only() -> None:
+    assert _service("proxy").get("read_only") is True
+
+
+def test_proxy_drops_all_capabilities() -> None:
+    assert _service("proxy").get("cap_drop") == ["ALL"]
+
+
+def test_proxy_forbids_new_privileges() -> None:
+    options = _service("proxy").get("security_opt", [])
+    assert "no-new-privileges:true" in options
+
+
+def test_proxy_mounts_only_its_script_read_only() -> None:
+    volumes = _service("proxy").get("volumes", [])
+    assert volumes == ["./app/egress/proxy.py:/opt/egress/proxy.py:ro"]
+
+
+def test_proxy_runs_the_mounted_script_in_isolated_mode() -> None:
+    assert _service("proxy").get("command") == ["python", "-I", "/opt/egress/proxy.py"]
+
+
+def test_proxy_memory_is_bounded() -> None:
+    assert _service("proxy").get("mem_limit") == "128m"
+
+
+def test_proxy_has_a_healthcheck() -> None:
+    check = _service("proxy").get("healthcheck", {})
+    assert check.get("test"), "contrôle de santé du proxy absent"
+    assert "3128" in str(check["test"])
+
+
+def test_agent_is_attached_to_the_internal_network_only() -> None:
+    assert _networks_of("agent") == {"interne"}
+
+
+def test_caddy_and_proxy_are_attached_to_both_networks() -> None:
+    assert _networks_of("caddy") == {"interne", "default"}
+    assert _networks_of("proxy") == {"interne", "default"}
+
+
+def test_internal_network_is_internal_with_an_isolated_gateway() -> None:
+    networks = _compose().get("networks") or {}
+    assert "interne" in networks, "réseau interne non déclaré"
+    interne = networks["interne"]
+    assert interne.get("internal") is True
+    options = interne.get("driver_opts", {})
+    assert options.get("com.docker.network.bridge.gateway_mode_ipv4") == "isolated"
+
+
+def test_agent_depends_on_the_proxy() -> None:
+    depends = _service("agent").get("depends_on")
+    assert depends and "proxy" in depends
+
+
+def test_agent_egress_proxy_url_targets_the_proxy_service_and_port() -> None:
+    environment = _service("agent").get("environment", {})
+    url = environment.get("EGRESS_PROXY_URL") if isinstance(environment, dict) else None
+    assert url, "EGRESS_PROXY_URL absent du service agent"
+    match = re.fullmatch(r"http://([A-Za-z0-9.-]+):([0-9]+)", url)
+    assert match, url
+    assert match.group(1) in _compose()["services"]
+    assert match.group(1) == "proxy"
+    assert match.group(2) == "3128"
+    assert "3128" in str(_service("proxy").get("healthcheck", {}).get("test", ""))
+
+
+def test_dockerfile_sets_the_egress_proxy_marker() -> None:
+    text = _dockerfile_text()
+    assert re.search(r"(?m)^ENV\s+(?:\S+\s+)*?EGRESS_PROXY_REQUIRED=1(?:\s|$)", text)
+
+
+@pytest.mark.factory_green_ok(reason="caractérisation : le nom du projet existe déjà")
+def test_compose_keeps_the_project_name_and_the_volume_names() -> None:
+    compose = _compose()
+    assert compose["name"] == "agent-hetzner"
+    assert set(compose["volumes"]) == {
+        "agent-work",
+        "claude-state",
+        "kanban-data",
+        "caddy-data",
+        "caddy-config",
+    }
+
+
+@pytest.mark.factory_green_ok(reason="caractérisation : cloud-init ne parle déjà pas du pare-feu")
+def test_cloud_init_needs_no_firewall_step() -> None:
+    text = _read("deploy/cloud-init.yml").lower()
+    assert "proxy" not in text and "egress" not in text and "interne" not in text

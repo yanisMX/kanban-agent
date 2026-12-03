@@ -1,6 +1,6 @@
 # 02: Topologie Compose et image
 
-Status: ready
+Status: in-progress
 Blocked by: 01
 Spec stories: 5, 6, 11, 13, 21, 22, 23, 24, 26
 Security boundary: yes
