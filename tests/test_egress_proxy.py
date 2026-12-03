@@ -392,3 +392,27 @@ def test_une_connexion_fermee_sans_aucun_octet_ne_laisse_aucune_ligne() -> None:
     rig = _run([[PUBLIC]], scenario)
     assert rig.lines == []
     assert rig.resolved == []
+
+
+@pytest.mark.factory_green_ok(reason="le correctif fullmatch de 01-security-1 est déjà dans le proxy")
+@pytest.mark.parametrize("ending", ["\n", "\r"])
+def test_une_cible_qui_finit_par_un_saut_de_ligne_est_refusee_en_400_sur_une_seule_ligne(
+    ending: str,
+) -> None:
+    result: list[int] = []
+
+    async def scenario(rig: Rig) -> None:
+        reader, writer = await rig.open()
+        writer.write(f"CONNECT a.test:80{ending} HTTP/1.1\r\nHost: a.test\r\n\r\n".encode())
+        await writer.drain()
+        result.append(_status(await _head(reader)))
+        writer.close()
+
+    rig = _run([[PUBLIC]], scenario)
+    assert result == [400]
+    assert rig.resolved == []
+    assert len(rig.lines) == 1
+    assert "\n" not in rig.lines[0]
+    match = re.match(LINE, rig.lines[0])
+    assert match is not None
+    assert match.groups() == ("-", "requête invalide")
