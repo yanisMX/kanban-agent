@@ -51,6 +51,8 @@ RUN pip install -r requirements.txt
 COPY --chown=app:app app/ ./app/
 COPY --from=web --chown=app:app /web/dist /app/web-dist
 ENV WEB_DIST=/app/web-dist
+# Dans l'image, un proxy de sortie absent est une erreur de démarrage.
+ENV EGRESS_PROXY_REQUIRED=1
 
 USER app
 EXPOSE 8000
