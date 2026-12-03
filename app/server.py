@@ -33,7 +33,7 @@ class ConfigError(Exception):
     """Configuration obligatoire manquante ; le message nomme la variable, jamais une valeur."""
 
 
-_PROXY_URL = re.compile(r"http://[A-Za-z0-9.-]{1,253}:[0-9]{1,5}")
+_PROXY_URL = re.compile(r"http://[A-Za-z0-9.-]{1,253}:(?P<port>[0-9]{1,5})")
 _REQUIRED = ("ADMIN_EMAIL", "FIREBASE_PROJECT_ID")
 _ALL_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]
 
@@ -68,7 +68,9 @@ def create_app(
     proxy = (values.get("EGRESS_PROXY_URL") or "").strip() or None
     if proxy is None and values.get("EGRESS_PROXY_REQUIRED") == "1":
         raise ConfigError("EGRESS_PROXY_URL est obligatoire.")
-    if proxy is not None and not _PROXY_URL.fullmatch(proxy):
+    if proxy is not None and not (
+        (found := _PROXY_URL.fullmatch(proxy)) and 1 <= int(found["port"]) <= 65535
+    ):
         raise ConfigError("EGRESS_PROXY_URL est invalide.")
     tokens = load_tokens(values)
     limits = load_limits(values)
