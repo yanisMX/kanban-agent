@@ -8,6 +8,7 @@ from __future__ import annotations
 import socket
 import socketserver
 import threading
+import time
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from pathlib import Path
@@ -17,7 +18,7 @@ import jwt
 import pytest
 from api_fakes import ADMIN_EMAIL, ADMIN_TOKEN, ADMIN_UID, ORIGIN, Api, FakeVerifier, running, server_env
 from cryptography.hazmat.primitives.asymmetric import rsa
-from orchestrator_fakes import FakeRunner
+from orchestrator_fakes import PARAMS, FakeRunner
 from starlette.testclient import TestClient
 
 from app.server import ConfigError, create_app
@@ -119,6 +120,12 @@ def test_invalid_proxy_value_refuses_to_start_without_the_marker(tmp_path: Path)
     assert message == "EGRESS_PROXY_URL est invalide."
 
 
+@pytest.mark.parametrize("value", ["http://proxy:0", "http://proxy:99999", "http://proxy:65536"])
+def test_proxy_port_out_of_range_refuses_to_start(tmp_path: Path, value: str) -> None:
+    message = refusal(server_env(tmp_path, EGRESS_PROXY_URL=value))
+    assert message == "EGRESS_PROXY_URL est invalide."
+
+
 @pytest.mark.factory_green_ok(reason="contrôle : un proxy valide avec le marqueur démarre déjà")
 def test_valid_proxy_with_the_marker_starts(tmp_path: Path) -> None:
     env = server_env(tmp_path, EGRESS_PROXY_REQUIRED="1", EGRESS_PROXY_URL="http://proxy:3128")
@@ -161,3 +168,45 @@ def test_stopped_proxy_keeps_a_valid_session(tmp_path: Path) -> None:
     with running(tmp_path, verifier, EGRESS_PROXY_URL=closed_proxy_url()) as api:
         secret = api.login()
         assert api.call("GET", "/api/me", secret=secret).status_code == 200
+
+
+@pytest.mark.factory_green_ok(
+    reason="caractérisation : un port fermé donne déjà 503, comme un refus du proxy"
+)
+def test_closed_proxy_port_makes_login_unavailable(tmp_path: Path) -> None:
+    response = login_without_verifier(tmp_path, closed_proxy_url())
+    assert response.status_code == 503
+    assert response.json()["detail"] == UNAVAILABLE
+
+
+# --- Câblage de production du runner (critères 13 et 15, F-016) --------------------------------------
+
+
+@pytest.mark.factory_green_ok(
+    reason="le câblage existe déjà ; le test le protège (mutation : retirer proxy= du SdkRunner)"
+)
+def test_composed_app_fails_a_started_card_when_the_proxy_is_down(tmp_path: Path) -> None:
+    verifier = FakeVerifier()
+    verifier.accept(ADMIN_TOKEN, uid=ADMIN_UID, email=ADMIN_EMAIL)
+    env = server_env(tmp_path, EGRESS_PROXY_URL=closed_proxy_url(), CLAUDE_CODE_OAUTH_TOKEN="jeton-test")
+    # runner=None : l'application compose elle-même le `SdkRunner` de production.
+    app = create_app(env, runner=None, verifier=verifier)
+    card = {"role": "report", "title": "Carte", "description": "Description", "params": PARAMS}
+    with TestClient(app, base_url=ORIGIN, raise_server_exceptions=False) as client:
+        api = Api(client, tmp_path / "kanban.db")
+        secret = api.login()
+        created = api.call("POST", "/api/cards", secret=secret, json=card)
+        assert created.status_code == 201, created.text
+        path = f"/api/cards/{created.json()['id']}"
+        moved = api.call("POST", f"{path}/move", secret=secret, json={"status": "in_progress"})
+        assert moved.status_code == 200, moved.text
+        body: dict[str, Any] = {}
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            body = api.call("GET", path, secret=secret).json()
+            if body.get("failed"):
+                break
+            time.sleep(0.1)
+    assert body.get("failed") is True, body
+    assert body["failure_reason"] == "error"
+    assert "sortie réseau indisponible" in str(body["comments"])
