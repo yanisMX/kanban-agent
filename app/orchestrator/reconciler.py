@@ -22,6 +22,7 @@ from app.orchestrator.ports import (
     CardFiles,
     Clock,
     DeliveryError,
+    EgressUnavailable,
     ReviewMaterial,
 )
 from app.orchestrator.profiles import PROFILES, AgentProfile, ServerLimits
@@ -46,6 +47,7 @@ _CAUSES = {
     "max_turns": "nombre de tours maximal atteint",
     "timeout": "durée maximale dépassée",
 }
+_EGRESS_CAUSE = "sortie réseau indisponible (proxy arrêté), relancer la carte plus tard"
 _INVALID_CAUSE = "résultat de l'agent invalide"
 _REVIEW_CAUSES = {
     "failed": "le juge a échoué",
@@ -297,6 +299,10 @@ class Orchestrator:
                 self._close(run, card.id, actor, budget, "cancelled", None, "")
                 return
             raise
+        except EgressUnavailable:
+            logger.warning("Proxy de sortie injoignable pour la carte %s.", card.id)
+            self._close(run, card.id, actor, budget, "failed", None, _EGRESS_CAUSE)
+            return
         except TimeoutError:
             if guard.expired():
                 self._close(run, card.id, actor, budget, "timeout", None, _CAUSES["timeout"])

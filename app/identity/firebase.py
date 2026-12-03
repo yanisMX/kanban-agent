@@ -44,10 +44,12 @@ class KeysResponse:
 KeysFetcher = Callable[[], Awaitable[KeysResponse]]
 
 
-async def fetch_google_keys() -> KeysResponse:
-    """Télécharge les certificats : délai 5 s, sans redirection ni proxy d'environnement, 64 Kio."""
+async def fetch_google_keys(proxy: str | None = None) -> KeysResponse:
+    """Télécharge les certificats : 5 s, sans redirection, proxy passé en argument seul, 64 Kio."""
     try:
-        async with httpx.AsyncClient(timeout=5.0, follow_redirects=False, trust_env=False) as client:
+        async with httpx.AsyncClient(
+            timeout=5.0, follow_redirects=False, trust_env=False, proxy=proxy
+        ) as client:
             async with client.stream("GET", KEYS_URL) as response:
                 if response.status_code != 200:
                     raise IdentityUnavailable(UNAVAILABLE_MESSAGE)
@@ -110,10 +112,13 @@ class FirebaseVerifier:
         *,
         fetch_keys: KeysFetcher | None = None,
         clock: Callable[[], datetime] | None = None,
+        proxy: str | None = None,
     ) -> None:
         self._project_id = project_id
         self._issuer = f"https://securetoken.google.com/{project_id}"
-        self._fetch_keys: KeysFetcher = fetch_keys if fetch_keys is not None else fetch_google_keys
+        self._fetch_keys: KeysFetcher = (
+            fetch_keys if fetch_keys is not None else (lambda: fetch_google_keys(proxy=proxy))
+        )
         self._clock: Callable[[], datetime] = clock if clock is not None else (lambda: datetime.now(UTC))
         self._keys: dict[str, rsa.RSAPublicKey] = {}
         self._expires: datetime | None = None

@@ -73,6 +73,10 @@ class AgentRunner(Protocol):
     async def run(self, request: AgentRequest) -> AgentOutcome: ...
 
 
+class EgressUnavailable(Exception):
+    """Le proxy de sortie ne répond pas : l'agent ne peut pas sortir."""
+
+
 class DeliveryError(Exception):
     """Livrable impossible : rapport.md absent, trop gros ou non régulier, conversion en échec
     ou trop longue. Message court, sans chemin absolu."""

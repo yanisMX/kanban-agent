@@ -3,6 +3,7 @@
 import asyncio
 import contextlib
 import os
+import re
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -32,6 +33,7 @@ class ConfigError(Exception):
     """Configuration obligatoire manquante ; le message nomme la variable, jamais une valeur."""
 
 
+_PROXY_URL = re.compile(r"http://[A-Za-z0-9.-]{1,253}:[0-9]{1,5}")
 _REQUIRED = ("ADMIN_EMAIL", "FIREBASE_PROJECT_ID")
 _ALL_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]
 
@@ -63,19 +65,24 @@ def create_app(
         )
     except WebConfigError as exc:
         raise ConfigError(str(exc)) from None
+    proxy = (values.get("EGRESS_PROXY_URL") or "").strip() or None
+    if proxy is None and values.get("EGRESS_PROXY_REQUIRED") == "1":
+        raise ConfigError("EGRESS_PROXY_URL est obligatoire.")
+    if proxy is not None and not _PROXY_URL.fullmatch(proxy):
+        raise ConfigError("EGRESS_PROXY_URL est invalide.")
     tokens = load_tokens(values)
     limits = load_limits(values)
     prompts = load_prompts()
     kanban = create_kanban_app(values, clock=clock)
 
     board = kanban.state.board
-    identity = FirebaseVerifier(project_id, clock=clock) if verifier is None else verifier
+    identity = FirebaseVerifier(project_id, clock=clock, proxy=proxy) if verifier is None else verifier
     work_root = Path(values.get("WORK_ROOT") or "/work")
     files = LocalCardFiles(work_root / "cards")
     credentials = load_credentials(values)
     orchestrator = Orchestrator(
         board,
-        SdkRunner(credentials=credentials) if runner is None else runner,
+        SdkRunner(credentials=credentials, proxy=proxy) if runner is None else runner,
         files,
         prompts=prompts,
         limits=limits,

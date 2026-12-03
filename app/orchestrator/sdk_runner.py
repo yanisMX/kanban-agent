@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
+import contextlib
 import logging
 from collections.abc import AsyncIterator, Callable
 from contextlib import aclosing
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import claude_agent_sdk
 from claude_agent_sdk import (
@@ -23,7 +26,7 @@ from claude_agent_sdk import (
 
 from app.kanban.model import BillingSource
 from app.orchestrator.path_guard import check_tool_call
-from app.orchestrator.ports import AgentOutcome, AgentRequest, AgentStatus
+from app.orchestrator.ports import AgentOutcome, AgentRequest, AgentStatus, EgressUnavailable
 from app.orchestrator.profiles import BillingCredentials
 
 logger = logging.getLogger(__name__)
@@ -65,7 +68,9 @@ def _billing_env(source: BillingSource, credentials: BillingCredentials) -> dict
     }
 
 
-def build_options(request: AgentRequest, *, credentials: BillingCredentials) -> ClaudeAgentOptions:
+def build_options(
+    request: AgentRequest, *, credentials: BillingCredentials, proxy: str | None = None
+) -> ClaudeAgentOptions:
     """Options du SDK pour une requête : outils exacts, garde de chemins, aucun MCP, une seule source."""
     thinking: Any = {"type": "adaptive"} if request.adaptive_thinking else {"type": "disabled"}
     return ClaudeAgentOptions(
@@ -87,7 +92,10 @@ def build_options(request: AgentRequest, *, credentials: BillingCredentials) -> 
                 HookMatcher(matcher=None, hooks=[_guard(request.workdir)], on_failure="block")
             ]
         },
-        env=_billing_env(request.billing_source, credentials),
+        env={
+            **_billing_env(request.billing_source, credentials),
+            **({"HTTPS_PROXY": proxy, "HTTP_PROXY": proxy} if proxy else {}),
+        },
     )
 
 
@@ -122,6 +130,18 @@ def _status_of(subtype: str | None) -> AgentStatus:
     return "failed"
 
 
+async def _check_proxy(proxy: str) -> None:
+    """Connexion TCP au proxy (2 s), aussitôt fermée ; sinon `EgressUnavailable`."""
+    url = urlsplit(proxy)
+    try:
+        _, writer = await asyncio.wait_for(asyncio.open_connection(url.hostname, url.port), 2.0)
+    except (OSError, TimeoutError):
+        raise EgressUnavailable("Proxy de sortie injoignable.") from None
+    writer.close()
+    with contextlib.suppress(OSError):
+        await writer.wait_closed()
+
+
 class SdkRunner:
     """Lance l'agent par `query` du SDK et traduit ses messages en `AgentOutcome`."""
 
@@ -129,9 +149,11 @@ class SdkRunner:
         self,
         *,
         credentials: BillingCredentials,
+        proxy: str | None = None,
         query: Callable[..., AsyncIterator[Any]] = claude_agent_sdk.query,
     ) -> None:
         self._credentials = credentials
+        self._proxy = proxy
         self._query = query
 
     async def run(self, request: AgentRequest) -> AgentOutcome:
@@ -139,13 +161,16 @@ class SdkRunner:
         env = _billing_env(request.billing_source, self._credentials)
         if not (env["CLAUDE_CODE_OAUTH_TOKEN"] or env["ANTHROPIC_API_KEY"]):
             raise MissingCredential("Aucune valeur pour la source de facturation choisie.")
+        if self._proxy:
+            await _check_proxy(self._proxy)
         limited = False
         resets_at: datetime | None = None
         final: ResultMessage | None = None
         failure: AgentStatus | None = None
         try:
             stream: Any = self._query(
-                prompt=_prompt(request), options=build_options(request, credentials=self._credentials)
+                prompt=_prompt(request),
+                options=build_options(request, credentials=self._credentials, proxy=self._proxy),
             )
             async with aclosing(stream):
                 async for message in stream:
