@@ -19,7 +19,6 @@ _MAX_TUNNELS = 64
 _ALLOWED_PORT = 443
 
 _AUTHORITY = re.compile(r"^(?:([A-Za-z0-9.-]{1,253})|\[([0-9A-Fa-f:.]{2,45})\]):([0-9]{1,5})$")
-_LOGGABLE = re.compile(r"^[\x21-\x7e]{1,253}$")
 
 _V4_EXCLUDED = ipaddress.ip_network("192.0.0.0/24")
 _V6_BASE = ipaddress.ip_network("2000::/3")
@@ -67,6 +66,8 @@ async def _read_head(reader: asyncio.StreamReader) -> tuple[bytes, bytes] | None
             return None
         chunk = await reader.read(_HEAD_LIMIT + 1)
         if not chunk:
+            if not buffer:
+                raise EOFError
             return None
         buffer += chunk
     head, _, rest = buffer.partition(b"\r\n\r\n")
@@ -145,6 +146,8 @@ async def start_proxy(
                 received = await asyncio.wait_for(_read_head(reader), _HEAD_TIMEOUT)
             except TimeoutError:
                 received = None
+            except EOFError:
+                return
             if received is None:
                 await refuse(writer, 400, "Bad Request", "-", "requête invalide")
                 return
@@ -155,8 +158,7 @@ async def start_proxy(
                 return
             method, target, _version = parts
             if method != "CONNECT":
-                where = target if _LOGGABLE.match(target) else "-"
-                await refuse(writer, 405, "Method Not Allowed", where, "requête refusée")
+                await refuse(writer, 405, "Method Not Allowed", "-", "requête refusée")
                 return
             match = _AUTHORITY.match(target)
             if match is None:
