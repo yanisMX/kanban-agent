@@ -1,6 +1,6 @@
 # 03: Clients par le proxy
 
-Status: ready
+Status: in-progress
 Blocked by: 00
 Spec stories: 8, 9, 10, 12
 Security boundary: yes
