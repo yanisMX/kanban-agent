@@ -259,7 +259,7 @@ def test_une_autre_methode_que_connect_est_refusee_en_405() -> None:
     assert len(rig.lines) == 1
     match = re.match(LINE, rig.lines[0])
     assert match is not None
-    assert match.group(2) == "requête refusée"
+    assert match.groups() == ("-", "requête refusée")
 
 
 @pytest.mark.parametrize("target", ["exa$mple.test:443", "exemple.test", "exemple.test:44x3"])
@@ -282,20 +282,32 @@ def test_une_autorite_invalide_est_refusee_en_400_destination_tiret(target: str)
     assert match.groups() == ("-", "requête invalide")
 
 
+@pytest.mark.factory_green_ok(reason="la limite de 8 Kio existe déjà dans le proxy du ticket")
 def test_des_en_tetes_trop_longs_sont_refuses() -> None:
     outcome: list[bytes] = []
+    started = time.monotonic()
 
     async def scenario(rig: Rig) -> None:
         reader, writer = await rig.open()
         writer.write(b"CONNECT public.test:443 HTTP/1.1\r\nX-Gros: " + b"a" * 9000)
         await writer.drain()
         outcome.append(await asyncio.wait_for(reader.read(), 15))
+        outcome.append(str(time.monotonic() - started).encode())
         writer.close()
 
     rig = _run([[PUBLIC]], scenario)
-    assert not outcome[0].startswith(b"HTTP/1.1 200")
+    assert _status(outcome[0]) == 400
+    assert float(outcome[1]) < 2
     assert rig.resolved == []
     assert rig.connected == []
+
+
+@pytest.mark.factory_green_ok(reason="la plage 192.0.0.0/24 est déjà exclue par le proxy du ticket")
+def test_une_adresse_globale_de_192_0_0_0_24_est_refusee_en_403() -> None:
+    status, rig = _refusal("192.0.0.9")
+    assert status == 403
+    assert rig.connected == []
+    assert len(rig.lines) == 1
 
 
 def test_des_en_tetes_trop_lents_sont_refuses() -> None:
@@ -368,3 +380,15 @@ def test_le_fichier_copie_seul_demarre_par_python_i_et_repond(tmp_path: Path) ->
     finally:
         process.terminate()
         process.wait(timeout=5)
+
+
+def test_une_connexion_fermee_sans_aucun_octet_ne_laisse_aucune_ligne() -> None:
+    async def scenario(rig: Rig) -> None:
+        _reader, writer = await rig.open()
+        writer.close()
+        await writer.wait_closed()
+        await asyncio.sleep(0.5)
+
+    rig = _run([[PUBLIC]], scenario)
+    assert rig.lines == []
+    assert rig.resolved == []
