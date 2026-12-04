@@ -140,7 +140,7 @@ Comportement (contrat) :
 - Port différent de 443 : `403`, raison `port interdit`. Aucune résolution.
 - Résolution par `resolve`. Échec ou liste vide : `502`, raison `nom introuvable`.
 - Une adresse refusée par la règle d'adresse : `403`, raison `adresse non globale`.
-- Sinon, connexion à une adresse **vérifiée** (IPv4 d'abord, 10 s chacune), réponse `200 Connection established`, puis copie des octets dans les deux sens. La copie est coupée après 15 min sans trafic. 64 tunnels au plus en même temps (`503` au-delà, raison `trop de connexions`).
+- Sinon, connexion à une adresse **vérifiée** (IPv4 d'abord, 10 s chacune), réponse `200 Connection established`, puis copie des octets dans les deux sens. La copie est coupée après 15 min sans trafic dans aucun sens : un seul délai pour les deux sens, remis à zéro par le trafic dans l'un ou l'autre. Au plus 64 connexions en attente d'en-têtes complets ou de résolution ; au-delà, la connexion est fermée sans réponse ni log. La résolution est bornée à 5 s (un nom trop lent donne `502`). 64 tunnels au plus en même temps (`503` au-delà, raison `trop de connexions`).
 - Une ligne de log par refus, et rien d'autre sur stdout : `<date ISO 8601 UTC> refus <hôte:port> <raison>`. Une sortie acceptée ne produit aucune ligne.
 
 ### `app/server.py`

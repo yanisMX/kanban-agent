@@ -171,7 +171,7 @@ async def start_proxy(
                 # fermer avec des octets non lus enverrait un RST qui efface la fin de la connexion.
                 writer.write_eof()
                 with contextlib.suppress(TimeoutError, OSError):
-                    await asyncio.wait_for(reader.read(), 0.5)
+                    await asyncio.wait_for(reader.read(65536), 0.5)
                 return
             pending += 1
             waiting = True
