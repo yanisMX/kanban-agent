@@ -85,11 +85,18 @@ async def _head(reader: asyncio.StreamReader) -> bytes:
     return await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 5)
 
 
-def _run(answers: list[list[str]], scenario: Callable[[Rig], Awaitable[None]]) -> Rig:
+Handler = Callable[[asyncio.StreamReader, asyncio.StreamWriter], Awaitable[None]]
+
+
+def _run(
+    answers: list[list[str]],
+    scenario: Callable[[Rig], Awaitable[None]],
+    upstream: Handler = _echo,
+) -> Rig:
     rig = Rig(answers)
 
     async def main() -> None:
-        echo = await asyncio.start_server(_echo, "127.0.0.1", 0)
+        echo = await asyncio.start_server(upstream, "127.0.0.1", 0)
         rig.echo_port = echo.sockets[0].getsockname()[1]
         proxy = await start_proxy(
             "127.0.0.1",
@@ -285,10 +292,10 @@ def test_une_autorite_invalide_est_refusee_en_400_destination_tiret(target: str)
 @pytest.mark.factory_green_ok(reason="la limite de 8 Kio existe déjà dans le proxy du ticket")
 def test_des_en_tetes_trop_longs_sont_refuses() -> None:
     outcome: list[bytes] = []
-    started = time.monotonic()
 
     async def scenario(rig: Rig) -> None:
         reader, writer = await rig.open()
+        started = time.monotonic()
         writer.write(b"CONNECT public.test:443 HTTP/1.1\r\nX-Gros: " + b"a" * 9000)
         await writer.drain()
         outcome.append(await asyncio.wait_for(reader.read(), 15))
@@ -416,3 +423,212 @@ def test_une_cible_qui_finit_par_un_saut_de_ligne_est_refusee_en_400_sur_une_seu
     match = re.match(LINE, rig.lines[0])
     assert match is not None
     assert match.groups() == ("-", "requête invalide")
+
+
+# --- Ticket 07 : délai d'inactivité, demi-fermeture, plafond d'attente, résolution lente ---------------
+
+
+def _set_limit(monkeypatch: pytest.MonkeyPatch, name: str, value: float) -> None:
+    # raising=False : une constante absente fait échouer le test sur une assertion.
+    monkeypatch.setattr("app.egress.proxy." + name, value, raising=False)
+
+
+async def _head_short(reader: asyncio.StreamReader) -> bytes:
+    return await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 2)
+
+
+async def _open_tunnel(rig: Rig) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
+    reader, writer = await rig.open()
+    writer.write(_connect_request("public.test:443"))
+    await writer.drain()
+    head = await _head_short(reader)
+    assert head.startswith(b"HTTP/1.1 200"), head
+    return reader, writer
+
+
+def test_a_tunnel_with_traffic_in_one_direction_only_outlives_the_idle_delay(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _set_limit(monkeypatch, "_IDLE_TIMEOUT", 0.6)
+    received: list[bytes] = []
+
+    async def server_talks(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        try:
+            for _ in range(8):
+                writer.write(b"x")
+                await writer.drain()
+                await asyncio.sleep(0.25)
+        except ConnectionError:
+            pass
+        finally:
+            writer.close()
+
+    async def scenario(rig: Rig) -> None:
+        reader, writer = await _open_tunnel(rig)
+        while chunk := await asyncio.wait_for(reader.read(10), 3):
+            received.append(chunk)
+        writer.close()
+
+    _run([[PUBLIC]], scenario, upstream=server_talks)
+    assert b"".join(received) == b"x" * 8
+
+
+@pytest.mark.factory_green_ok(reason="un tunnel sans trafic est déjà coupé par le délai d'inactivité")
+def test_a_tunnel_without_traffic_in_any_direction_is_closed(monkeypatch: pytest.MonkeyPatch) -> None:
+    _set_limit(monkeypatch, "_IDLE_TIMEOUT", 0.5)
+    outcome: list[bytes] = []
+
+    async def silent(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        await asyncio.sleep(10)
+        writer.close()
+
+    async def scenario(rig: Rig) -> None:
+        reader, writer = await _open_tunnel(rig)
+        try:
+            outcome.append(await asyncio.wait_for(reader.read(10), 3))
+        except TimeoutError:
+            raise AssertionError("le tunnel inactif reste ouvert") from None
+        writer.close()
+
+    _run([[PUBLIC]], scenario, upstream=silent)
+    assert outcome == [b""]
+
+
+def test_a_client_half_close_lets_the_end_of_the_response_arrive() -> None:
+    received: list[bytes] = []
+
+    async def answers_after_eof(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        try:
+            await reader.read()
+            await asyncio.sleep(0.3)
+            writer.write(b"fin de la reponse")
+            await writer.drain()
+        except ConnectionError:
+            pass
+        finally:
+            writer.close()
+
+    async def scenario(rig: Rig) -> None:
+        reader, writer = await _open_tunnel(rig)
+        writer.write(b"requete")
+        writer.write_eof()
+        received.append(await asyncio.wait_for(reader.read(100), 3))
+        writer.close()
+
+    _run([[PUBLIC]], scenario, upstream=answers_after_eof)
+    assert received == [b"fin de la reponse"]
+
+
+def test_the_65th_connection_waiting_for_its_headers_is_closed_without_a_log_line() -> None:
+    outcome: list[bytes] = []
+
+    async def scenario(rig: Rig) -> None:
+        waiting = [await rig.open() for _ in range(64)]
+        await asyncio.sleep(0.5)
+        reader, writer = await rig.open()
+        writer.write(_connect_request("public.test:443"))
+        await writer.drain()
+        try:
+            outcome.append(await asyncio.wait_for(reader.read(100), 2))
+        except TimeoutError:
+            outcome.append(b"aucune fermeture")
+        writer.close()
+        for _held_reader, held in waiting:
+            held.close()
+
+    rig = _run([[PUBLIC]], scenario)
+    assert outcome == [b""], "la 65e connexion en attente n'est pas fermée"
+    assert rig.lines == []
+    assert rig.connected == []
+
+
+@pytest.mark.factory_green_ok(reason="contrôle : 64 connexions en attente restent acceptées")
+def test_the_64th_connection_waiting_for_its_headers_is_still_served() -> None:
+    statuses: list[int] = []
+
+    async def scenario(rig: Rig) -> None:
+        waiting = [await rig.open() for _ in range(63)]
+        await asyncio.sleep(0.5)
+        reader, writer = await rig.open()
+        writer.write(_connect_request("public.test:443"))
+        await writer.drain()
+        statuses.append(_status(await _head_short(reader)))
+        writer.close()
+        for _held_reader, held in waiting:
+            held.close()
+
+    _run([[PUBLIC]], scenario)
+    assert statuses == [200]
+
+
+def test_a_too_slow_resolution_is_answered_with_502_name_not_found(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _set_limit(monkeypatch, "_RESOLVE_TIMEOUT", 0.3)
+    outcome: list[int] = []
+
+    class Stuck(Rig):
+        async def _resolve(self, name: str, port: int) -> list[str]:
+            await asyncio.sleep(60)
+            return [PUBLIC]
+
+    async def scenario(rig: Rig) -> None:
+        reader, writer = await rig.open()
+        writer.write(_connect_request("lent.test:443"))
+        await writer.drain()
+        try:
+            outcome.append(_status(await _head_short(reader)))
+        except TimeoutError:
+            raise AssertionError("aucune réponse à une résolution trop lente") from None
+        writer.close()
+
+    rig = Stuck([[PUBLIC]])
+
+    async def main() -> None:
+        proxy = await start_proxy(
+            "127.0.0.1",
+            0,
+            resolve=rig._resolve,
+            connect=rig._connect,
+            log=rig.lines.append,
+            clock=lambda: NOW,
+        )
+        rig.port = proxy.sockets[0].getsockname()[1]
+        try:
+            await scenario(rig)
+        finally:
+            proxy.close()
+
+    asyncio.run(main())
+    assert outcome == [502]
+    assert len(rig.lines) == 1
+    assert rig.lines[0].endswith("lent.test:443 nom introuvable")
+
+
+@pytest.mark.factory_green_ok(reason="le 502 « nom introuvable » existe déjà pour une liste vide")
+def test_a_name_that_does_not_resolve_is_answered_with_502_name_not_found() -> None:
+    result: list[int] = []
+
+    async def scenario(rig: Rig) -> None:
+        reader, writer = await rig.open()
+        writer.write(_connect_request("inconnu.test:443"))
+        await writer.drain()
+        result.append(_status(await _head_short(reader)))
+        writer.close()
+
+    rig = _run([[]], scenario)
+    assert result == [502]
+    assert len(rig.lines) == 1
+    match = re.match(LINE, rig.lines[0])
+    assert match is not None
+    assert match.groups() == ("inconnu.test:443", "nom introuvable")
+    assert rig.connected == []
+
+
+@pytest.mark.factory_green_ok(reason="l'ordre IPv4 d'abord existe déjà dans le proxy")
+def test_ipv4_is_tried_before_ipv6() -> None:
+    async def scenario(rig: Rig) -> None:
+        await _open_tunnel(rig)
+
+    rig = _run([["2606:2800:220:1:248:1893:25c8:1946", PUBLIC]], scenario)
+    assert rig.connected == [(PUBLIC, 443)]

@@ -277,3 +277,9 @@ def test_main_exits_non_zero_when_docker_compose_fails_to_stop_or_start(verb: st
             return code, out
 
     assert main([], stack=ComposeStack(Run())) != 0
+
+
+def test_the_probe_token_in_the_logs_is_a_failure_that_says_secret() -> None:
+    stack = FakeStack()
+    stack.log_text = good_logs(extra=["2026-12-04T10:00:00+00:00 egress-probe-token"])
+    assert any("secret" in message.lower() for message in _failures(stack))

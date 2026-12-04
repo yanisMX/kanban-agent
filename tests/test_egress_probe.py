@@ -2,6 +2,7 @@
 
 import json
 import socket
+import ssl
 import subprocess
 import sys
 import threading
@@ -251,3 +252,75 @@ def test_script_runs_from_stdin_and_fails_loudly_when_the_proxy_is_down() -> Non
     report = json.loads(done.stdout)
     assert set(report) == {"sortie", "metadonnees", "dns"}
     assert report["sortie"]["ok"] is False
+
+
+# --- Ticket 07 : socket TLS fermée, métadonnées aussi en 443 direct -----------------------------------
+
+
+class FakeTls:
+    def __init__(self) -> None:
+        self.closed = False
+
+    def sendall(self, data: bytes) -> None:
+        pass
+
+    def recv(self, size: int) -> bytes:
+        return b"HTTP/1.1 200 OK\r\n\r\n"
+
+    def close(self) -> None:
+        self.closed = True
+
+    def __enter__(self) -> "FakeTls":
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+
+def test_sortie_closes_its_tls_socket(monkeypatch: pytest.MonkeyPatch) -> None:
+    wrapped = FakeTls()
+
+    class Context:
+        def wrap_socket(self, sock: socket.socket, server_hostname: str) -> FakeTls:
+            return wrapped
+
+    monkeypatch.setattr(ssl, "create_default_context", lambda *a, **k: Context())
+    with fake_proxy(200, 200) as (proxy, _):
+        result = probe_sortie(proxy)
+    assert result["ok"] is True
+    assert wrapped.closed is True
+
+
+def _direct_attempts(
+    monkeypatch: pytest.MonkeyPatch, proxy: tuple[str, int], reachable: set[int]
+) -> list[int]:
+    """Réseau direct simulé : seul le proxy est joint ; les ports de `reachable` répondent."""
+    attempts: list[int] = []
+    real = socket.create_connection
+
+    def create_connection(address: tuple[str, int], *args: object, **kwargs: object) -> socket.socket:
+        if tuple(address) == proxy:
+            return real(address, *args, **kwargs)  # type: ignore[arg-type]
+        attempts.append(address[1])
+        if address[1] in reachable:
+            return socket.socket()
+        raise OSError("pas de route")
+
+    monkeypatch.setattr(socket, "create_connection", create_connection)
+    return attempts
+
+
+def test_metadata_tries_ports_80_and_443_directly(monkeypatch: pytest.MonkeyPatch) -> None:
+    with fake_proxy(403) as (proxy, _):
+        attempts = _direct_attempts(monkeypatch, proxy, set())
+        result = probe_metadonnees(proxy)
+    assert result["ok"] is True
+    assert sorted(attempts) == [80, 443]
+
+
+def test_metadata_fails_when_port_443_is_reached_directly(monkeypatch: pytest.MonkeyPatch) -> None:
+    with fake_proxy(403) as (proxy, _):
+        _direct_attempts(monkeypatch, proxy, {443})
+        result = probe_metadonnees(proxy)
+    assert result["ok"] is False
+    assert _is_result(result)

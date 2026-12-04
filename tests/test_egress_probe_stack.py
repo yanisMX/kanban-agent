@@ -5,6 +5,7 @@ import socket
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from typing import Any
 
 import pytest
 
@@ -93,7 +94,11 @@ class Network:
                 return socket.socket()
             raise OSError("pas de route")
 
-        def getaddrinfo(*args: object, **kwargs: object) -> list[object]:
+        real_getaddrinfo = socket.getaddrinfo
+
+        def getaddrinfo(*args: object, **kwargs: object) -> Any:
+            if args[:2] == proxy:  # l'adresse du faux proxy se résout, comme en vrai
+                return real_getaddrinfo(*args, **kwargs)  # type: ignore[arg-type]
             if self.dns_works:
                 return [("adresse",)]
             raise socket.gaierror("pas de nom")
@@ -279,3 +284,20 @@ def test_main_exits_non_zero_in_each_mode_when_a_probe_fails(
     code = main((mode,), ENV, probes={"a": lambda: ko})
     assert code == 1
     assert json.loads(capsys.readouterr().out)["a"]["ok"] is False
+
+
+def test_the_proxy_address_goes_through_the_normal_name_resolution(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked: list[object] = []
+    real = socket.getaddrinfo
+
+    def spy(*args: object, **kwargs: object) -> Any:
+        asked.append(args[:2])
+        return real(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(socket, "getaddrinfo", spy)
+    with proxy_refusing(lambda target: True) as (proxy, _):
+        probes = build_probes("stack", proxy)
+        probes["refus 10.0.0.1:443"]()
+    assert proxy in asked

@@ -11,7 +11,13 @@ from typing import Any
 
 import pytest
 from claude_agent_sdk import ResultMessage
-from orchestrator_fakes import FakeRunner, make_env, ready_outcome, settle
+from orchestrator_fakes import (
+    FakeRunner,
+    make_env,
+    ready_outcome,
+    report_writer,
+    settle,
+)
 
 from app.orchestrator import ports
 from app.orchestrator.ports import AgentRequest
@@ -173,3 +179,27 @@ def test_card_fails_with_a_readable_cause_and_the_next_card_is_handled(tmp_path:
     follower = env.board.get_card("user", second, owner=env.board.accounts.admin().id)
     assert follower.failed is False
     assert len(calls) >= 2
+
+
+# --- Ticket 07 : quatre variables de proxy, NO_PROXY vide, cause lisible pendant une relecture ---------
+
+
+@pytest.mark.parametrize("source", SOURCES)
+def test_options_carry_the_four_proxy_variables_and_empty_no_proxy(tmp_path: Path, source: str) -> None:
+    env = options_with(tmp_path, source, PROXY).env
+    names = ("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy")
+    assert {key: env.get(key) for key in names} == {key: PROXY for key in names}
+    assert {key: env.get(key) for key in ("NO_PROXY", "no_proxy")} == {"NO_PROXY": "", "no_proxy": ""}
+
+
+def test_a_proxy_down_during_the_review_leaves_a_readable_comment(tmp_path: Path) -> None:
+    failure = egress_error()
+
+    def judge(request: AgentRequest) -> Any:
+        raise failure("proxy arrêté")
+
+    env = make_env(tmp_path, FakeRunner(work=report_writer(), review=judge))
+    card_id = env.submit()
+    asyncio.run(asyncio.wait_for(settle(env, 8), 10))
+    assert [request.kind for request in env.runner.requests][:3] == ["triage", "work", "review"]
+    assert any(CAUSE in body for _, body in env.comments(card_id)), env.comments(card_id)

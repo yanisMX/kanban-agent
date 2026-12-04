@@ -9,7 +9,7 @@ import socket
 import socketserver
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Any
@@ -179,6 +179,16 @@ def test_closed_proxy_port_makes_login_unavailable(tmp_path: Path) -> None:
     assert response.json()["detail"] == UNAVAILABLE
 
 
+def wait_for_failure(read: Callable[[], dict[str, Any]], timeout: float = 10.0) -> dict[str, Any]:
+    """Relit la carte jusqu'à son échec ; rend la dernière lecture après `timeout` secondes au plus."""
+    deadline = time.monotonic() + timeout
+    body = read()
+    while not body.get("failed") and time.monotonic() < deadline:
+        time.sleep(0.02)
+        body = read()
+    return body
+
+
 # --- Câblage de production du runner (critères 13 et 15, F-016) --------------------------------------
 
 
@@ -200,13 +210,42 @@ def test_composed_app_fails_a_started_card_when_the_proxy_is_down(tmp_path: Path
         path = f"/api/cards/{created.json()['id']}"
         moved = api.call("POST", f"{path}/move", secret=secret, json={"status": "in_progress"})
         assert moved.status_code == 200, moved.text
-        body: dict[str, Any] = {}
-        deadline = time.monotonic() + 10
-        while time.monotonic() < deadline:
-            body = api.call("GET", path, secret=secret).json()
-            if body.get("failed"):
-                break
-            time.sleep(0.1)
+        body = wait_for_failure(lambda: api.call("GET", path, secret=secret).json())
     assert body.get("failed") is True, body
     assert body["failure_reason"] == "error"
     assert "sortie réseau indisponible" in str(body["comments"])
+
+
+# --- Ticket 07 : le .env écrit par le job `pare-feu` de la CI -------------------------------------
+
+
+def _ci_env_lines() -> dict[str, str]:
+    import re
+
+    import yaml
+
+    root = Path(__file__).resolve().parent.parent
+    workflow = yaml.safe_load((root / ".github" / "workflows" / "ci.yml").read_text())
+    script = next(
+        str(s["run"]) for s in workflow["jobs"]["pare-feu"]["steps"] if ".env" in str(s.get("run"))
+    )
+    lines = re.findall(r'echo "([A-Z_]+)=(.*)"', script)
+    assert lines, "aucune ligne du .env trouvée dans ci.yml"
+    return {name: value.replace("$(openssl rand -hex 32)", "ab" * 32) for name, value in lines}
+
+
+@pytest.mark.factory_green_ok(reason="caractérisation : le .env de la CI démarre déjà l'application")
+def test_create_app_starts_with_the_env_lines_written_by_the_firewall_job(tmp_path: Path) -> None:
+    import yaml
+
+    root = Path(__file__).resolve().parent.parent
+    compose = yaml.safe_load((root / "docker-compose.yml").read_text())
+    from_compose = {k: str(v) for k, v in compose["services"]["agent"]["environment"].items()}
+    env = {
+        **_ci_env_lines(),
+        **from_compose,
+        "EGRESS_PROXY_REQUIRED": "1",
+        "KANBAN_DB": str(tmp_path / "kanban.db"),
+        "WORK_ROOT": str(tmp_path / "work"),
+    }
+    assert create_app(env, runner=FakeRunner(), verifier=FakeVerifier()) is not None

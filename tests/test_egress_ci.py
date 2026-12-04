@@ -61,3 +61,22 @@ def test_the_job_uses_no_secret_of_the_repository() -> None:
     text = yaml.safe_dump(_job())
     assert "secrets." not in text
     assert "GITHUB_TOKEN" not in text
+
+
+def test_the_workflow_grants_read_only_contents_permission_at_file_level() -> None:
+    workflow = yaml.safe_load(WORKFLOW.read_text())
+    assert workflow.get("permissions") == {"contents": "read"}
+
+
+def test_every_checkout_drops_the_git_credentials() -> None:
+    workflow = yaml.safe_load(WORKFLOW.read_text())
+    checkouts = [
+        step
+        for job in workflow["jobs"].values()
+        for step in job["steps"]
+        if str(step.get("uses", "")).startswith("actions/checkout@")
+    ]
+    assert len(checkouts) >= 2
+    assert [step.get("with", {}).get("persist-credentials") for step in checkouts] == [False] * len(
+        checkouts
+    )

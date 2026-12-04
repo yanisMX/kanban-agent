@@ -641,6 +641,7 @@ def _run_server_deploy(
         "git": 'echo "git $*" >> "$LOG"\n[ "$1" = rev-parse ] && echo abcdef1234567\nexit 0\n',
         "curl": 'echo "curl" >> "$LOG"\nexit 0\n',
         "sleep": "exit 0\n",
+        "timeout": 'echo "timeout $*" >> "$LOG"\nshift\nexec "$@"\n',
         "docker": (
             'echo "docker $*" >> "$LOG"\n'
             'if [ "$2" = exec ]; then\n'
@@ -726,3 +727,30 @@ def test_server_deploy_trusts_the_probe_exit_code_even_if_the_json_looks_fine(
     done, base = _run_server_deploy(tmp_path, PROBE_JSON, 1)
     assert done.returncode != 0
     assert not (base / "home" / ".kanban-deployed").exists()
+
+
+# --- ticket 07 : démarrage sain, limites du proxy, sondes bornées --------------------------------------
+
+
+def test_agent_waits_for_a_healthy_proxy() -> None:
+    depends = _service("agent").get("depends_on")
+    assert isinstance(depends, dict), "depends_on doit nommer la condition du proxy"
+    assert depends.get("proxy") == {"condition": "service_healthy"}
+
+
+def test_proxy_has_a_process_limit_and_a_cpu_limit() -> None:
+    proxy = _service("proxy")
+    assert proxy.get("pids_limit") == 64
+    assert str(proxy.get("cpus")) == "0.5"
+
+
+def test_internal_network_isolates_the_ipv6_gateway_too() -> None:
+    options = (_compose().get("networks") or {}).get("interne", {}).get("driver_opts", {})
+    assert options.get("com.docker.network.bridge.gateway_mode_ipv6") == "isolated"
+
+
+def test_server_deploy_bounds_the_probes_to_60_seconds(tmp_path: Path) -> None:
+    done, base = _run_server_deploy(tmp_path, PROBE_JSON, 0)
+    assert done.returncode == 0, done.stderr
+    calls = (base / "calls.log").read_text().splitlines()
+    assert any(c.startswith("timeout 60 docker compose exec") for c in calls), calls

@@ -1,6 +1,6 @@
 # 07: Durcissement du pare-feu
 
-Status: ready
+Status: in-progress
 Blocked by: 05
 Spec stories: 11, 12, 13, 16, 18, 19
 Security boundary: yes
