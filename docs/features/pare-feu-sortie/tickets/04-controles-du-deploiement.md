@@ -1,6 +1,6 @@
 # 04: Contrôles du déploiement
 
-Status: in-progress
+Status: done
 Blocked by: 02
 Spec stories: 19, 20
 Security boundary: yes
