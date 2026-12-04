@@ -23,7 +23,7 @@
       "attempts": 0
     },
     "03": {
-      "phase": "review",
+      "phase": "security-review",
       "security_boundary": true,
       "review_cycles": 1,
       "security_cycles": 0,
