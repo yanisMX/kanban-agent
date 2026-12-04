@@ -561,6 +561,63 @@ def test_the_64th_connection_waiting_for_its_headers_is_still_served() -> None:
     assert statuses == [200]
 
 
+async def _refuse_n(rig: Rig, target: str, count: int) -> None:
+    for _ in range(count):
+        reader, writer = await rig.open()
+        writer.write(_connect_request(target))
+        await writer.drain()
+        await asyncio.wait_for(reader.read(), 3)
+        writer.close()
+
+
+@pytest.mark.factory_green_ok(reason="le compteur d'attente est déjà libéré dans le finally du proxy")
+def test_connections_waiting_then_closed_or_refused_free_their_slot() -> None:
+    statuses: list[int] = []
+
+    async def scenario(rig: Rig) -> None:
+        for _ in range(64):
+            _reader, writer = await rig.open()
+            writer.close()
+        await _refuse_n(rig, "exemple.test:80", 64)
+        await asyncio.sleep(0.3)
+        reader, writer = await rig.open()
+        writer.write(_connect_request("public.test:443"))
+        await writer.drain()
+        statuses.append(_status(await _head_short(reader)))
+        writer.close()
+
+    _run([[PUBLIC]], scenario)
+    assert statuses == [200]
+
+
+@pytest.mark.factory_green_ok(
+    reason="le compteur d'attente est déjà décrémenté une seule fois par connexion"
+)
+def test_the_cap_still_holds_after_64_resolved_refusals() -> None:
+    outcome: list[bytes] = []
+    lines_before: list[int] = []
+
+    async def scenario(rig: Rig) -> None:
+        await _refuse_n(rig, "exemple.test:443", 64)
+        waiting = [await rig.open() for _ in range(64)]
+        await asyncio.sleep(0.5)
+        lines_before.append(len(rig.lines))
+        reader, writer = await rig.open()
+        writer.write(_connect_request("public.test:443"))
+        await writer.drain()
+        try:
+            outcome.append(await asyncio.wait_for(reader.read(100), 2))
+        except TimeoutError:
+            outcome.append(b"aucune fermeture")
+        writer.close()
+        for _held_reader, held in waiting:
+            held.close()
+
+    rig = _run([["10.0.0.1"]], scenario)
+    assert outcome == [b""], "le plafond de 64 est annulé par un double décrément"
+    assert len(rig.lines) == lines_before[0] == 64
+
+
 def test_a_too_slow_resolution_is_answered_with_502_name_not_found(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
