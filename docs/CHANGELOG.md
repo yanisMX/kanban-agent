@@ -98,3 +98,11 @@
 - Outillage : `make check` couvre aussi le front (tsc, ESLint, Vitest, build, budget de 200 Ko gzip : 153 412 octets) ; Dockerfile en deux étapes (Node épinglé, absent de l'image finale) ; `scripts/e2e_server.py` et `web/e2e/capture.mjs` pour le bout en bout léger.
 - Correction en cours de route : la balise du nonce, que Vite écrit avec `/>`, empêchait le démarrage sur le vrai build (ticket 15).
 - 2246 tests Python, 200 tests Vitest. Reste ouvert : critère 36 (production) ; variable GitHub `FIREBASE_API_KEY` et domaine autorisé dans Firebase ; mineurs listés dans `docs/architecture.md`, « Limites » (dont `DELETE /api/session`).
+
+## 2026-12-04 : pare-feu de sortie du conteneur
+
+- Le conteneur `agent` vit seul sur le réseau Docker `interne` (`internal: true`, passerelle IPv4 `isolated`). Sa seule sortie est le service `proxy` (`app/egress/proxy.py`, bibliothèque standard seule) : `CONNECT` vers 443 seul, adresses non globales refusées après une résolution unique, une ligne de log par refus, fermé en cas de panne.
+- Le proxy est passé de façon explicite au vérificateur Firebase et au SDK (`EGRESS_PROXY_URL`) ; `EgressUnavailable` donne un Échec `error` lisible.
+- Preuves : job CI `pare-feu` (vraie pile Compose, `scripts/egress_stack_check.py`) et sondes `egress_probe.py` à chaque déploiement, après `/health`. Docker 28.0 au moins requis sur le serveur.
+- Acceptation : `pass`, `make check` vert (2484 tests Python, 217 tests web).
+- Reste ouvert : critère 23 en production (Google, puis une carte Rapport) avant d'inviter un proche ; mineurs reportés dans `docs/features/interface/durcissement-reporte.md` (preuve de E6 par sonde, deux `[cost]` du proxy, sonde en conteneur jetable, actions épinglées par empreinte) ; CI du job `pare-feu` non lue, branche non poussée.

@@ -208,7 +208,7 @@ Notes de test :
 | E3 | Formes d'adresse détournées : mappée, SIIT, NAT64, 6to4, Teredo, compatible, multicast. | Règle d'adresse (IPv6 seulement dans `2000::/3`). | Seam 1 bis, un cas par plage (F-019). |
 | E4 | Client qui ignore le proxy (outil, bibliothèque). | `agent` seulement sur `interne`, sans route. | Critère 1 en CI, contrôle `metadonnees` au déploiement. |
 | E5 | Exfiltration par requêtes DNS. | Réseau interne seul ; Docker corrigé (CVE-2024-29018). | Critère 2 en CI, contrôle `dns` au déploiement. |
-| E6 | Services de l'hôte joints par la passerelle du pont interne. | `gateway_mode_ipv4: isolated`. | Contrat Compose (seam 4). Risque résiduel si Docker < 28 : la création du réseau échoue (Q3). |
+| E6 | Services de l'hôte joints par la passerelle du pont interne. | `gateway_mode_ipv4: isolated`. | Contrat Compose (seam 4). Risque résiduel si Docker < 28 : l'option y est probablement ignorée sans erreur, et `agent` joindrait alors les services de l'hôte sur l'adresse du pont. La garantie vient de Docker ≥ 28, installé par `deploy/cloud-init.yml` (`docker-ce` depuis download.docker.com) ; le serveur actuel tourne en 29.10.0. Aucune sonde ne le prouve (Q3). |
 | E7 | Canal vers un port exotique (SSH, SMTP). | `CONNECT` vers 443 seulement ; autre méthode refusée. | Critère 5. |
 | E8 | Secrets dans les logs (`Authorization`, jeton, corps). | En-têtes jetés sans lecture de valeur ; contenu du tunnel jamais lu ; une ligne fixe par refus. | Critère 9, seam 1 bis. |
 | E9 | Injection dans les logs par un nom d'hôte piégé. | Nom validé par motif strict avant tout log ; sinon `-`. | Seam 1 bis. |

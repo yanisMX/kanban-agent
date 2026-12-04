@@ -71,3 +71,10 @@ Points mineurs des reviews de `interface` (tickets 00 à 13), regroupés et déd
 - [x] **[auth]** `firebase.ts` : `signOut` dans un `finally` autour de `getIdToken` (déjà listé en 03).
 - [x] **[auth]** `SignInPage.tsx` : adresse remplacée par `/connexion` après chaque tentative par lien (déjà listé en 03).
 - [ ] `.dockerignore` : `**/.env*` (final-security).
+
+## Pare-feu de sortie (final-security de `pare-feu-sortie`, après acceptation)
+- [ ] **[tooling]** E6 : prouver l'isolation de la passerelle de `interne` par une sonde (la passerelle, `.1` du sous-réseau, ne répond sur aucun port) dans le mode `deploy`, ou par un contrôle `docker version` ≥ 28 dans `scripts/server-deploy.sh`. Aujourd'hui seul le contrat Compose le prouve (`tests/test_deploy.py`). Petit ticket `tooling` recommandé (final-security).
+- [ ] **[cost]** `app/egress/proxy.py` : les connexions refusées au-delà de 64 en attente ne sont pas comptées ; chacune garde une tâche et lit jusqu'à 64 Kio pendant 0,5 s. À corriger avec le point suivant : fermer aussitôt, sans lecture au-delà du plafond (07-1, 07-2, 07-security-1, final-security).
+- [ ] **[cost]** `app/egress/proxy.py` : au délai de 5 s, `asyncio.wait_for` cesse d'attendre mais `getaddrinfo` continue dans son fil de l'exécuteur par défaut ; une rafale de noms lents peut le remplir et retarder les résolutions légitimes (disponibilité seulement). Utiliser un exécuteur de résolution dédié, de taille fixe (07-security-1, final-security).
+- [ ] **[hardening]** `scripts/server-deploy.sh` : les sondes du déploiement tournent dans le conteneur `agent`, qui exécute du contenu non fiable ; leur verdict est auto-déclaré. Les lancer dans un conteneur jetable sur le réseau `interne` (04-security-1, final-security).
+- [ ] **[hardening]** `.github/workflows/ci.yml` : actions (`actions/checkout@v4`, comme le job `check`) épinglées par empreinte de commit, pas par étiquette (05-security-1, final-security).
