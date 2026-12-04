@@ -235,6 +235,13 @@ Frontières franchies : agent → proxy → Internet ; serveur → Google (Fireb
 
 <!-- Rempli par le développeur, à l'étape code (F-009). -->
 
+Ticket 05 :
+
+- `scripts/egress_probe.py` a un troisième mode, `arret` : le proxy arrêté, un CONNECT par le proxy et une connexion directe échouent (critère 10). Le mode `stack` couvre les critères 1 à 6 et 9 ; il envoie 12 refus, un par destination unique (les 9 destinations des critères 3 et 4, puis `example.com` sur les ports 80, 22 et 8443).
+- Chaque CONNECT des sondes porte un en-tête `Authorization: Bearer ...` factice. Les logs du proxy ne doivent jamais le contenir (critère 9).
+- `scripts/egress_stack_check.py` : `ComposeStack` (commandes `docker compose`), `check_stack` (sondes `stack`, logs, arrêt, sondes `arret`, relance toujours faite) et `main`. Il compte une ligne de refus par destination, avec sa raison, et refuse toute autre ligne ou tout secret.
+- Job CI `pare-feu` : `.env` de test écrit par le job (jeton généré par `openssl rand`), `docker compose up -d --build --wait agent proxy`, puis le pilote. Caddy n'est pas lancé.
+
 ## Découpage en tickets proposé
 
 L'ordre suit F-012 : la porte de contrôle qui ne dépend de rien passe d'abord. Le job CI arrive après le proxy, sinon il serait rouge.

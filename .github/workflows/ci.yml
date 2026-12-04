@@ -37,3 +37,29 @@ jobs:
           rm -f pandoc.tar.gz typst.tar.xz
       - name: Contrôles
         run: make check
+
+  # Prouve le pare-feu de sortie sur la vraie pile Compose, sans aucun secret du dépôt.
+  pare-feu:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Écrire un .env de test
+        run: |
+          {
+            echo "ADMIN_EMAIL=ci@example.com"
+            echo "FIREBASE_PROJECT_ID=ci-test"
+            echo "FIREBASE_API_KEY=ci-test"
+            echo "DOMAIN=localhost"
+            echo "ANTHROPIC_API_KEY=ci-test"
+            echo "KANBAN_TOKEN_USER=$(openssl rand -hex 32)"
+          } > .env
+      - name: Construire les images et lancer la pile
+        run: docker compose up -d --build --wait agent proxy
+      - name: Vérifier le pare-feu
+        run: python3 scripts/egress_stack_check.py
+      - name: Journaux en cas d'échec
+        if: failure()
+        run: docker compose logs --no-color --tail 100
+      - name: Arrêter la pile
+        if: always()
+        run: docker compose down
