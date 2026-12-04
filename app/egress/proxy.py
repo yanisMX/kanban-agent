@@ -1,12 +1,14 @@
 """Proxy CONNECT de sortie : autonome, bibliothèque standard seule (aucun import de app)."""
 
 import asyncio
+import contextlib
 import ipaddress
 import re
 import socket
 import sys
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
+from typing import Any
 
 Resolver = Callable[[str, int], Awaitable[list[str]]]
 Connector = Callable[[str, int], Awaitable[tuple[asyncio.StreamReader, asyncio.StreamWriter]]]
@@ -16,6 +18,8 @@ _HEAD_TIMEOUT = 10.0
 _CONNECT_TIMEOUT = 10.0
 _IDLE_TIMEOUT = 15 * 60.0
 _MAX_TUNNELS = 64
+_MAX_PENDING = 64  # connexions qui n'ont pas encore leurs en-têtes complets, ou qui résolvent
+_RESOLVE_TIMEOUT = 5.0
 _ALLOWED_PORT = 443
 
 _AUTHORITY = re.compile(r"(?:([A-Za-z0-9.-]{1,253})|\[([0-9A-Fa-f:.]{2,45})\]):([0-9]{1,5})")
@@ -76,15 +80,17 @@ async def _read_head(reader: asyncio.StreamReader) -> tuple[bytes, bytes] | None
     return head, rest
 
 
-async def _pump(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+async def _pump(
+    reader: asyncio.StreamReader, writer: asyncio.StreamWriter, activity: asyncio.Event
+) -> None:
     try:
-        while True:
-            data = await asyncio.wait_for(reader.read(65536), _IDLE_TIMEOUT)
-            if not data:
-                return
+        while data := await reader.read(65536):
+            activity.set()
             writer.write(data)
             await writer.drain()
-    except (TimeoutError, OSError):
+        if writer.can_write_eof():  # demi-fermeture : l'autre sens continue
+            writer.write_eof()
+    except OSError:
         return
 
 
@@ -94,16 +100,32 @@ async def _tunnel(
     upstream_reader: asyncio.StreamReader,
     upstream_writer: asyncio.StreamWriter,
 ) -> None:
-    tasks = [
-        asyncio.ensure_future(_pump(client_reader, upstream_writer)),
-        asyncio.ensure_future(_pump(upstream_reader, client_writer)),
-    ]
+    """Copie dans les deux sens ; un seul délai d'inactivité, remis à zéro par tout trafic."""
+    activity = asyncio.Event()
+    both = asyncio.gather(
+        _pump(client_reader, upstream_writer, activity),
+        _pump(upstream_reader, client_writer, activity),
+    )
     try:
-        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        while not both.done():
+            activity.clear()
+            try:
+                await asyncio.wait_for(_first(both, activity), _IDLE_TIMEOUT)
+            except TimeoutError:
+                return
     finally:
-        for task in tasks:
-            task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
+        both.cancel()
+        await asyncio.gather(both, return_exceptions=True)
+
+
+async def _first(both: "asyncio.Future[tuple[None, None]]", activity: asyncio.Event) -> None:
+    """Rend dès qu'il y a du trafic ou que les deux sens sont finis."""
+    waiter = asyncio.ensure_future(activity.wait())
+    try:
+        watched: set[asyncio.Future[Any]] = {waiter, both}
+        await asyncio.wait(watched, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        waiter.cancel()
 
 
 async def _close(writer: asyncio.StreamWriter) -> None:
@@ -128,6 +150,7 @@ async def start_proxy(
     emit = log or _default_log
     now = clock or _default_clock
     tunnels = 0
+    pending = 0
 
     async def refuse(writer: asyncio.StreamWriter, status: int, text: str, where: str, why: str) -> None:
         emit(f"{now().astimezone(UTC).isoformat()} refus {where} {why}")
@@ -138,10 +161,20 @@ async def start_proxy(
             pass
 
     async def serve(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        nonlocal tunnels
+        nonlocal tunnels, pending
         upstream_writer: asyncio.StreamWriter | None = None
         counted = False
+        waiting = False
         try:
+            if pending >= _MAX_PENDING:
+                # Fermée sans réponse ni ligne de log. Fin d'écriture d'abord, puis lecture brève :
+                # fermer avec des octets non lus enverrait un RST qui efface la fin de la connexion.
+                writer.write_eof()
+                with contextlib.suppress(TimeoutError, OSError):
+                    await asyncio.wait_for(reader.read(), 0.5)
+                return
+            pending += 1
+            waiting = True
             try:
                 received = await asyncio.wait_for(_read_head(reader), _HEAD_TIMEOUT)
             except TimeoutError:
@@ -170,9 +203,11 @@ async def start_proxy(
                 await refuse(writer, 403, "Forbidden", target, "port interdit")
                 return
             try:
-                addresses = await do_resolve(name, number)
-            except Exception:
+                addresses = await asyncio.wait_for(do_resolve(name, number), _RESOLVE_TIMEOUT)
+            except Exception:  # TimeoutError comprise : un nom trop lent est un nom introuvable
                 addresses = []
+            pending -= 1
+            waiting = False
             if not addresses:
                 await refuse(writer, 502, "Bad Gateway", target, "nom introuvable")
                 return
@@ -204,6 +239,8 @@ async def start_proxy(
         except OSError:
             pass
         finally:
+            if waiting:
+                pending -= 1
             if counted:
                 tunnels -= 1
             if upstream_writer is not None:

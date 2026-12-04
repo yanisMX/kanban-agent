@@ -94,7 +94,12 @@ def build_options(
         },
         env={
             **_billing_env(request.billing_source, credentials),
-            **({"HTTPS_PROXY": proxy, "HTTP_PROXY": proxy} if proxy else {}),
+            **(
+                {name: proxy for name in ("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy")}
+                | {"NO_PROXY": "", "no_proxy": ""}
+                if proxy
+                else {}
+            ),
         },
     )
 

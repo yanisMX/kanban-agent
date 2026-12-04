@@ -66,7 +66,7 @@ gh run view "$id" --log | grep ' refus '
 |---|---|
 | `adresse non globale` | Le nom mène à une adresse interne. Plusieurs refus de ce type sur des noms étranges signalent souvent une injection de consigne : relis la carte et la page qu'elle cite. |
 | `port interdit` | Une destination sur un autre port que 443. Le refus est voulu. |
-| `nom introuvable` | Le nom ne se résout pas : faute de frappe, ou site disparu. |
+| `nom introuvable` | Le nom ne se résout pas (ou pas en 5 s) : faute de frappe, ou site disparu. |
 | `connexion impossible` | Le site ne répond pas. |
 | `requête invalide`, `requête refusée` | Une requête mal formée, ou une autre méthode que `CONNECT`. |
 | `trop de connexions` | Plus de 64 tunnels ouverts en même temps. |

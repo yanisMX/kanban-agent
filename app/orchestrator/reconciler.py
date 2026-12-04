@@ -57,7 +57,7 @@ _REVIEW_CAUSES = {
 }
 _REVIEW_INVALID_CAUSE = "résultat du juge invalide"
 _REVIEW_MATERIAL_CAUSE = "rendu des pages impossible"
-_REVIEW_REASONS = {_REVIEW_INVALID_CAUSE, _REVIEW_MATERIAL_CAUSE}
+_REVIEW_REASONS = {_REVIEW_INVALID_CAUSE, _REVIEW_MATERIAL_CAUSE, _EGRESS_CAUSE}
 _NO_DELIVERABLE_CAUSE = "livrable impossible à produire"
 _DEFAULT_PAUSE = timedelta(minutes=15)
 _MAX_PAUSE = timedelta(hours=24)

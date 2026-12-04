@@ -27,7 +27,7 @@ _EXPECTED = {
     "example.com:22": _PORT,
     "example.com:8443": _PORT,
 }
-_SECRET = re.compile(r"authorization|bearer", re.IGNORECASE)
+_SECRET = re.compile(r"authorization|bearer|egress-probe-token", re.IGNORECASE)
 _LINE = re.compile(r"\S+ refus (\S+) (.+)")
 
 

@@ -31,7 +31,7 @@ for _ in $(seq 1 30); do
   if curl -fsS --max-time 5 "https://$domain/health" >/dev/null 2>&1; then
     echo "deploy : $short en production, /health répond"
     # Sondes du pare-feu, lancées dans le conteneur agent. Pas de retour arrière automatique.
-    if ! probes="$(docker compose exec -T agent python -I - deploy < scripts/egress_probe.py)"; then
+    if ! probes="$(timeout 60 docker compose exec -T agent python -I - deploy < scripts/egress_probe.py)"; then
       failed="$(printf '%s' "$probes" | grep -oE '"[A-Za-z_]+": \{"ok": false' | cut -d'"' -f2 | tr '\n' ' ' || true)"
       [ -n "$failed" ] || fail "les sondes du pare-feu n'ont pas pu s'exécuter ($short tourne quand même)"
       fail "sonde du pare-feu en échec : $failed($short tourne quand même)"

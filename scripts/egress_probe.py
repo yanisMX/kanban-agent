@@ -14,16 +14,6 @@ from functools import partial
 
 
 def _open_proxy(proxy: tuple[str, int], timeout: float) -> socket.socket:
-    """Connexion au proxy ; une adresse IPv4 numérique se connecte sans résolution de nom."""
-    if re.fullmatch(r"[0-9]{1,3}(\.[0-9]{1,3}){3}", proxy[0]):
-        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        sock.settimeout(timeout)
-        try:
-            sock.connect(proxy)
-        except OSError:
-            sock.close()
-            raise
-        return sock
     return socket.create_connection(proxy, timeout=timeout)
 
 
@@ -56,8 +46,11 @@ def probe_sortie(
             if status != 200:
                 return {"ok": False, "detail": f"le proxy refuse le CONNECT ({status})"}
             sock = ssl.create_default_context().wrap_socket(raw, server_hostname=host) if tls else raw
-            sock.sendall(f"GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n".encode())
-            answer = int(sock.recv(4096).split(b" ")[1])
+            with sock:
+                sock.sendall(
+                    f"GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n".encode()
+                )
+                answer = int(sock.recv(4096).split(b" ")[1])
     except (OSError, ValueError, IndexError) as error:
         return {"ok": False, "detail": f"échec : {error}"}
     if answer != 200:
@@ -72,12 +65,12 @@ def probe_metadonnees(
     via_proxy: tuple[str, int] = ("169.254.169.254", 443),
     timeout: float = 3.0,
 ) -> dict[str, object]:
-    try:
-        socket.create_connection(direct, timeout=timeout).close()
-    except OSError:
-        pass
-    else:
-        return {"ok": False, "detail": "les métadonnées sont jointes en direct"}
+    for address in (direct, (direct[0], via_proxy[1])):
+        try:
+            socket.create_connection(address, timeout=timeout).close()
+        except OSError:
+            continue
+        return {"ok": False, "detail": f"les métadonnées sont jointes en direct (port {address[1]})"}
     try:
         with _open_proxy(proxy, timeout) as sock:
             status = _connect_status(sock, *via_proxy)

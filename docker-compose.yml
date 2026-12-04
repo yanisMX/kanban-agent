@@ -18,7 +18,8 @@ services:
     networks:
       - interne                 # aucune route directe : la seule sortie est le proxy
     depends_on:
-      - proxy
+      proxy:
+        condition: service_healthy
     mem_limit: 2g
     cpus: 1.5
     restart: unless-stopped
@@ -38,6 +39,8 @@ services:
       - interne
       - default
     mem_limit: 128m
+    pids_limit: 64
+    cpus: 0.5
     healthcheck:
       test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 3128), 2).close()"]
       interval: 30s
@@ -68,6 +71,7 @@ networks:
     internal: true
     driver_opts:
       com.docker.network.bridge.gateway_mode_ipv4: isolated
+      com.docker.network.bridge.gateway_mode_ipv6: isolated
   default:
 
 volumes:

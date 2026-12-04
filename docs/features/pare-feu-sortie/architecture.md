@@ -242,6 +242,13 @@ Ticket 05 :
 - `scripts/egress_stack_check.py` : `ComposeStack` (commandes `docker compose`), `check_stack` (sondes `stack`, logs, arrêt, sondes `arret`, relance toujours faite) et `main`. Il compte une ligne de refus par destination, avec sa raison, et refuse toute autre ligne ou tout secret.
 - Job CI `pare-feu` : `.env` de test écrit par le job (jeton généré par `openssl rand`), `docker compose up -d --build --wait agent proxy`, puis le pilote. Caddy n'est pas lancé.
 
+Ticket 07 :
+
+- `app/egress/proxy.py` : constantes `_MAX_PENDING = 64` et `_RESOLVE_TIMEOUT = 5.0`. Un seul délai d'inactivité pour le tunnel (`_IDLE_TIMEOUT`), remis à zéro par le trafic dans un sens ou dans l'autre ; la demi-fermeture est transmise. Une connexion au-delà de 64 en attente d'en-têtes ou de résolution est fermée sans log. Une résolution trop lente donne le 502 « nom introuvable ».
+- `docker-compose.yml` : `agent` attend `proxy` en `service_healthy` ; le proxy a `pids_limit: 64` et `cpus: 0.5` ; le réseau `interne` isole aussi la passerelle IPv6.
+- `scripts/egress_probe.py` : `_open_proxy` n'a plus de branche réservée aux tests ; la socket TLS est fermée ; la sonde `metadonnees` essaie aussi le port 443 en direct.
+- `scripts/server-deploy.sh` : `timeout 60` autour des sondes. `.github/workflows/ci.yml` : `permissions: {contents: read}` et `persist-credentials: false`.
+
 ## Découpage en tickets proposé
 
 L'ordre suit F-012 : la porte de contrôle qui ne dépend de rien passe d'abord. Le job CI arrive après le proxy, sinon il serait rouge.
