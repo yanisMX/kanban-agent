@@ -1,6 +1,6 @@
 # 05: Job CI du pare-feu
 
-Status: ready
+Status: in-progress
 Kind: tooling
 Blocked by: 02, 04
 Spec stories: 18
