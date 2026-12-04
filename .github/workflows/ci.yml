@@ -48,7 +48,7 @@ jobs:
           {
             echo "ADMIN_EMAIL=ci@example.com"
             echo "FIREBASE_PROJECT_ID=ci-test"
-            echo "FIREBASE_API_KEY=ci-test"
+            echo "FIREBASE_API_KEY=ci-test-key-0000"
             echo "DOMAIN=localhost"
             echo "ANTHROPIC_API_KEY=ci-test"
             echo "KANBAN_TOKEN_USER=$(openssl rand -hex 32)"
