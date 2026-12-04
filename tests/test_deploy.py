@@ -1,6 +1,8 @@
 """Déploiement : les fichiers de l'image et du compose, lus par les tests (seam 5)."""
 
+import json
 import re
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -609,3 +611,118 @@ def test_compose_keeps_the_project_name_and_the_volume_names() -> None:
 def test_cloud_init_needs_no_firewall_step() -> None:
     text = _read("deploy/cloud-init.yml").lower()
     assert "proxy" not in text and "egress" not in text and "interne" not in text
+
+
+# --- ticket 04 : les sondes lancées par server-deploy.sh ----------------------------------------
+
+PROBE_JSON = {
+    "sortie": {"ok": True, "detail": "ok"},
+    "metadonnees": {"ok": True, "detail": "ok"},
+    "dns": {"ok": True, "detail": "ok"},
+}
+
+
+def _run_server_deploy(
+    tmp_path: Path, probes: dict[str, Any] | None, exec_code: int
+) -> tuple[subprocess.CompletedProcess[str], Path]:
+    """Lance le vrai server-deploy.sh avec de faux git, docker, curl et sleep."""
+    home = tmp_path / "home"
+    (home / "kanban-agent" / "scripts").mkdir(parents=True)
+    (home / "bin").mkdir()
+    (home / "kanban-agent" / ".env").write_text("DOMAIN=exemple.test\n")
+    (home / "kanban-agent" / "scripts" / "deploy-hook.sh").write_text("#!/bin/sh\n")
+    (home / "kanban-agent" / "scripts" / "egress_probe.py").write_text(_read("scripts/egress_probe.py"))
+    fakes = tmp_path / "fakes"
+    fakes.mkdir()
+    log = tmp_path / "calls.log"
+    stdin_copy = tmp_path / "exec.stdin"
+    (tmp_path / "probes.json").write_text(json.dumps(probes) if probes is not None else "")
+    scripts = {
+        "git": 'echo "git $*" >> "$LOG"\n[ "$1" = rev-parse ] && echo abcdef1234567\nexit 0\n',
+        "curl": 'echo "curl" >> "$LOG"\nexit 0\n',
+        "sleep": "exit 0\n",
+        "docker": (
+            'echo "docker $*" >> "$LOG"\n'
+            'if [ "$2" = exec ]; then\n'
+            '  cat > "$STDIN_COPY"\n'
+            '  cat "$PROBES"\n'
+            '  exit "$EXEC_CODE"\n'
+            "fi\n"
+            "exit 0\n"
+        ),
+    }
+    for name, body in scripts.items():
+        path = fakes / name
+        path.write_text("#!/bin/sh\n" + body)
+        path.chmod(0o755)
+    env = {
+        "PATH": f"{fakes}:/usr/bin:/bin",
+        "HOME": str(home),
+        "LOG": str(log),
+        "STDIN_COPY": str(stdin_copy),
+        "PROBES": str(tmp_path / "probes.json"),
+        "EXEC_CODE": str(exec_code),
+    }
+    done = subprocess.run(
+        ["bash", str(ROOT / "scripts/server-deploy.sh"), "abcdef1234567890"],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    return done, tmp_path
+
+
+def test_server_deploy_runs_the_deploy_probes_in_the_agent_after_health(tmp_path: Path) -> None:
+    done, base = _run_server_deploy(tmp_path, PROBE_JSON, 0)
+    assert done.returncode == 0, done.stderr
+    calls = (base / "calls.log").read_text().splitlines()
+    exec_calls = [c for c in calls if c.startswith("docker compose exec")]
+    assert len(exec_calls) == 1
+    words = exec_calls[0].split()
+    assert "-T" in words and "agent" in words and words[-1] == "deploy"
+    assert words.index("-I") < words.index("-") < words.index("deploy")
+    assert calls.index("curl") < calls.index(exec_calls[0])
+    assert any(c.startswith("docker compose up") for c in calls[: calls.index(exec_calls[0])])
+
+
+def test_server_deploy_feeds_the_probe_script_on_stdin(tmp_path: Path) -> None:
+    _, base = _run_server_deploy(tmp_path, PROBE_JSON, 0)
+    assert (base / "exec.stdin").is_file(), "aucune sonde lancée"
+    assert (base / "exec.stdin").read_text() == _read("scripts/egress_probe.py")
+
+
+@pytest.mark.factory_green_ok(reason="caractérisation : le succès enregistre déjà le commit")
+def test_server_deploy_records_the_deployed_commit_only_after_the_probes(tmp_path: Path) -> None:
+    done, base = _run_server_deploy(tmp_path, PROBE_JSON, 0)
+    assert done.returncode == 0
+    assert (base / "home" / ".kanban-deployed").read_text().strip() == "abcdef1234567890"
+    assert (base / "home" / "bin" / "kanban-deploy").is_file()
+
+
+@pytest.mark.parametrize("probe", ["sortie", "metadonnees", "dns"])
+def test_server_deploy_fails_and_names_the_failing_probe(tmp_path: Path, probe: str) -> None:
+    report = {name: dict(value) for name, value in PROBE_JSON.items()}
+    report[probe] = {"ok": False, "detail": "echec simule"}
+    done, base = _run_server_deploy(tmp_path, report, 1)
+    assert done.returncode != 0
+    assert probe in done.stderr
+    others = [name for name in PROBE_JSON if name != probe]
+    assert not any(name in done.stderr for name in others)
+    assert not (base / "home" / ".kanban-deployed").exists()
+    assert not (base / "home" / "bin" / "kanban-deploy").exists()
+
+
+def test_server_deploy_fails_with_a_message_when_the_probes_cannot_run(tmp_path: Path) -> None:
+    done, base = _run_server_deploy(tmp_path, None, 1)
+    assert done.returncode != 0
+    assert "sonde" in done.stderr.lower()
+    assert not (base / "home" / ".kanban-deployed").exists()
+
+
+def test_server_deploy_trusts_the_probe_exit_code_even_if_the_json_looks_fine(
+    tmp_path: Path,
+) -> None:
+    done, base = _run_server_deploy(tmp_path, PROBE_JSON, 1)
+    assert done.returncode != 0
+    assert not (base / "home" / ".kanban-deployed").exists()
