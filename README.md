@@ -12,11 +12,76 @@ Un **Kanban agentique** : un tableau dont les cartes décrivent des demandes de 
 2. **L'orchestrateur et ses agents** (`app/orchestrator/`, étape 3) : du code déterministe qui fait avancer chaque carte « En cours », un agent de **tri** (Haiku), un **agent Rapport** (Sonnet) et un **juge** (Sonnet, étape 4), une conversion isolée vers PDF ou Word avec des graphiques dessinés par le serveur, et une route qui sert le livrable.
 3. **Les comptes et l'API web** (`app/kanban/accounts.py`, `app/identity/`, `app/web/`, étape 5a) : invitations, connexion par Firebase, sessions serveur, isolation des cartes, deux sources de facturation, plafonds par personne et une API JSON sous `/api`.
 4. **L'interface web** (`web/`, `app/web/static.py`, étape 5b) : une application React servie sur la même origine que `/api`, avec connexion par lien e-mail ou Google, tableau, détail, création, actions et administration.
-5. **Le déploiement sur Hetzner** : Docker, Caddy et GitHub Actions.
+5. **Le déploiement sur Hetzner** : Docker, Caddy, le pare-feu de sortie du conteneur et GitHub Actions.
 
 En production, un seul processus sert le tout : `app/server.py` monte le tableau sous `/mcp`, l'API web sous `/api`, la route du livrable, `/health` et l'interface web sur toute autre route, et démarre l'orchestrateur avec l'application. Le tableau n'importe jamais l'orchestrateur : seule cette racine les assemble.
 
 La langue du domaine (carte, statut, phase, déplacement, rejet, Échec, acquittement, verrou, acteur, tri, réalisation, relecture, retouche, livrable, compte, propriétaire, invitation, session, source de facturation, plafond personnel…) est fixée par [`GLOSSARY.md`](GLOSSARY.md).
+
+---
+
+## Le pare-feu de sortie du conteneur
+
+L'agent Rapport lit le web (`WebFetch`, `WebSearch`). Le garde des outils refuse déjà les adresses privées écrites en clair, mais pas un nom public qui y mène (par exemple `169.254.169.254.nip.io`). Une page piégée, ou la carte d'un proche, pouvait donc faire lire à l'agent les métadonnées du serveur Hetzner, Caddy ou un service de l'hôte (SSRF). Le pare-feu de sortie ferme ce chemin.
+
+```
+                     réseau default (sortie)  │  réseau interne (internal: true)
+Internet ──:80/:443──▶ caddy ─────────────────┼──▶ agent :8000
+Internet ◀──:443 seul── proxy :3128 ◀─────────┼─── agent (CONNECT)
+                                              │    agent ──✗──▶ tout le reste, DNS externe compris
+```
+
+- **L'agent n'a aucune route directe vers l'extérieur.** Le conteneur `agent` vit seul sur le réseau Docker `interne`, sans route vers Internet ni vers l'hôte. Il ne résout aucun nom externe. Un outil qui ignore le proxy ne sort donc pas.
+- **Sa seule sortie est le service `proxy`**, dans le même `docker-compose.yml`. C'est un petit proxy `CONNECT` en Python, bibliothèque standard seule (`app/egress/proxy.py`). Il tourne sans root, sans port publié sur l'hôte, sur une image épinglée par empreinte.
+- **Ce que le proxy refuse.** Toute méthode autre que `CONNECT`. Tout port autre que 443. Tout nom dont l'une des adresses n'est pas globale : privée, boucle locale, lien local, partagée, réservée, multicast, en IPv4 comme en IPv6. Le proxy résout le nom une seule fois, puis se connecte à l'adresse qu'il a vérifiée : un DNS rebinding ne passe pas.
+- **Ce qui passe.** Le web public en HTTPS (port 443), l'API Anthropic sur les deux sources de facturation, et les clés publiques de Google pour la connexion. Il n'y a pas de liste blanche de domaines.
+- **Fermé en cas de panne.** Si le proxy est arrêté, rien ne sort. Les sessions déjà ouvertes restent valides. Une nouvelle connexion répond « Vérification d'identité indisponible. » (503) dès que les clés de Google en cache expirent. Une carte qui démarre passe en Échec `error` avec le commentaire « sortie réseau indisponible (proxy arrêté), relancer la carte plus tard ». Le proxy redémarre seul (`restart: unless-stopped`). S'il reste arrêté, relance le dernier run Deploy.
+- **Le garde des outils reste en place**, en défense en profondeur.
+
+Le pare-feu est prouvé à trois niveaux :
+
+1. `make check` teste chaque règle du proxy par de vraies sockets, ainsi que les clients et le contrat Compose.
+2. Le job CI `pare-feu` lance la vraie pile `docker compose` et vérifie, depuis le conteneur `agent`, chaque refus, chaque ligne de log et le comportement proxy arrêté. Un écart rend la CI rouge.
+3. Chaque déploiement lance, après `/health`, trois sondes dans le conteneur `agent` : le proxy sort vers Google, l'agent ne joint pas `169.254.169.254`, et il ne résout aucun nom externe. Une sonde en échec fait échouer le déploiement.
+
+### Lire les refus du proxy
+
+Le proxy écrit **une ligne par refus**, et rien pour une sortie acceptée. Une ligne ne contient ni en-tête, ni jeton, ni contenu :
+
+```
+<date ISO 8601 UTC> refus <hôte:port> <raison>
+```
+
+Le workflow **Logs** (`logs.yml`) montre les dernières lignes de chaque conteneur, celles du proxy comprises (préfixe `proxy-1`). Aucun accès nouveau au serveur n'est nécessaire :
+
+```bash
+# Mac : lancer le workflow, attendre la fin du run, puis garder les refus
+gh workflow run logs.yml
+id="$(gh run list --workflow logs.yml --limit 1 --json databaseId -q '.[0].databaseId')"
+gh run watch "$id"
+gh run view "$id" --log | grep ' refus '
+```
+
+| Raison | Ce qu'elle veut dire |
+|---|---|
+| `adresse non globale` | Le nom mène à une adresse interne. Plusieurs refus de ce type sur des noms étranges signalent souvent une injection de consigne : relis la carte et la page qu'elle cite. |
+| `port interdit` | Une destination sur un autre port que 443. Le refus est voulu. |
+| `nom introuvable` | Le nom ne se résout pas : faute de frappe, ou site disparu. |
+| `connexion impossible` | Le site ne répond pas. |
+| `requête invalide`, `requête refusée` | Une requête mal formée, ou une autre méthode que `CONNECT`. |
+| `trop de connexions` | Plus de 64 tunnels ouverts en même temps. |
+
+Le proxy ne prévient personne : lis ces lignes quand une carte échoue sur une source web, ou de temps en temps.
+
+### Mettre le pare-feu en production
+
+Le serveur n'a besoin d'aucune action à la main : le déploiement crée les réseaux et le service `proxy`. Un serveur neuf installé par `deploy/cloud-init.yml` l'a aussi, sans étape de plus. Le serveur doit avoir Docker 28.0 au moins.
+
+1. **Sauvegarder la base**, comme avant chaque fusion : `gh workflow run backup.yml`, puis vérifie l'artefact du run.
+2. **Fusionner dans `main`.** Le job Deploy doit afficher `deploy : sondes du pare-feu passées`. Sinon, il nomme la sonde en échec.
+3. **Le test réel, une fois, par l'administrateur.** Connecte-toi avec Google : la connexion doit réussir. Crée ensuite une carte Rapport qui lit des pages web, et passe-la « En cours » : elle doit produire son livrable, avec ses sources.
+
+Une fois ces vérifications faites, tu peux inviter un proche (étape 7 de [Mettre en place les comptes](#mettre-en-place-les-comptes)).
 
 ---
 
@@ -158,7 +223,7 @@ curl -i https://<DOMAIN>/api/me                                     # 401 : aucu
 
 **6. Sur un téléphone.** Ouvre `https://<DOMAIN>/` et connecte-toi. Le tableau défile colonne par colonne, sans débordement horizontal ; le menu « Compte » (☰) donne l'adresse, le tableau, l'administration et la déconnexion.
 
-**En cas de violation de CSP**, ne touche pas au serveur à la main : note la directive et le domaine signalés, et ouvre un ticket (voir [La CSP et les domaines de Firebase](#la-csp-et-les-domaines-de-firebase)). L'invitation d'un proche reste soumise au pare-feu de sortie (étape 7 de [Mettre en place les comptes](#mettre-en-place-les-comptes)) ; elle se fait maintenant dans la page **Administration**.
+**En cas de violation de CSP**, ne touche pas au serveur à la main : note la directive et le domaine signalés, et ouvre un ticket (voir [La CSP et les domaines de Firebase](#la-csp-et-les-domaines-de-firebase)). L'invitation d'un proche (étape 7 de [Mettre en place les comptes](#mettre-en-place-les-comptes)) se fait maintenant dans la page **Administration**.
 
 ---
 
@@ -300,9 +365,9 @@ gh run rerun "$(gh run list --workflow deploy.yml --branch main --limit 1 --json
 
 **7. Inviter un proche.**
 
-> ⚠️ **N'invite aucun proche avant le pare-feu de sortie du conteneur.** Un proche peut demander à l'agent `WebFetch` vers un nom DNS public qui résout vers une adresse privée (SSRF), ou vers un site qui reçoit des données. Le garde de chemins refuse les adresses privées écrites en clair, pas les noms qui y mènent. Le pare-feu de sortie est un ticket `tooling` séparé, pas encore fait.
+Le pare-feu de sortie du conteneur est en place : l'agent ne joint plus aucune adresse interne, même par un nom public (voir [Le pare-feu de sortie du conteneur](#le-pare-feu-de-sortie-du-conteneur)). Fais d'abord, une fois, le test réel de [Mettre le pare-feu en production](#mettre-le-pare-feu-en-production). Un proche peut toujours faire lire à l'agent un site public : le pare-feu ferme l'accès aux adresses internes, pas l'envoi vers un site public (voir [Limites assumées](#limites-assumées)).
 
-Une fois le pare-feu en place, l'administrateur invite par l'API, avec sa session et l'en-tête `Origin` :
+L'administrateur invite par l'API, avec sa session et l'en-tête `Origin` :
 
 ```bash
 # Mac : cookie de session de l'administrateur dans ~/.kanban-cookie (fichier en 600)
@@ -498,7 +563,7 @@ Les tests passent par trois seams : un **faux `AgentRunner`** scripté (tri prê
 Le service n'a que quelques comptes : l'administrateur et des proches invités. Ces limites sont connues et assumées :
 
 - **Usage personnel du jeton d'abonnement.** Le jeton d'abonnement (`CLAUDE_CODE_OAUTH_TOKEN`, obtenu par `claude setup-token`) est réservé à l'usage personnel de l'abonné : seules les cartes de l'administrateur l'utilisent. Les cartes des proches partent avec la clé API (`ANTHROPIC_API_KEY`, facturée à l'usage), et jamais avec l'abonnement (voir [Deux sources de facturation](#deux-sources-de-facturation)). Le quota de l'abonnement est partagé avec Claude Code sur le Mac : le plafond personnel, le plafond quotidien et la pause sur limite d'usage évitent qu'une dérive l'épuise. Si l'usage supplémentaire (*extra usage*) de l'abonnement est activé, la limite d'usage ne bloque plus et la consommation devient payante : les plafonds restent alors la seule protection.
-- **`WebFetch` peut faire sortir des données.** Une page piégée peut demander à l'agent d'envoyer le contenu de son dossier vers une URL de son choix. Le dossier ne contient que le travail de la carte : ni la base, ni un secret. Avec des comptes, un proche peut aussi viser une adresse privée par un nom DNS public (SSRF) : d'où la règle « aucun proche avant le pare-feu de sortie ».
+- **`WebFetch` peut faire sortir des données.** Une page piégée peut demander à l'agent d'envoyer le contenu de son dossier vers une URL de son choix. Le dossier ne contient que le travail de la carte : ni la base, ni un secret. Le pare-feu de sortie laisse le web public ouvert en HTTPS : il ferme l'accès aux adresses internes (SSRF), pas cet envoi vers un site public (voir [Le pare-feu de sortie du conteneur](#le-pare-feu-de-sortie-du-conteneur)).
 - **L'agent tourne sous le même utilisateur que le serveur.** La protection des fichiers repose sur le hook du SDK et sur l'absence de `Bash`, pas sur le système. Une faille du CLI qui contournerait les hooks donnerait accès à la base et au jeton Claude, présent dans l'environnement du CLI. Le futur rôle Dev, qui aura besoin d'exécuter du code, demandera une isolation par le système (un conteneur par exécution).
 - **État en mémoire.** La pause de limite d'usage et le dédoublonnage des commentaires du plafond sont perdus au redémarrage : au pire, une tentative ou un commentaire de plus. Un redémarrage pendant une exécution la clôt en Échec `interrupted`, au coût de son budget, à acquitter.
 - **Coût au pire cas.** Une exécution arrêtée (durée maximale, annulation) compte pour tout son budget, faute de connaître son coût réel.
@@ -833,6 +898,7 @@ Internet ──HTTPS──▶ Caddy :443 ──réseau Docker interne──▶ a
                                                               ├─ /data/kanban.db         base du tableau (volume kanban-data)
                                                               ├─ /work/cards/<id>/       dossiers de cartes (volume agent-work)
                                                               └─ appelle Claude (CLI du Claude Agent SDK)
+                                                                   └─▶ proxy :3128 ──:443 seul──▶ Internet (seule sortie de l'agent)
 ```
 
 ### Contenu du projet
@@ -847,11 +913,13 @@ Internet ──HTTPS──▶ Caddy :443 ──réseau Docker interne──▶ a
 | `scripts/e2e_server.py` | Le serveur de bout en bout local (faux vérificateur, jamais dans l'image) |
 | `app/orchestrator/` | L'orchestrateur, les profils et prompts des agents, l'adaptateur SDK, la conversion, la route du livrable |
 | `Dockerfile` | Étape Node (build du front), puis image Python, pandoc et Typst épinglés, utilisateur non-root, healthcheck ; l'image finale ne contient que les fichiers construits du front |
-| `docker-compose.yml` | L'agent (non exposé) + Caddy (seul à écouter sur 80/443) ; volumes `kanban-data` (base) et `agent-work` (dossiers de cartes) |
+| `docker-compose.yml` | L'agent (non exposé, sur le réseau `interne` seul) + Caddy (seul à écouter sur 80/443) + le proxy de sortie (non exposé) ; volumes `kanban-data` (base) et `agent-work` (dossiers de cartes) |
+| `app/egress/proxy.py` | Le proxy de sortie (pare-feu) : `CONNECT` vers 443 seul, adresses non globales refusées, une ligne de log par refus |
+| `scripts/egress_probe.py`, `scripts/egress_stack_check.py` | Les sondes du pare-feu, lancées dans le conteneur `agent` au déploiement et par le job CI `pare-feu` |
 | `Caddyfile` | Reverse proxy + certificat HTTPS automatique |
 | `.env.example` | Les variables à remplir (identifiants Claude, administrateur, projet Firebase, domaine, plafonds, jeton du tableau) |
 
-Garde-fous en place : jeton obligatoire sur `/mcp` et sur le livrable, session obligatoire sur `/api`, isolation des cartes par compte, limites de tours, de budget et de durée par agent, plafonds quotidien, personnel et de la clé API, une exécution à la fois, un dossier par carte, agents sans `Bash`, conteneur non-root, limite de RAM/CPU, serveur jamais exposé en direct.
+Garde-fous en place : jeton obligatoire sur `/mcp` et sur le livrable, session obligatoire sur `/api`, isolation des cartes par compte, limites de tours, de budget et de durée par agent, plafonds quotidien, personnel et de la clé API, une exécution à la fois, un dossier par carte, agents sans `Bash`, conteneur non-root, limite de RAM/CPU, serveur jamais exposé en direct, sortie de l'agent par le seul proxy de sortie.
 
 ---
 
@@ -889,7 +957,7 @@ push main ──▶ CI verte ──▶ Deploy (workflow_run) ──ssh, clé bri
                                 │                                                      ├─ git fetch avec le jeton éphémère
                                 │                                                      ├─ écrit .env (noms de .env.example)
                                 │                                                      └─ server-deploy.sh du commit :
-                                │                                                         checkout, compose up --build, /health
+                                │                                                         checkout, compose up --build, /health, sondes du pare-feu
 ```
 
 Les choix, et pourquoi :
@@ -899,7 +967,7 @@ Les choix, et pourquoi :
 - **Le `.env` vient des secrets GitHub** : seuls les noms déclarés dans `.env.example` sont acceptés.
 - **Aucune action tierce** dans le job qui manipule ces secrets, et l'empreinte du serveur est figée (`DEPLOY_KNOWN_HOSTS`).
 - **La prod ne recule jamais** : deux fusions rapprochées lancent deux CI qui peuvent finir dans le désordre. Le serveur retient le dernier commit déployé (`~/.kanban-deployed`) et ignore tout commit plus ancien. Le même commit reste accepté (relancer après un changement de secret).
-- **Pas de retour arrière automatique** : si `/health` ne répond pas, le job échoue. On revient en arrière par `git revert` sur `main`, qui repasse par la CI.
+- **Pas de retour arrière automatique** : si `/health` ne répond pas, ou si une sonde du pare-feu échoue, le job échoue. On revient en arrière par `git revert` sur `main`, qui repasse par la CI.
 
 #### Étape 2 — Créer le serveur avec cloud-init
 
@@ -966,7 +1034,7 @@ Le workflow ne contient aucune adresse : un nouveau serveur se crée avec le mê
 | Changer un plafond personnel ou celui de la clé API | `PATCH /api/admin/users/{id}` ou `PATCH /api/admin/settings`, sans redémarrage |
 | Suivre un déploiement | `gh run watch`, ou l'onglet Actions du dépôt |
 | Vérifier la prod | `curl https://<DOMAIN>/health` |
-| Lire les logs | `gh workflow run logs.yml`, puis `gh run view --log` |
+| Lire les logs | `gh workflow run logs.yml`, puis `gh run view --log` ; refus du proxy : voir [Lire les refus du proxy](#lire-les-refus-du-proxy) |
 | Sauvegarder la base | automatique chaque nuit ; à la demande : `gh workflow run backup.yml` |
 | Récupérer un livrable | voir [Télécharger le livrable](#télécharger-le-livrable-depuis-le-mac) |
 
@@ -979,15 +1047,14 @@ Les volumes (`/work`, sessions, base du tableau, certificats) survivent aux dép
 
 - **Limite de dépense** : avant de poser la clé API, fixe une limite mensuelle (20 $) dans la console Anthropic. Le plafond quotidien (`DAILY_BUDGET_USD`) borne la dépense par jour, toutes sources confondues ; les plafonds personnels et celui de la clé API bornent chaque compte et l'ensemble des proches ; `MAX_BUDGET_USD` borne chaque agent.
 - **Le jeton `user` est ta seule protection** sur `/mcp` et sur les livrables : long, aléatoire, jamais dans le code ni affiché. Sur `/api`, c'est la session, ouverte sur invitation. `FIREBASE_API_KEY` n'est pas un secret : le navigateur la reçoit.
-- **Aucun proche avant le pare-feu de sortie** du conteneur (voir [Mettre en place les comptes](#mettre-en-place-les-comptes)).
+- **Le pare-feu de sortie** limite l'agent au web public en HTTPS : aucune adresse interne, aucun autre port. Il ne ferme pas l'envoi vers un site public (voir [Le pare-feu de sortie du conteneur](#le-pare-feu-de-sortie-du-conteneur)).
 - **Les agents n'ont pas `Bash`** et leurs outils de fichiers sont confinés au dossier de leur carte. Ils tournent toutefois dans le conteneur, sous le même utilisateur que le serveur, avec les identifiants Claude dans leur environnement : voir [Limites assumées](#limites-assumées).
 - Les dossiers de cartes (`/work/cards/`) sont conservés entre deux tentatives et grossissent avec le temps. Purge de temps en temps ceux des cartes terminées (`docker compose exec agent sh -c 'rm -rf /work/cards/<id>'`).
 
 ### Pour aller plus loin
 
-1. Le pare-feu de sortie du conteneur, avant d'inviter un proche.
-2. Une restauration testée régulièrement : une sauvegarde qu'on n'a jamais restaurée reste une hypothèse.
-3. Un conteneur **par exécution** (modèle éphémère) pour une isolation par le système, nécessaire au futur rôle Dev.
-4. Observabilité : variables OpenTelemetry (`CLAUDE_CODE_ENABLE_TELEMETRY=1`, etc.).
+1. Une restauration testée régulièrement : une sauvegarde qu'on n'a jamais restaurée reste une hypothèse.
+2. Un conteneur **par exécution** (modèle éphémère) pour une isolation par le système, nécessaire au futur rôle Dev.
+3. Observabilité : variables OpenTelemetry (`CLAUDE_CODE_ENABLE_TELEMETRY=1`, etc.).
 
 Doc de référence : <https://code.claude.com/docs/en/agent-sdk/hosting>

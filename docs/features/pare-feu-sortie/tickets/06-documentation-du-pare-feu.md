@@ -1,6 +1,6 @@
 # 06: Documentation du pare-feu
 
-Status: ready
+Status: done
 Kind: docs
 Blocked by: 05
 Spec stories: 16, 25
